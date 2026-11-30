@@ -1,14 +1,14 @@
 # Serena's dependencies (the app and the worker). pin-requirements.sh compiles this into requirements.txt, exact
 # versions with hashes; Dependabot does the same when it moves a version. Change a dependency here, not in
 # pyproject.toml, then run pin-requirements.sh.
-fastapi>=0.162.7
+fastapi>=0.165.0
 uvicorn[standard]>=0.30
-httpx>=0.27
-boto3>=1.44.3
+httpx>=0.29.0
+boto3>=1.44.12
 # Signs CloudFront URLs (RSA).
 cryptography>=42
 pydantic-settings>=2.16.3
-pyyaml>=6
+pyyaml>=6.0.4
 defusedxml>=0.7
 # Checks fetched images decode; later makes watermarked copies (libvips bundled by the wheel).
 pyvips[binary]>=3.0
