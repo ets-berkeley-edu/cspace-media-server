@@ -20,11 +20,25 @@ from datetime import UTC, datetime
 from itertools import chain, islice
 from typing import Any
 
+from botocore.exceptions import ClientError
+
 from . import tables
 from .servable_list import Row, item, row_of
 from .store import Store
 
 BATCH = 25  # DynamoDB's limit per BatchWriteItem
+
+# Throttling (November 30, 2026, after PAHMA's first production load failed three times with ThrottlingException,
+# 722,238 rows in): DynamoDB takes at most about 1,000 writes a second for one by_tenant key (one museum), however the
+# table is billed, and says so by leaving writes unprocessed or by refusing a whole batch with one of these codes.
+THROTTLED = frozenset({"ThrottlingException", "ProvisionedThroughputExceededException", "RequestLimitExceeded"})
+FIRST_DELAY = 0.05  # seconds
+MAX_DELAY = 10.0
+PATIENCE = 300.0  # seconds one batch may wait out throttling before the update fails
+
+
+class Throttled(RuntimeError):
+    """DynamoDB kept throttling one batch for longer than PATIENCE."""
 
 # Told how many writes are done and how many there are, after each batch (the refresh's page shows it).
 Progress = Callable[[int, int], None]
@@ -57,20 +71,34 @@ def current_rows(store: Store, tenant: str) -> dict[str, Row]:
 
 def _write(store: Store, requests: Iterable[dict[str, Any]], sleep: Callable[[float], None],
            written: Callable[[int], None] | None = None) -> None:
-    """BatchWriteItem in batches, retrying what DynamoDB leaves unprocessed (throttling), with backoff. `requests` is
-    read a batch at a time; `written` is told each batch's size once it is done."""
+    """BatchWriteItem in batches. Throttling, whether DynamoDB leaves writes unprocessed or refuses the whole batch,
+    is waited out with backoff, up to PATIENCE seconds a batch. The wait carries over to the next batches, halved each
+    time one goes through, so a throttled update slows to what DynamoDB takes instead of pressing on at full speed.
+    `requests` is read a batch at a time; `written` is told each batch's size once it is done."""
     name = store.table(tables.SERVABILITY)
     stream = iter(requests)
+    delay = 0.0
     while batch := list(islice(stream, BATCH)):
+        if delay:
+            sleep(delay)
         pending = batch
-        for attempt in range(8):
-            unprocessed = store.client.batch_write_item(RequestItems={name: pending}).get("UnprocessedItems", {})
-            pending = unprocessed.get(name, [])
+        waited = 0.0
+        while True:
+            try:
+                unprocessed = store.client.batch_write_item(RequestItems={name: pending}).get("UnprocessedItems", {})
+                pending = unprocessed.get(name, [])
+            except ClientError as error:
+                if error.response.get("Error", {}).get("Code") not in THROTTLED:
+                    raise
+                # refused whole: nothing in it was written, so all of `pending` is sent again
             if not pending:
                 break
-            sleep(min(0.05 * 2 ** attempt, 5))
-        else:
-            raise RuntimeError("DynamoDB kept leaving writes unprocessed")
+            if waited >= PATIENCE:
+                raise Throttled(f"DynamoDB throttled one batch for {waited:.0f} seconds")
+            delay = min(max(2 * delay, FIRST_DELAY), MAX_DELAY)
+            sleep(delay)
+            waited += delay
+        delay = delay / 2 if delay >= 2 * FIRST_DELAY else 0.0
         if written is not None:
             written(len(batch))
 

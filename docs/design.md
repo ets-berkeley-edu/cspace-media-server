@@ -810,9 +810,17 @@ table, so a restart never loses a step.
 - **The ETL list update** reads the museum's rows from the servability table itself, through its `by_tenant` index,
   so it is right even after an ETL list update that stopped partway (decided October 9, 2026). It writes the rows that
   tighten first, then those that publish (see Tighten first, publish last below), each new or changed row with the
-  time it was written (`listed_at`); unchanged rows aren't touched. Writes are batched (25 at a time), and what
-  DynamoDB leaves unprocessed is retried with backoff; a whole ETL list update that still fails is tried twice more
-  before the refresh ends `update_failed` with the reason. The refresh shows the counts: deleted, written, unchanged.
+  time it was written (`listed_at`); unchanged rows aren't touched. Writes are batched (25 at a time). A whole ETL
+  list update that fails is tried twice more before the refresh ends `update_failed` with the reason. The refresh
+  shows the counts: deleted, written, unchanged.
+  **Throttling** (November 30, 2026, after PAHMA's first production load failed three times with
+  `ThrottlingException`, some 722,000 rows in, and the worker's retry finished it 16 minutes later): throttling isn't
+  a failure. A batch that DynamoDB throttles, whether it leaves some writes unprocessed or refuses the whole batch
+  (`ThrottlingException`, `ProvisionedThroughputExceededException`, `RequestLimitExceeded`), is sent again after a
+  wait that starts at 50 ms and doubles up to 10 seconds; only a batch still throttled after 5 minutes fails the
+  update (the reason says `Throttled`). The wait carries over to the next batches, halved each time one goes
+  through, so a throttled update slows to the rate DynamoDB takes instead of pressing on at full speed, and is back
+  to full speed once DynamoDB keeps up. Any other error fails the update at once.
   **Memory** (November 5, 2026, after a first load of some 970,000 rows ran a 1 GiB worker out of memory, over and
   over: each new worker claimed the stale step and ran out again): the update holds the ETL list's rows (about 270 MB
   for a million) and, besides them, only the Blob CSIDs to write. It compares the table's rows a page at a time
@@ -821,7 +829,8 @@ table, so a restart never loses a step.
   **Progress** (November 5, 2026): once it knows what to write, the update counts its writes done and in all, and
   the worker sends them with each heartbeat; the refresh's page shows them while it applies (see Admin web app), and
   they're removed when the worker lets the refresh go. DynamoDB takes at most about 1,000 writes a second for one
-  `by_tenant` key (one museum), so a first load of a million rows takes at least some 17 minutes.
+  `by_tenant` key (one museum), so a first load of a million rows takes at least some 17 minutes, and a faster one is
+  throttled (see Throttling above).
   **An update that failed partway** (decided October 28, 2026): the batches are not one all-or-nothing change, so
   what was done stays. Failing while deleting, some Blobs the new ETL list drops are no longer served; failing while
   writing, all of those are gone and some of the new and changed rows are written, the rest not. Serena then serves

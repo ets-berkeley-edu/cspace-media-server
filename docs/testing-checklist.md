@@ -3398,3 +3398,36 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 - [ ] **7. Nothing left over.** `aws acm list-certificates --profile serena-stage2-deploy --region us-west-2 --query
   'CertificateSummaryList[].[DomainName,Status]' --output text` lists no certificate for production's campus name of
   its own, only stage 2's and DevOps's.
+
+## 73. A throttled ETL list update waits instead of failing, in production (10 minutes over two days; after merging the pull request)
+
+What it checks: PAHMA's first ETL list update in production (975,167 rows, November 30, 2026) failed three times
+with `ThrottlingException`, some 722,000 rows in. DynamoDB takes at most about 1,000 writes a second for one museum,
+however the table is billed. The worker's retry finished the update 16 minutes later, but the ETL's Serena step had
+already logged `FAILED` and mailed the ETL team. Now the update waits out throttling, up to 5 minutes a batch, and
+slows down to what DynamoDB takes (design: The ETL list update, Throttling). The tests check the waits against a
+stand-in DynamoDB (`backend/tests/test_servability_update.py`, from `test_waits_out_a_refused_batch` on); only a
+large update in AWS throttles for real, so this checks the next one.
+
+- [ ] **1. Deploy stage 2, then production.** Production deploys only a commit stage 2 has deployed. Start the
+  Deploy workflow for `ucb-stage2` from `main`, approve it, then the same for `ucb-prod`:
+
+  ```bash
+  cd <your clone> && git switch main && git pull origin main && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
+  ```
+
+  ```bash
+  cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-prod
+  ```
+
+  Expected for each: `Created workflow_dispatch event for deploy.yml at main`. In the plan build's log, only the task
+  definitions replaced for the new image and the services updated. Approve the apply.
+- [ ] **2. The next nightly run.** The morning after, in the admin app signed in to PAHMA: Past refreshes. Expected:
+  that night's refresh **Updated**, and on its page no "What went wrong". On the production ETL server, as the ETL
+  account, the last `Serena pahma` line in the museum's Serena step log (`pahma.serena.log`) is `Serena pahma:
+  updated`, and the ETL team got no failure email.
+- [ ] **3. The next large update.** The next update that writes some hundreds of thousands of rows (another museum's
+  first ETL list, once its token is installed; or PAHMA's, if a change to the ETL rewrites most rows). Expected: the
+  refresh **Updated**, with no "ETL list update failed" reason, and the ETL's Serena step logs `updated`, not
+  `FAILED`. A slow update is fine: a million rows take at least some 17 minutes. If it does fail, the reason says
+  which error: `Throttled` means one batch was throttled for more than 5 minutes; note the time and tell Richard.
