@@ -1034,7 +1034,7 @@ alerts, acknowledged or not (decided October 20, 2026, D207 to D218):
 
 An alert is logged, and is emailed by the worker through one Amazon SNS
 topic per environment (`SERENA_ALERT_TOPIC_ARN`, encrypted with Serena's key) to the environment's alert address (in
-QA and production, Richard's until a team mailing list takes its place; decided November 23, 2026), the same
+QA and production, RTL Ops's mailing list; decided November 30, 2026, after Richard's own address from November 23), the same
 topic the alarms use (see Infrastructure and operations). The address is a deploy setting kept out of the repository,
 and `./serena aws confirm-alerts` confirms the subscription (decided October 20, 2026, D201). Besides the watchdog's alerts, an admin's
 override of the delta threshold raises one, and so does an admin's change to the delta threshold or the audit retention

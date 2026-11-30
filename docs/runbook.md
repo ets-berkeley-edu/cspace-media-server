@@ -31,8 +31,8 @@ file Serena couldn't check.
 - **The ETL job's report**, which the ETL team sees. It reports each refresh's outcome.
 - **People**: a curator or a portal user reporting a missing image.
 
-**Who is told:** Richard, in QA and production (each environment's `ALERT_EMAIL`; decided November 23, 2026), until a
-team mailing list takes his place. Whoever acts on an alert acknowledges it on the Alerts page, so the others see it's handled.
+**Who is told:** RTL Ops's mailing list, in QA and production (each environment's `ALERT_EMAIL`; decided November 30,
+2026). Whoever acts on an alert acknowledges it on the Alerts page, so the others see it's handled.
 
 ## First look
 
