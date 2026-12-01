@@ -3431,3 +3431,44 @@ large update in AWS throttles for real, so this checks the next one.
   refresh **Updated**, with no "ETL list update failed" reason, and the ETL's Serena step logs `updated`, not
   `FAILED`. A slow update is fine: a million rows take at least some 17 minutes. If it does fail, the reason says
   which error: `Throttled` means one batch was throttled for more than 5 minutes; note the time and tell Richard.
+
+## 74. The deployer reads the pipeline's plan with the CLI, on ucb-stage2 and ucb-prod (15 minutes, with Ops for step 1; after merging the pull request)
+
+What it checks: the plan a reviewer reads is in the plan build's log, in the log group `/pipeline/<env>`. Until now
+only the AWS console could show it: the deployer's role got `AccessDenied` on `logs:FilterLogEvents`, and copying the
+log from the console into a terminal can be blocked by macOS as a possible attack (the log holds the commands the
+build ran). The deployer policy's new statement `PipelineLogsRead` lets it read, and only read, the two pipeline log
+groups (`deploy/iam/README.md`, Reading the pipeline's build logs). The Terraform tests check the policy still splits
+into three parts within IAM's limit; only the real permission set can show the read works.
+
+- [ ] **1. Ops adds the statement to the permission set.** Send Ops the `PipelineLogsRead` statement from
+  `deploy/iam/serena-deployer-policy.json`. It belongs in the second of the three parts of the stage 2 deployer's
+  permission set (the one with the `Logs` statement); no other statement moves. Expected: Ops says it's applied.
+- [ ] **2. Read a plan on ucb-stage2.** Find the ID of the latest plan build of ucb-stage2: the end of the console
+  link in the plan job's summary, after `:`, or in the plan job's log (`Started the plan build
+  pipeline-ucb-stage2-plan:<build ID>`). Sign in as the stage 2 deployer and read it:
+
+  ```bash
+  cd <your clone>
+  ```
+
+  ```bash
+  set -o pipefail; aws logs filter-log-events --profile serena-stage2-deploy --region us-west-2 --log-group-name /pipeline/ucb-stage2 --log-stream-names plan/<build ID> --output json | jq -j '.events[].message' | perl -pe 's/\e\[[0-9;?]*[A-Za-z]//g' | tfsummary
+  ```
+
+  Expected: no `AccessDeniedException`; tfsummary shows the build's log, with `== Serena: the plan the reviewer
+  reads` and its `Plan:` line (or `No changes`).
+- [ ] **3. The same for ucb-prod.** As step 2, with `/pipeline/ucb-prod` and a ucb-prod plan build's ID, and the
+  profile `ucb-prod.local.conf` sets (`AWS_PROFILE`). Expected: the same.
+- [ ] **4. Still only read.** As the stage 2 deployer:
+
+  ```bash
+  aws logs put-retention-policy --profile serena-stage2-deploy --region us-west-2 --log-group-name /pipeline/ucb-stage2 --retention-in-days 365
+  ```
+
+  Expected: `AccessDeniedException` (the policy lets the deployer change only `/serena/*` log groups). The command
+  sets the retention the group already has, so nothing changes if it is allowed by mistake; then tell Richard.
+- [ ] **5. The build role's copy.** The pipeline's build role has the same policy, as managed policies made from this
+  file. The next `./serena aws pipeline --env ucb-stage2` (and `--env ucb-prod`), run by an admin, updates its second
+  part; until then it simply lacks this read, which no build uses. Expected, in its plan: one policy updated in place,
+  `pipeline-ucb-stage2-build-2` (and `pipeline-ucb-prod-build-2`), adding `PipelineLogsRead`.

@@ -378,7 +378,12 @@ account, and Terraform runs only there, so its plans and logs never reach the pu
 4. **A deploy:** Actions › Deploy › Run workflow, from `main`, choosing the environment. The plan job starts the plan
    build (`pipeline/buildspec-plan.yml`: `./serena aws pipeline-plan`), which builds and pushes the images tagged with
    the commit, plans the registry and the root, and saves the plans. The job's summary shows only the counts and a
-   link to the build in the AWS console: sign in and read the plan in its log. A reviewer other than the person who
+   link to the build in the AWS console: sign in and read the plan in its log. Or read it with the CLI as the
+   deployer (its policy may read the pipeline's logs, but not change them), through tfsummary if you like; the build's
+   ID is the end of the console link, after `:`, and the plan job's log names it too:
+   `aws logs filter-log-events --log-group-name /pipeline/<env> --log-stream-names plan/<build ID> --output json | jq -j '.events[].message'`.
+   Don't copy the log from the console and paste it into a terminal: macOS may block the paste as a possible attack,
+   since the log holds the commands the build ran. A reviewer other than the person who
    started the run approves, and the apply job starts the apply build (`./serena aws pipeline-apply`), which applies
    exactly those plans. A run with no changes ends after the plan.
 5. **What stays an admin's** (the build can't read or set a secret's value, D274, DP12): `./serena aws sim-secrets`

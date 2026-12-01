@@ -236,7 +236,7 @@ console), then a pipeline run. `settings pull` brings your `.local.conf` up to d
 | The plan job says | Means | Do |
 | --- | --- | --- |
 | No changes | The environment matches the commit | Nothing. This is also the check after a break-glass deploy |
-| Read the plan … approve | A plan to apply | Read the plan in the build's log. The reviewer, not the person who started the run, approves it if it is what's expected |
+| Read the plan … approve | A plan to apply | Read the plan in the build's log, in the console or with the CLI (`deploy/README.md`, The deploy pipeline, step 4). The reviewer, not the person who started the run, approves it if it is what's expected |
 | Caution: this plan removes the museum(s) … | The settings no longer name a museum: its bucket (every cached file) and secrets would be deleted | Don't approve unless the museum is really to go. Otherwise correct `CSPACE_TENANTS` with `settings push` and run the deploy again. Where data is protected, Terraform refuses the removal anyway |
 | Only the image repositories and certificate change | The registry root changes first | Approve; then run the deploy again for the rest |
 | The certificate waits for its DNS validation record | A new name's certificate isn't issued yet | Give DevOps the record from the build's log; run the deploy again once the certificate is issued |
