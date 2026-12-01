@@ -1793,13 +1793,15 @@ their hashed names, with no CDN (D296).
   - **What the pipeline is (DP1, DP2, DP4, DP5).** A Terraform root of its own, `deploy/terraform/pipeline` (state
     `serena/<env>/pipeline.tfstate`), applied once per environment by the account's administrator with
     `./serena aws pipeline`, never by the deployer, since it makes the deployer's role. It holds the GitHub OIDC
-    provider (made only where the account has none: there can be one per account), the two OIDC roles, the plan and
-    apply CodeBuild projects, the build's role, its log group and a private, encrypted bucket for saved plans. The
-    builds run on ARM Linux, with Docker, outside any VPC; each checks out the public repository at the commit being
-    deployed, with no connection or token, and refuses a commit that isn't on `main`. The build's role
-    (`pipeline-<env>-build`) has the stage 2 deployer policy, split into managed policies as for the rehearsal, plus
-    reading the environment's settings, the plan bucket and its own logs, and an explicit deny of reading or setting
-    a secret's value. None of the pipeline's roles is named `serena-…`, since the deployer policy may change
+    provider (made only where the account has none: there can be one per account; in the cspace account Ops owns it,
+    outside both apps' Terraform, since December 1, 2026, decided November 30, 2026: `ucb-stage2`'s pipeline made it
+    on November 5 and Ops took it out of that pipeline's state, so no app's pipeline can delete it), the two OIDC
+    roles, the plan and apply CodeBuild projects, the build's role, its log group and a private, encrypted bucket for
+    saved plans. The builds run on ARM Linux, with Docker, outside any VPC; each checks out the public repository at
+    the commit being deployed, with no connection or token, and refuses a commit that isn't on `main`. The build's
+    role (`pipeline-<env>-build`) has the stage 2 deployer policy, split into managed policies as for the rehearsal,
+    plus reading the environment's settings, the plan bucket and its own logs, and an explicit deny of reading or
+    setting a secret's value. None of the pipeline's roles is named `serena-…`, since the deployer policy may change
     `serena-*` roles.
   - **As built (PR 3, November 2026).** The pipeline's resources are named after the `./serena aws` environment, which
     is also its GitHub environments' name: `pipeline-<environment>-plan`, `-apply` and `-build`, the log group
@@ -2180,9 +2182,9 @@ The F numbers follow the team's list of follow-ups.
   which gives it the next refresh date and the ETL list's name. The watchdog's deadline no longer depends on the
   refresh date: a refresh is due by the first deadline after it starts (decided November 10, 2026, see Watchdog and
   alerts).
-- **Deploy pipeline prerequisites (D268 to D277).** From Ops: the break-glass permission set (D276);
-  whether the account already has GitHub's OIDC provider (DP2); a read-only permission set with which the second
-  reviewer reads the plan's build log (DP6); and who from Ops is production's second reviewer (D272).
+- **Deploy pipeline prerequisites (D268 to D277).** From Ops: the break-glass permission set (D276); a read-only
+  permission set with which the second reviewer reads the plan's build log (DP6); and who from Ops is production's
+  second reviewer (D272).
 - **Audit retention policy (D99).** Before production, ask the campus information security office (and records
   management, if needed) whether 90 days is long enough for an admin audit log; if not, raise the default and the
   lowest choice to match.

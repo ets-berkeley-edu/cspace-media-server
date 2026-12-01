@@ -2654,6 +2654,9 @@ it. On November 5, 2026 it took that provider for the account's own and planned 
 change, 1 to destroy"): `terraform state list | grep -q` failed under `pipefail` when grep stopped at its first match
 (SIGPIPE). Nothing is applied here.
 
+Since December 1, 2026 Ops owns the provider, outside both apps' Terraform, and `ucb-stage2`'s pipeline state no longer
+holds it: a run now says "the account's own" and plans no change to it. This section is kept as a record.
+
 - [x] **1. Run it from the pull request's branch,** as the account's administrator (`ADMIN_PROFILE`), in a clone of
   this repository: `git switch <the branch> && ./serena aws pipeline --env ucb-stage2`. Type the account's number when
   asked. Expect `GitHub's OIDC provider: this pipeline makes (or keeps) it.`, not "the account's own".
