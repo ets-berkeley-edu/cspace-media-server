@@ -3323,7 +3323,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   values from the document as before. (November 23, 2026: the plan job ended with no changes and the apply job was
   skipped.)
 
-## 72. Production uses DevOps's wildcard certificate (30 minutes over two pipeline runs, with Ops as reviewers; after merging the pull request; done November 25, 2026, but for steps 1, 2 and 7)
+## 72. Production uses DevOps's wildcard certificate (30 minutes over two pipeline runs, with Ops as reviewers; after merging the pull request; done November 25, 2026, and steps 1, 2 and 7 on December 1, 2026)
 
 What it checks: with `CERTIFICATE_ARN` (D310), the load balancer takes a certificate DevOps already has in ACM, their
 wildcard for the campus domain, instead of one Serena requests and DevOps validates with a DNS record. CI checks the
@@ -3360,14 +3360,14 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: `ISSUED`, `AMAZON_ISSUED` (ACM renews it; `IMPORTED` would mean DevOps renew it by hand, so stop and ask
   them) and the wildcard for the campus domain production's `DOMAIN_NAME` is in. (December 1, 2026: `ISSUED`,
   `AMAZON_ISSUED`, the `*.cspace.berkeley.edu` wildcard.)
-- [ ] **2. A wrong value is refused.**
+- [x] **2. A wrong value is refused.**
 
   ```bash
   cd <your clone> && ./serena aws settings set --env ucb-prod CERTIFICATE_ARN not-an-arn
   ```
 
   Expected: `CERTIFICATE_ARN must be a certificate's ARN in ACM (arn:aws:acm:<region>:<account>:certificate/<id>).`
-  and nothing written.
+  and nothing written. (December 1, 2026: as expected.)
 - [x] **3. Set it.**
 
   ```bash
@@ -3400,9 +3400,10 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   name>/health` answers `ok`. (November 25, 2026: as expected. For about 15 minutes after Ops added the record, the
   campus DNS servers still answered that the name didn't exist, from a cached answer; until then, `curl --resolve
   <production's campus name>:443:<the load balancer's address>` checks the same thing.)
-- [ ] **7. Nothing left over.** `aws acm list-certificates --profile serena-stage2-deploy --region us-west-2 --query
+- [x] **7. Nothing left over.** `aws acm list-certificates --profile serena-stage2-deploy --region us-west-2 --query
   'CertificateSummaryList[].[DomainName,Status]' --output text` lists no certificate for production's campus name of
-  its own, only stage 2's and DevOps's.
+  its own, only stage 2's and DevOps's. (December 1, 2026: none for production's name; stage 2's and DevOps's
+  wildcard are there, beside other teams' certificates in the account.)
 
 ## 73. A throttled ETL list update waits instead of failing, in production (10 minutes over two days; after merging the pull request)
 
