@@ -3350,14 +3350,16 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: "Image repositories and certificate: no changes", and in Serena's plan only the image change (the task
   definitions, for the new commit), nothing on the load balancer's listener. Approve it. (November 25, 2026: as
   expected.)
-- [ ] **1. DevOps's certificate.** Ask Ops for the wildcard's ARN, then look at it:
+- [x] **1. DevOps's certificate.** Ask Ops for the wildcard's ARN (or read production's `CERTIFICATE_ARN` with
+  `./serena aws settings show --env ucb-prod`), then look at it:
 
   ```bash
   cd <your clone> && aws acm describe-certificate --profile serena-stage2-deploy --region us-west-2 --certificate-arn <the ARN> --query 'Certificate.[Status,Type,SubjectAlternativeNames]' --output text
   ```
 
   Expected: `ISSUED`, `AMAZON_ISSUED` (ACM renews it; `IMPORTED` would mean DevOps renew it by hand, so stop and ask
-  them) and the wildcard for the campus domain production's `DOMAIN_NAME` is in.
+  them) and the wildcard for the campus domain production's `DOMAIN_NAME` is in. (December 1, 2026: `ISSUED`,
+  `AMAZON_ISSUED`, the `*.cspace.berkeley.edu` wildcard.)
 - [ ] **2. A wrong value is refused.**
 
   ```bash
