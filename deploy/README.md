@@ -327,6 +327,81 @@ with its own role", above).
 `./serena aws deploy` refuses a shared environment with a real CollectionSpace: the pipeline deploys it (D268). As a
 break-glass deploy (D276) it goes ahead once you type "break glass" and then the account's number.
 
+## Adding a museum
+
+PAHMA was first (`docs/design.md`, Migration). The other four museums follow one at a time; the design hasn't
+decided their order. Serena's code already has each museum's configuration (`backend/serena/museums/<museum>.yaml`),
+and adding the museum to `CSPACE_TENANTS` is all Terraform needs: the next deploy makes the museum's bucket, its
+secrets (its CollectionSpace account and ETL token, and a portal signing key where its configuration allows signed
+access), its route on the files distribution and its unavailable image. Most of the work is outside Serena. Every
+museum goes through QA (`ucb-stage2`) before production (`ucb-prod`). Only Richard runs the AWS commands, and only
+the deploy pipeline deploys either environment.
+
+**Before Serena: what other teams do.**
+
+| Who | What | For |
+| --- | --- | --- |
+| The ETL team (CSW-1027) | The museum's merge step writes `blobmedia_ss`; `common/make_servable_list.py` gets the museum's Blob fields (and its access rule, where it has restricted files); the museum's `utilities/oj.<museum>.sh` runs `common/serena-refresh.sh` after its public refresh, as PAHMA's does. | Both environments. The Serena step skips a museum until its token file is on the ETL server (step 4 below), so this can be deployed first. |
+| The museum's CollectionSpace administrators | A read-only service account, and the `Serena_Admin` role, given to the team and the museum's own admins. | QA and production, each its own. |
+| Lyrasis | The fetch rate for the museum's CollectionSpace (issue #160). Each web task makes up to `SERENA_CSPACE_CONCURRENCY` (4) calls at a time per museum, so the calls add up as museums are added. | Production, before cutover. |
+| DevOps | Apache on the webapps hosts proxies `/<museum>/imageserver/` to Serena, with a proxy timeout of at least 300 seconds (D295). The hosts' addresses must be in `APACHE_CIDRS` (issue #229). | QA, then production at cutover. |
+
+**In QA (`ucb-stage2`).**
+
+1. **The museum's server,** as the administrator. Check it twice: once deployed, a museum's server never changes, and
+   with `PROTECT_DATA` on the museum can't be removed either. A wrong server means a new environment.
+
+   ```bash
+   ./serena aws settings set --env ucb-stage2 CSPACE_TENANTS "pahma=https://... <museum>=https://..."
+   ```
+2. **Deploy** with the pipeline. The plan build's log says "Adding the museum <museum> (<server>)"; the plan adds its
+   bucket and the bucket's settings, its secrets, an origin and route on the files distribution, its unavailable
+   image, and new task definitions (the app's museums changed). Nothing is destroyed.
+3. **Its CollectionSpace account:** `./serena aws cspace-secret <museum> --env ucb-stage2` (it asks; nothing is shown).
+4. **Its ETL token:** `./serena aws etl-token <museum> --env ucb-stage2 --show`, for the token file
+   `~/.serena/<museum>.token` on the QA ETL server, which turns the ETL's Serena step on for the museum. (Once the ETL
+   reads its token with its own role, `ETL_READER_ROLE_ARNS` instead; see above.) `./serena aws status --env
+   ucb-stage2` should then show no secret "NOT SET" for the museum.
+5. **The first ETL list** arrives with the next nightly run. A first update has nothing to compare with, so the delta
+   threshold doesn't apply. DynamoDB takes about 1,000 writes a second for one museum, so a million rows take at least
+   17 minutes; Serena waits out throttling (design: The ETL list update, Throttling). If the museum's list is near a
+   million rows or more, raise its ETL step timeout (Settings, 1,800 seconds to start, up to 7,200) beforehand, so the
+   ETL doesn't report a failure for an update that is still running. Then `./serena aws list <museum> --env ucb-stage2`
+   shows what it may serve.
+6. **Test records.** QA has a copy of production's records but not their files, so a copied record's file answers 500
+   (`cspace_error`). Test with records made for it in the museum's QA, as checklist section 63 does for PAHMA, and add
+   a checklist section for the museum: its sizes, its kinds, and whatever it alone has (below).
+7. **Apache on webapps-qa** sends the museum's paths to Serena, and the museum's portal in QA is checked through it.
+
+**In production (`ucb-prod`).** The same steps 1 to 5, with `--env ucb-prod`, the production server and account, and
+the production ETL server's token file. The pipeline deploys to production only a commit already deployed to QA, and a
+reviewer from Ops approves the plan. `APACHE_CIDRS` and `ETL_CIDRS` don't change while the museum's Apache and ETL
+are on the production webapps host, as PAHMA's are; check that first.
+
+8. **Before cutover:** at least one ETL list update in production (Past refreshes: Updated), the museum's settings
+   checked in the admin app (size limits, delta threshold), and records the museum names checked by its staff (scheme
+   8 in `docs/testing.md`).
+9. **Cutover:** DevOps points Apache's `/<museum>/imageserver/` at Serena. Going back is pointing it at the legacy
+   imageserver again, which keeps running until every museum has moved.
+10. **After cutover:** the cache starts empty, so expect about a quarter of requests to be hits in the first days,
+    rising toward two-thirds over the first month (`docs/access-log-analysis.md`); misses are what reach CollectionSpace.
+    Watch the alarms. They're for the whole environment, not per museum, so an alarm doesn't name the museum: Past
+    requests, museum by museum, shows whose requests it was. The ETL runs the museums one after another, so each added
+    museum ends later in the night; confirm with the ETL team that every museum's refresh still starts before
+    midnight Pacific (design: Open questions, The ETL's schedule).
+
+`./serena aws test` runs against the first museum the environment lists, not always PAHMA (`--synthetic` always uses
+PAHMA), and `SERENADE_ADMIN_USER` must be one of that museum's admins.
+
+**What each museum needs besides.**
+
+| Museum | Blockers and differences |
+| --- | --- |
+| BAMPFA | None known. Thumbnail and Medium only, no originals, no placeholder image, no restricted files; its files are small. Its ETL has an internal and a public core: the ETL list comes from the public one only. |
+| UCJEPS | Some 14,800 requests in the access logs have a second URL after `\|`; they work today only because a rewrite rule in front of the imageserver cuts the path at `/content`, so that rule stays in front of Serena, or Serena answers them with the unavailable image (`unknown_path`). Its images are embedded in other institutions' sites (the Symbiota portals, Calflora), so a cutover problem shows there too. The second busiest museum: the fetch rate with Lyrasis matters most here. It also loads a separate `media` Solr core: confirm whether any client builds imageserver URLs from it, since only Blobs in the ETL list are served. It never requests the original file, which its configuration serves (issue #190). |
+| Cinefiles | Moves only once Glimmer signs its PDF links in production and its staff have confirmed the rest of F8 (issue #156). A portal signing key per environment: `./serena aws portal-key cinefiles --env <env>`, the key and its ID given to Glimmer (QA's to Glimmer QA). Apache passes the `linked_pdf:` and `inline_pdf:` suffixes and the signed link's query string through, and keeps the suffix (a visitor's email address), `uid` and `sig` out of its access logs (design: Logs and metrics). Its ETL list needs the PDF access rule (`code_s` 4 is public), which depends on Lyrasis's denorm job. One of its PDFs is over the 200 MB limit; decide its limit before cutover (issue #190). |
+| Botanical Garden | Moves only once watermarking is built (issues #161, #192): every size it serves is watermarked, so until then each request gets the unavailable image (`watermark_not_built`). Then measure the app's CPU again with watermarking, and expect its images to differ slightly from the legacy imageserver's. |
+
 ## Rehearsing stage 2 in your own account
 
 `deploy/environments/personal-stage2.conf` deploys the shared root in a personal account, with only the simulator
