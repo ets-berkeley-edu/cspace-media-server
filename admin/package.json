@@ -39,6 +39,9 @@
     "vue-tsc": "^3.3.14"
   },
   "overrides": {
-    "minimatch@^10": "^11.0.10"
+    "minimatch@^10": "^11.0.10",
+    "js-beautify": {
+      "glob": "^14.0.7"
+    }
   }
 }
