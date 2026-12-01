@@ -18,6 +18,13 @@ same managed policies (`../terraform/modules/deployer_policy`), plus its own sma
 plans, reading its settings, and explicit denies of reading or setting a secret's value and of changing SSM
 parameters. Stage 1 keeps CloudFront in front, so its policy is unaffected.
 
+**Reading the pipeline's build logs** (`PipelineLogsRead`, decided November 30, 2026). The deployer may read the
+log groups `/pipeline/ucb-stage2` and `/pipeline/ucb-prod`, where the plan a reviewer reads is, with the CLI
+(`logs:FilterLogEvents` and `logs:GetLogEvents` only): they are named, not matched with `/pipeline/*`, since other
+workloads share the account. It can't write to them or delete them: their names are outside `/serena/*` so that the
+deployer can't remove the record of what it deployed. An environment that gets a pipeline later adds its log group
+here. The statement falls in the second of the three parts, and moves no other statement between parts.
+
 ## Where the policies can't be narrower
 
 - CloudFront origin access controls, key groups, public keys, response headers policies and functions (and, in the
@@ -39,7 +46,7 @@ parameters. Stage 1 keeps CloudFront in front, so its policy is unaffected.
 
 **Size.** Each policy is over 10,240 characters, the limit for a role's inline policies, so on a role it goes in
 as customer managed policies (6,144 characters each at most, whitespace not counted), split between statements: two
-for stage 1's, three for stage 2's (about 16,000 characters; the largest part about 5,900).
+for stage 1's, three for stage 2's (about 16,500 characters; the largest part about 6,000).
 
 If the account requires a permissions boundary on roles that Terraform creates, tell us its name: it's a small change.
 

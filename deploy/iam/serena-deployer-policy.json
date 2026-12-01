@@ -521,6 +521,20 @@
       ]
     },
     {
+      "Sid": "PipelineLogsRead",
+      "Effect": "Allow",
+      "Action": [
+        "logs:FilterLogEvents",
+        "logs:GetLogEvents"
+      ],
+      "Resource": [
+        "arn:aws:logs:*:*:log-group:/pipeline/ucb-stage2",
+        "arn:aws:logs:*:*:log-group:/pipeline/ucb-stage2:*",
+        "arn:aws:logs:*:*:log-group:/pipeline/ucb-prod",
+        "arn:aws:logs:*:*:log-group:/pipeline/ucb-prod:*"
+      ]
+    },
+    {
       "Sid": "Alarms",
       "Effect": "Allow",
       "Action": [
