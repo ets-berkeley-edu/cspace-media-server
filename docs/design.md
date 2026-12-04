@@ -2059,6 +2059,7 @@ their hashed names, with no CDN (D296).
    going back is one Apache change. The order of the other museums is decided later.
 4. Move the other museums one at a time. Cinefiles moves once Glimmer signs its PDF links in production (see
    Restricted files) and its staff have confirmed the rest of F8; the Botanical Garden once watermarking is built.
+   The steps for each museum, in QA and then production, are in `deploy/README.md`, Adding a museum.
 5. Decommission the legacy imageserver and remove it from cspace-webapps-common.
 
 ## How we got here
