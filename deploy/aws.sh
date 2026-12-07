@@ -956,8 +956,9 @@ app_vars() {
       -var "certificate_arn=$(certificate_arn)" -var "etl_reader_role_arns=$(etl_readers_var)"
     )
   else
-    TF_VARS+=(-var "allowed_cidrs=$(cidr_list "$ALLOWED_CIDRS")" -var "open_images=$OPEN_IMAGES")
+    TF_VARS+=(-var "allowed_cidrs=$(cidr_list "$ALLOWED_CIDRS")")
   fi
+  TF_VARS+=(-var "open_images=$OPEN_IMAGES")
 }
 
 # The shared root's certificate: CERTIFICATE_ARN, one already in ACM (DevOps's, D310), or else the one ../registry
@@ -1605,6 +1606,7 @@ status() {
   while IFS="$(printf '\t')" read -r name counts; do echo "  $name: $counts"; done
   if [ "$ROOT" = shared ]; then
     echo "Admitted addresses: Apache ${APACHE_CIDRS:-none}; ETL ${ETL_CIDRS:-none}; admin ${ADMIN_CIDRS:-none}"
+    [ "$OPEN_IMAGES" = false ] || echo "Open images: anyone reaches the image paths and /health (D311)"
   else
     echo "Allowed addresses: $ALLOWED_CIDRS"
   fi
@@ -1814,7 +1816,7 @@ run_tests() {  # run_tests [--synthetic [--check-records]] [pytest options]
   me="$(my_ip)"
   SERENADE_AWS_ROOT="$ROOT" SERENADE_AWS_FILES_URL="$files_url" SERENADE_AWS_MY_ADDRESS="$me" \
     SERENADE_AWS_ETL_CIDRS="$ETL_CIDRS" SERENADE_AWS_ADMIN_CIDRS="$ADMIN_CIDRS" \
-    SERENADE_AWS_ADMITTED_CIDRS="$APACHE_CIDRS,$ETL_CIDRS,$ADMIN_CIDRS" \
+    SERENADE_AWS_ADMITTED_CIDRS="$APACHE_CIDRS,$ETL_CIDRS,$ADMIN_CIDRS" SERENADE_AWS_OPEN_IMAGES="$OPEN_IMAGES" \
   SERENADE_AWS_ENV="$ENV" SERENADE_AWS_URL="$url" SERENADE_AWS_MUSEUM="$museum" SERENADE_AWS_LABEL="$ENV_LABEL" \
     SERENADE_AWS_IMAGE_TAG="${IMAGE##*:}" SERENADE_AWS_SIMULATED="$SIMULATED_CSPACE" \
     SERENADE_AWS_LOG_PREFIX="/serena/$SERENA_ENV_NAME" SERENADE_AWS_BUCKET="$NAME-$museum-$ACCOUNT_ID-$AWS_REGION" \

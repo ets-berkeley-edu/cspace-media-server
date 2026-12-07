@@ -1686,7 +1686,12 @@ their hashed names, with no CDN (D296).
   - **Address rules** are at the load balancer: its security group admits only the Apache hosts, the ETL server and
     campus and VPN ranges; listener rules with source-address conditions send `/etl/` only from `ETL_CIDRS` and
     `/admin` only from `ADMIN_CIDRS` to the app and answer anything else with a fixed 403. Terraform generates as many
-    rules as the address lists need (D291).
+    rules as the address lists need (D291). With `OPEN_IMAGES=true` (D311, decided December 7, 2026), the security
+    group admits anyone instead, so anyone reaches the image paths and `/health`, and the listener rules keep `/etl/`
+    and `/admin` to their lists as before (the load balancer normalizes a request's path before it matches them).
+    Visitors' requests then come straight from their own addresses, and the WAF's rate limit counts them by source
+    address (D306). The security group keeps its description, which no longer lists everyone it admits: a new one
+    would replace the group.
   - **AWS WAF** is a regional web ACL on the load balancer, with the same rules as on CloudFront (below), and none on
     CloudFront (D292). Since most image requests come from the Apache hosts, the rate limit has two rules: requests
     from the Apache hosts' addresses are limited by `X-Forwarded-For`, everything else by source address (D306).
@@ -1704,7 +1709,8 @@ their hashed names, with no CDN (D296).
     HTTP/2 had been turned off on `ucb-stage2`'s load balancer outside Terraform, as UC Berkeley's Operations did on
     the BMU's, and the next deploy planned to turn it back on; `enable_http2 = false` keeps it off in every shared
     environment. Apache and CloudFront speak HTTP/1.1 to it anyway. Anyone its security group admits (the Apache hosts,
-    `APACHE_CIDRS`; the ETL servers; campus and VPN) reaches the image paths and `/health` (TQ6).
+    `APACHE_CIDRS`; the ETL servers; campus and VPN; with `OPEN_IMAGES`, anyone) reaches the image paths and
+    `/health` (TQ6, D311).
   - **The files and the unavailable images** stay on CloudFront: a distribution with only the file and SVG paths,
     signed URLs, origin access control and the static bucket, at its own `*.cloudfront.net` address (D293). It has no
     address rule and no web ACL; a file needs a fresh signature from Serena, which is issued only through the load
@@ -1746,7 +1752,13 @@ their hashed names, with no CDN (D296).
     public address, not through the NAT gateway: that address is what `APACHE_CIDRS` and `ETL_CIDRS` list. The NAT
     gateway carries only Serena's own outbound calls (CollectionSpace, and AWS services without a gateway endpoint).
 - **Routing.** The legacy imageserver's paths on each museum's webapps host are sent on to Serena, one museum at a
-  time: reverse-proxied by Apache to the load balancer in QA and production (D290).
+  time: reverse-proxied by Apache to the load balancer in QA and production (D290), or, from December 7, 2026
+  (D311), redirected with a `302` by a listener rule on the webapps host's own load balancer to the same path on
+  Serena's campus name, so the browser asks Serena itself and Apache and the legacy imageserver are left out. A
+  redirect needs Serena's image paths open to anyone (`OPEN_IMAGES=true`); it is a `302`, never a `301`, which
+  browsers keep, so deleting the rule goes back. Operations makes the rule, at first with a test header condition
+  so only test requests match it, then without; each museum moves by adding its path to the rule. QA rehearses it
+  first.
 - **Infrastructure as code.** Terraform, in `deploy/terraform/` (the image repositories, then the app), with state
   in an S3 bucket in each account, applied by `./serena aws` (`deploy/aws.sh`, modeled on the BMU's; D181); who
   runs it, and where, is under Deploys. CI checks the Terraform code and that its tables and settings match the app, with no
@@ -2207,7 +2219,7 @@ The split (QA and production) is tested as follows (decided October 28, 2026):
   302 and the unavailable image work whether the files are on the app's host or not; new read-only tests check the
   address rules (T106 to T108: HTTPS on the campus name and nothing on port 80; `/etl/` refused with a 403 from an
   address the load balancer admits but `ETL_CIDRS` doesn't list; no connection at all from an address it doesn't
-  admit). Tests that change data run only against a simulator museum (D299). The address-rule tests run from the
+  admit, or, with `OPEN_IMAGES`, `/health` answering and `/etl/` and `/admin` refused with a 403, D311). Tests that change data run only against a simulator museum (D299). The address-rule tests run from the
   developer's computer and check only what its address allows: on campus or the VPN, T106 and T107; once off both,
   T108 (decided October 29, 2026); the checks from the Apache hosts are in the stage 2 checklist section.
 - **End to end in stage 2 itself:** deployed from the shared root with only the simulator museum until every AWS test

@@ -1,6 +1,7 @@
 # The app's front door (D289 to D292, D295): an internet-facing load balancer on the campus domain, HTTPS only.
-# Everyone the security group admits reaches the image paths and /health (TQ6); listener rules let /etl/ through only
-# from ETL_CIDRS and /admin only from ADMIN_CIDRS, and answer those paths from anywhere else with a fixed 403 (D291).
+# Everyone the security group admits reaches the image paths and /health (TQ6): with open_images, anyone (D311).
+# Listener rules let /etl/ through only from ETL_CIDRS and /admin only from ADMIN_CIDRS, and answer those paths from
+# anywhere else with a fixed 403 (D291). The load balancer normalizes a request's path before it matches the rules.
 # A rule takes at most 5 condition values, so each address list is cut into rules of a few addresses each.
 
 resource "aws_lb" "main" {

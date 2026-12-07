@@ -177,6 +177,29 @@ run "no_waf" {
   }
 }
 
+run "open_images" {
+  command = plan
+
+  variables {
+    open_images = true
+  }
+
+  assert {
+    condition     = [for r in aws_vpc_security_group_ingress_rule.alb_https : r.cidr_ipv4] == ["0.0.0.0/0"] && alltrue([for r in aws_vpc_security_group_ingress_rule.alb_https : r.from_port == 443 && r.to_port == 443])
+    error_message = "With open_images, the load balancer admits HTTPS from anyone, and nothing else (D311)."
+  }
+
+  assert {
+    condition     = length(aws_lb_listener_rule.allow) == 3 && aws_lb_listener_rule.deny["etl"].action[0].fixed_response[0].status_code == "403" && aws_lb_listener_rule.deny["admin"].action[0].fixed_response[0].status_code == "403"
+    error_message = "/etl/ and /admin still reach the app only from their address lists (D291, D311)."
+  }
+
+  assert {
+    condition     = aws_security_group.alb.description == "Serena load balancer. HTTPS from the Apache hosts, the ETL servers, campus and VPN only."
+    error_message = "The group's description doesn't change: a new one would replace the group (D311)."
+  }
+}
+
 run "etl_readers" {
   command = plan
 

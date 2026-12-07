@@ -34,6 +34,7 @@ class Target:
     etl_cidrs: tuple[str, ...]       # who may reach /etl/ (ETL_CIDRS)
     admin_cidrs: tuple[str, ...]     # who may reach /admin (ADMIN_CIDRS)
     admitted_cidrs: tuple[str, ...]  # whom the shared root's load balancer admits at all (Apache, ETL, admin; D291)
+    open_images: bool   # OPEN_IMAGES: the shared root's load balancer admits anyone (D311)
     museum: str         # the museum the tests use: the environment's first
     label: str          # the admin app's header: "AWS · personal dev · simulator"
     image_tag: str      # the running image's tag: <commit>[-dirty]-<time>
@@ -57,6 +58,7 @@ def from_environment() -> Target:
                         etl_cidrs=_cidrs(os.environ["SERENADE_AWS_ETL_CIDRS"]),
                         admin_cidrs=_cidrs(os.environ["SERENADE_AWS_ADMIN_CIDRS"]),
                         admitted_cidrs=_cidrs(os.environ["SERENADE_AWS_ADMITTED_CIDRS"]),
+                        open_images=os.environ["SERENADE_AWS_OPEN_IMAGES"] == "true",
                         museum=os.environ["SERENADE_AWS_MUSEUM"],
                         label=os.environ["SERENADE_AWS_LABEL"], image_tag=os.environ["SERENADE_AWS_IMAGE_TAG"],
                         simulated=os.environ["SERENADE_AWS_SIMULATED"] == "true",
