@@ -108,6 +108,9 @@ def imageserver(request: Request, tenant: str, rest: str) -> Response:
     museum = museums.get(tenant)
     if museum is None:
         return _unavailable(request, None, Reason.UNKNOWN_MUSEUM)
+    # From here on the museum's name comes from its configuration, not the path: the same text, but no address Serena
+    # redirects to (the unavailable image, a signed URL) is ever built from what the request says.
+    tenant = museum.key
     try:
         parsed = paths.parse(museum, rest)
         if isinstance(parsed, paths.Refused):
