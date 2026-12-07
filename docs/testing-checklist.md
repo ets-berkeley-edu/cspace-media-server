@@ -3487,7 +3487,7 @@ into three parts within IAM's limit; only the real permission set can show the r
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
 
-## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 5 done on ucb-stage2 December 7, 2026)
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 6 done on ucb-stage2 December 7, 2026)
 
 What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
 balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
@@ -3567,13 +3567,19 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   records mostly have no files, often `…/pahma/unavailable.svg`. Either shows the image path is open.
   (December 7, 2026: from the hotspot, with a production PAHMA Blob CSID that PAHMA QA doesn't list, `302 Found` to
   `…/pahma/unavailable.svg` on Serena QA's CloudFront address.)
-- [ ] **6. Still closed where it must be, on campus.** Back on campus or the VPN:
+- [x] **6. Still closed where it must be, on campus.** Back on campus or the VPN:
 
   ```bash
   cd <your clone> && ./serena aws test --env ucb-stage2
   ```
 
-  Expected: every test passes but T108, which skips (your address is listed). The admin app signs in as before.
+  Expected: every test passes but T108, which skips (your address is listed), and, on ucb-stage2 with PAHMA QA, T95
+  to T98: their sample is the first public image in Serena's servable list, a real PAHMA QA Blob, and PAHMA QA's
+  records have no files of their own, so it gets the unavailable image and those four fail at its redirect. Media look
+  up for that Blob CSID says why. Serving a file on ucb-stage2 is section 63's run with QA-made records
+  (`./serena aws test --env ucb-stage2 --synthetic`). In production every test passes but T108. (December 7, 2026:
+  `7 passed, 8 skipped, 4 failed`, the four T95 to T98; Media look up for their sample said Served, every check
+  passing, with no cached copy and no image in PAHMA QA, so its fetch finds no file.)
 - [ ] **7. The webapps-qa redirect.** Once Ops has added the redirect rule on webapps-qa's load balancer (with its
   `X-Serena-Test: 1` condition), from off campus:
 
