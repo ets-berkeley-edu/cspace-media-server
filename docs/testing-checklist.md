@@ -3487,7 +3487,7 @@ into three parts within IAM's limit; only the real permission set can show the r
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
 
-## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 6 done on ucb-stage2 December 7, 2026)
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 4 and 6 done on ucb-stage2 December 7, 2026)
 
 What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
 balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
@@ -3556,17 +3556,18 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   `Not from this address.` Then `./serena aws status --env ucb-stage2` (from anywhere) prints `Open images: anyone
   reaches the image paths and /health (D311)` under the admitted addresses. (December 7, 2026: from the hotspot,
   `1 passed`, against the new image; `status` showed it, the web and worker services running, and the line.)
-- [x] **5. An image path, from anywhere.** Still off campus, with one of PAHMA QA's Blob CSIDs from the servable list
-  (Media look up, on campus, shows one) and Serena QA's campus name (`DOMAIN_NAME` in `ucb-stage2.local.conf`):
+- [ ] **5. An image path, from anywhere.** Still off campus, with record 001's Blob CSID (`<001>`, section 63: a
+  public JPEG whose file is in PAHMA QA; a production Blob has no file there) and Serena QA's campus name
+  (`DOMAIN_NAME` in `ucb-stage2.local.conf`), following the redirects:
 
   ```bash
-  curl -sI https://<Serena QA's campus name>/pahma/imageserver/blobs/<Blob CSID>/derivatives/Medium/content | grep -iE '^HTTP|^location'
+  curl -sIL https://<Serena QA's campus name>/pahma/imageserver/blobs/<001>/derivatives/Medium/content | grep -iE '^HTTP|^location|^content-type'
   ```
 
-  Expected: `HTTP/1.1 302 Found` and a `location:` on Serena QA's CloudFront address: the file, or, since PAHMA QA's
-  records mostly have no files, often `…/pahma/unavailable.svg`. Either shows the image path is open.
-  (December 7, 2026: from the hotspot, with a production PAHMA Blob CSID that PAHMA QA doesn't list, `302 Found` to
-  `…/pahma/unavailable.svg` on Serena QA's CloudFront address.)
+  Expected: `HTTP/1.1 302 Found` with a `location:` on Serena QA's CloudFront address under `/pahma/objects/` (a
+  signed address), then `200` with `content-type: image/jpeg`. The first request for a size not cached yet waits for
+  Serena's fetch. (December 7, 2026, first try: a production PAHMA Blob CSID, which gets `…/pahma/unavailable.svg`
+  on ucb-stage2; it showed the path open but not a file served. Run again with `<001>`.)
 - [x] **6. Still closed where it must be, on campus.** Back on campus or the VPN:
 
   ```bash
@@ -3579,16 +3580,18 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   up for that Blob CSID says why. Serving a file on ucb-stage2 is section 63's run with QA-made records
   (`./serena aws test --env ucb-stage2 --synthetic`). In production every test passes but T108. (December 7, 2026:
   `7 passed, 8 skipped, 4 failed`, the four T95 to T98; Media look up for their sample said Served, every check
-  passing, with no cached copy and no image in PAHMA QA, so its fetch finds no file.)
+  passing, with no cached copy and no image in PAHMA QA, so its fetch finds no file. Step 5 with `<001>` shows a file
+  served.)
 - [ ] **7. The webapps-qa redirect.** Once Ops has added the redirect rule on webapps-qa's load balancer (with its
   `X-Serena-Test: 1` condition), from off campus:
 
   ```bash
-  curl -sIL -H 'X-Serena-Test: 1' https://<webapps-qa's address>/pahma/imageserver/blobs/<Blob CSID>/derivatives/Medium/content | grep -iE '^HTTP|^location|^content-type'
+  curl -sIL -H 'X-Serena-Test: 1' https://<webapps-qa's address>/pahma/imageserver/blobs/<001>/derivatives/Medium/content | grep -iE '^HTTP|^location|^content-type'
   ```
 
-  Expected: a `302` to the same path on Serena QA's campus name, a second `302` to Serena QA's CloudFront address,
-  then `200`. Without the header: `200` from the legacy imageserver, until Ops removes the condition. A request from
+  Expected, with record 001's Blob CSID (as in step 5): a `302` to the same path on Serena QA's campus name, a second
+  `302` to a signed address under `/pahma/objects/` on Serena QA's CloudFront address, then `200` with
+  `content-type: image/jpeg`. Without the header: `200` from the legacy imageserver, until Ops removes the condition. A request from
   the redirect shows on Serena QA's Past requests page like any other.
 - [ ] **8. Production.** Once steps 1 to 7 pass and Richard says production is ready for PAHMA: steps 1 to 6 with
   `--env ucb-prod` (the settings are in SSM there too, so step 2 runs as `ADMIN_PROFILE`) and production's campus name,
