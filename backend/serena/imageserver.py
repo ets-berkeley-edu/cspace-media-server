@@ -23,10 +23,16 @@ DEFAULT = "default"  # the unavailable image for a museum Serena doesn't serve
 _SVG = resources.files("serena.static").joinpath("unavailable.svg").read_bytes()
 # The generic "Image restricted" picture, served for a placeholder image no Media record is named for (D168).
 _PLACEHOLDER_SVG = resources.files("serena.static").joinpath("placeholder.svg").read_bytes()
+# CORS (D205, decided December 7, 2026): every answer a viewer may read from script carries this, the 302s included,
+# since a browser following a cross-origin redirect stops at a hop without it. Any origin, without credentials: the
+# signed URLs carry the authorization and no cookie is involved, and after a cross-origin redirect the browser sends
+# Origin: null, so no list of portals could match. CloudFront adds the same to the files it delivers (D205).
+CORS = {"Access-Control-Allow-Origin": "*"}
 _SVG_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     # An SVG opened on its own is a document: let it run nothing and load nothing.
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+    **CORS,
 }
 
 
@@ -49,7 +55,7 @@ def _unavailable(request: Request, tenant: str | None, reason: Reason, kind: str
     report(_recorder(request), tenant, reason, paths.log_path(request.url.path), kind)
     base = request.app.state.settings.unavailable_base_url
     url = placeholder_url(base) if reason is Reason.PLACEHOLDER_NOT_SET else unavailable_url(base, tenant)
-    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", **CORS})
 
 
 def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_kid: str | None = None,
@@ -75,10 +81,10 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
               "cache": cache, "signed": signed_kid is not None}
     if signed_kid is not None:
         log.info("served", extra={**served, "kid": signed_kid})
-        return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store"})
+        return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", **CORS})
     log.info("served", extra=served)
     max_age = max(expires - int(now.timestamp()), 0)
-    return RedirectResponse(url, status_code=302, headers={"Cache-Control": f"private, max-age={max_age}"})
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": f"private, max-age={max_age}", **CORS})
 
 
 def _vouch(request: Request, tenant: str, blob_csid: str) -> Callable[[], signed_links.Verdict]:
@@ -173,4 +179,4 @@ def local_cdn(request: Request, tenant: str, sha256: str, Expires: int = 0, Sign
         return Response(status_code=403)
     obj = request.app.state.s3.get_object(Bucket=request.app.state.settings.buckets[tenant], Key=key)
     return StreamingResponse(obj["Body"].iter_chunks(), media_type=obj.get("ContentType"),
-                             headers={"Cache-Control": "private, max-age=900"})
+                             headers={"Cache-Control": "private, max-age=900", **CORS})

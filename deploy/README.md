@@ -672,11 +672,13 @@ and production by the shared root (D302); within a root, only the settings diffe
   bucket through origin access control, for a valid signed URL only (the key group trusts the current key and the
   one before it). The allowlist function removes `/<museum>` from the path. Each bucket's policy lets only this
   distribution read, and only `objects/`; the key's policy lets CloudFront decrypt for this distribution only.
-  CloudFront caches the files at its edges and adds `Cache-Control: private, max-age=900`. The public keys are in the
+  CloudFront caches the files at its edges and adds `Cache-Control: private, max-age=900` and
+  `Access-Control-Allow-Origin: *` (D205, for viewers that read a file from script). The public keys are in the
   SSM parameter `/serena-<env>/cloudfront-public-keys`, the private key in the secret `serena-<env>/cloudfront-signing-key`.
 - **The unavailable images (D199).** A static bucket, `serena-<env>-static-…` (S3-managed encryption), holds each
   museum's `unavailable.svg`, the default one and the generic `placeholder.svg`, uploaded by Terraform from
-  `backend/serena/static/`; served without a signature, with a Content-Security-Policy that stops a script.
+  `backend/serena/static/`; served without a signature, with a Content-Security-Policy that stops a script, and
+  `Access-Control-Allow-Origin: *` (D205).
 - **Alerts and alarms (D201 to D204).** The SNS topic `serena-<env>-alerts`, encrypted with the key, with
   `ALERT_EMAIL` subscribed. The worker emails the watchdog's alerts to it. Six alarms email it when they fire and when
   they clear: no healthy app task for 5 minutes; the worker not running for 10 minutes; 5 or more 5xx answers in 5
@@ -750,8 +752,6 @@ directly.
 
 ## Not yet
 
-- **CORS (D205).** Delivered files carry no `Access-Control-Allow-Origin`. If a portal's JavaScript viewer (3D, PDF)
-  needs it in QA, it's a small change.
 - **A cost alert (D206).** Not in Terraform; cost tracking is for the UC Berkeley account's ops ticket.
 - **60-second requests (D184).** CloudFront waits at most 60 seconds for Serena's answer. A first request whose fetch
   takes longer gets a 504; the fetch still finishes and the next request is a hit. AWS raises the limit to 180

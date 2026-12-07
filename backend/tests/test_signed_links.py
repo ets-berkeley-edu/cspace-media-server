@@ -261,6 +261,7 @@ def test_a_signed_link_serves_a_restricted_pdf(app_client: TestClient, store: St
     assert response.status_code == 302
     assert response.headers["location"].startswith(f"/local-cdn/cinefiles/objects/{SHA}?")
     assert response.headers["cache-control"] == "no-store"
+    assert response.headers["access-control-allow-origin"] == "*"  # the signature is in the URL, not a cookie (D205)
     served = app_client.get(response.headers["location"])
     assert served.status_code == 200 and served.content == PDF
 

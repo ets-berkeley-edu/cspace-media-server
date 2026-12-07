@@ -951,7 +951,7 @@ email (step 2), run it once in place of them, then do the rest by hand.
   there is any, copy the line here: it means `iam.tf` is missing a permission.
 
 - [ ] **17. Note for QA (D205), nothing to do here:** whether the portals' 3D and PDF viewers need CORS headers is
-  checked in QA, with the real portals.
+  checked in QA, with the real portals. (QA showed they do: section 76.)
 
 - [ ] **18. Take personal-dev down** (moved here from section 24), when every step above is done:
   1. Run `./serena aws destroy`. When it asks, type `personal-dev`.
@@ -3573,3 +3573,71 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   one of PAHMA's real Blob CSIDs in step 5 (expected: a `302` to the file on production's CloudFront address), and the
   Deploy workflow with `-f environment=ucb-prod`, approved by a reviewer from Ops who didn't start the run. Then step 7
   on webapps, with Ops's production rule.
+
+## 76. CORS on the image paths, on ucb-stage2, then ucb-prod (20 minutes in each, with Ops as reviewers; after merging the pull request)
+
+What it checks: every answer on the image paths carries `Access-Control-Allow-Origin: *` (D205): Serena's `302`, and
+CloudFront's file or unavailable image after it, so a viewer that reads a file from script (PAHMA's 3D viewer, x3dom)
+gets it. Without the header on every hop the browser blocks the response, and the model never loads (MON-57). The unit
+tests check Serena's answers and the local stand-in for CloudFront; the Terraform tests check that both response
+headers policies have the setting; only a deployed environment shows CloudFront adding it. CloudFront adds CORS headers
+only to a request that has an `Origin` header, as a browser's does, so the commands below send one (any origin will
+do; `https://example.org` stands for a portal). Below, `<001>` is record 001's Blob CSID and `<044>` record 044's
+(section 63; record 044 is the public X3D model).
+
+Run the commands from a checkout of `main` that has your `deploy/environments/ucb-stage2.local.conf`, signed in:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+
+  ```bash
+  cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
+  ```
+
+  Expected, in the plan the reviewer reads: the two CloudFront response headers policies, `…-files` and `…-static`,
+  updated in place, each gaining a `cors_config` (allow origins `*`, methods `GET` and `HEAD`, no credentials, origin
+  override); anything else comes only from the new image. A reviewer approves it, and it's applied.
+- [ ] **2. A file.** From anywhere (with `OPEN_IMAGES`, section 75, the image paths answer everyone), with Serena QA's
+  campus name (`DOMAIN_NAME` in `ucb-stage2.local.conf`):
+
+  ```bash
+  curl -sIL -H 'Origin: https://example.org' https://<Serena QA's campus name>/pahma/imageserver/blobs/<001>/derivatives/Medium/content | grep -iE '^HTTP|^location|^content-type|^access-control'
+  ```
+
+  Expected: `302` with `access-control-allow-origin: *` and a `location:` on Serena QA's CloudFront address, then
+  `200`, `content-type: image/jpeg` and `access-control-allow-origin: *` again. If the `200` has no
+  `access-control-allow-origin`, the response headers policy isn't applied yet: CloudFront takes a few minutes after a
+  deploy; try again.
+- [ ] **3. The 3D model.** The same with `<044>` and the original, `…/blobs/<044>/content` in place of
+  `…/derivatives/Medium/content`. Expected: the same two answers, the `200` with `content-type: model/x3d+xml`.
+- [ ] **4. The unavailable image.** The same with a Blob CSID no list has, `00000000-0000-0000-0000-000000000000`.
+  Expected: `302` to `…/pahma/unavailable.svg`, then `200`, `content-type: image/svg+xml`, both with
+  `access-control-allow-origin: *`.
+- [ ] **5. In a browser.** On PAHMA's QA portal, pointed at Serena QA, open the record for `SERENA-TEST-OBJ-044`.
+  Expected: the 3D viewer shows the model instead of spinning. Then, in the browser's developer tools (Console) on any
+  portal page:
+
+  ```js
+  fetch('https://<Serena QA\'s campus name>/pahma/imageserver/blobs/<001>/derivatives/Medium/content').then(r => console.log(r.status, r.headers.get('content-type')))
+  ```
+
+  Expected: `200 image/jpeg`. Before this change it failed with "Failed to fetch" and a CORS error in the Console.
+- [ ] **6. Through webapps-qa.** Once Ops has the redirect rule on webapps-qa's load balancer (section 75, step 7),
+  step 2 through webapps-qa:
+
+  ```bash
+  curl -sIL -H 'X-Serena-Test: 1' -H 'Origin: https://example.org' https://<webapps-qa's address>/pahma/imageserver/blobs/<001>/derivatives/Medium/content | grep -iE '^HTTP|^location|^content-type|^access-control'
+  ```
+
+  Expected: three answers, the webapps load balancer's `302`, Serena's `302` and CloudFront's `200`, each with
+  `access-control-allow-origin: *`. If the first has none, a viewer reading from script stops there: the webapps load
+  balancer's listener has to add the header (D311, Routing), which is Ops' setting. Note what it shows here and in
+  MON-34.
+- [ ] **7. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
+  approved by a reviewer from Ops who didn't start the run): steps 1, 2 and 4 with `--env ucb-prod`, production's
+  campus name and one of PAHMA's real public Blob CSIDs (Media look up shows one); step 3 with a real public X3D
+  record, if PAHMA has one listed; step 5 on PAHMA's production portal once it points at Serena; step 6 on webapps
+  with Ops' production rule.

@@ -46,6 +46,8 @@ def test_well_formed_requests_not_listed(client: TestClient, recorder: MemoryRec
     tenant = path.split("/")[1]
     assert response.headers["location"] == f"/unavailable/{tenant}.svg"
     assert response.headers["cache-control"] == "no-store"
+    # A viewer reading from script follows the redirect only if it carries CORS (D205).
+    assert response.headers["access-control-allow-origin"] == "*"
     assert _last(recorder)[:2] == (tenant, Reason.NOT_LISTED)
 
 
@@ -151,6 +153,7 @@ def test_the_unavailable_image(client: TestClient, name: str) -> None:
     assert response.headers["content-type"] == "image/svg+xml"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert "default-src 'none'" in response.headers["content-security-policy"]
+    assert response.headers["access-control-allow-origin"] == "*"  # as CloudFront's static policy (D205)
     assert response.content.startswith(b"<?xml")
 
 

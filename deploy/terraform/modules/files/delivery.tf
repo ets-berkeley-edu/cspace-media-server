@@ -56,6 +56,26 @@ resource "aws_cloudfront_response_headers_policy" "files" {
   name    = "${local.name}-files"
   comment = "Serena: the museums' files"
 
+  # CORS (D205): any origin, so a viewer that reads the file from script (PAHMA's 3D models) gets it. After Serena's
+  # cross-origin 302 the browser sends Origin: null, so only "*" can match; no credentials, the signature is in the URL.
+  cors_config {
+    access_control_allow_credentials = false
+
+    access_control_allow_headers {
+      items = ["*"]
+    }
+
+    access_control_allow_methods {
+      items = ["GET", "HEAD"]
+    }
+
+    access_control_allow_origins {
+      items = ["*"]
+    }
+
+    origin_override = true
+  }
+
   custom_headers_config {
     items {
       header   = "Cache-Control"
@@ -80,6 +100,25 @@ resource "aws_cloudfront_response_headers_policy" "files" {
 resource "aws_cloudfront_response_headers_policy" "static" {
   name    = "${local.name}-static"
   comment = "Serena: the unavailable images and the generic placeholder"
+
+  # CORS (D205), as for the files: a viewer that reads from script gets the unavailable image instead of a CORS error.
+  cors_config {
+    access_control_allow_credentials = false
+
+    access_control_allow_headers {
+      items = ["*"]
+    }
+
+    access_control_allow_methods {
+      items = ["GET", "HEAD"]
+    }
+
+    access_control_allow_origins {
+      items = ["*"]
+    }
+
+    origin_override = true
+  }
 
   custom_headers_config {
     items {

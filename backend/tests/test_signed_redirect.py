@@ -74,6 +74,7 @@ def test_a_hit_redirects_to_a_signed_url(local: TestClient, store: Store) -> Non
     cache_control = response.headers["cache-control"]
     assert cache_control.startswith("private, max-age=")
     assert 0 < int(cache_control.split("=")[1]) <= 1800
+    assert response.headers["access-control-allow-origin"] == "*"  # D205: both hops, the 302 and the file
     assert local.get(path()).headers["location"] == location  # the same URL within the window
     entry = cache_index.lookup(store, "pahma", BLOB, "Medium")
     assert entry is not None and entry.last_served is not None  # a hit records the day it was served (D142)
@@ -81,6 +82,7 @@ def test_a_hit_redirects_to_a_signed_url(local: TestClient, store: Store) -> Non
     assert served.status_code == 200
     assert served.content == BYTES
     assert served.headers["content-type"] == "image/jpeg"
+    assert served.headers["access-control-allow-origin"] == "*"
 
 
 def test_the_original_file(local: TestClient, store: Store) -> None:
