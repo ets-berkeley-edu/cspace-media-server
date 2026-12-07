@@ -511,6 +511,16 @@ shows every unserved request by reason, and "Media look up" explains any one fil
     valid later (an expired or bad signature stays so; Serena signs with a new key only after CloudFront trusts it).
     The alternatives, `Cache-Control` on each stored object or a Lambda@Edge function, cost more than the header
     does (seen in testing, October 20, 2026).
+- **CORS (decided December 7, 2026, D205).** Every answer on the image paths carries `Access-Control-Allow-Origin: *`:
+  Serena's `302`s (to a signed URL and to the unavailable image alike), and CloudFront's delivered files and
+  unavailable images (a `cors_config` on both response headers policies: any origin, `GET` and `HEAD`, no
+  credentials). A viewer that reads a file from script, such as PAHMA's 3D viewer (x3dom reads the model with
+  `XMLHttpRequest`), needs every response in the redirect chain to carry it: QA showed the model never loading
+  without it (MON-57). Any origin, not a list of the portals: after a cross-origin redirect the browser sends
+  `Origin: null`, so no list could match at CloudFront, and the signed URL, not a cookie, is what authorizes a
+  file, so no credentials are involved. The legacy imageserver sends the same. Only simple requests are expected
+  (`GET` with no custom headers), so there is no preflight; the image paths don't answer `OPTIONS`. With the
+  webapps load balancer's redirect (D311), its own `302` is the first hop and needs the header too (see Routing).
 - CloudFront caches delivered files at its edges (AWS's CachingOptimized policy): it checks the signature first, and
   the signature's query parameters aren't in the cache key, so the edge cache works across windows. Files are
   content-addressed, so a cached copy is never stale (D197; checked by hand, testing checklist section 25).
@@ -549,7 +559,8 @@ without a signature: `<base URL>/<tenant>/unavailable.svg`, where the base URL i
 encryption, private, read through origin access control), which Terraform fills from `backend/serena/static/`; they
 are served with a Content-Security-Policy that lets the SVG draw but never run a script or load anything (decided
 October 20, 2026, D199). Without a base URL (local development and tests), Serena serves the file itself at
-`/unavailable/<tenant>.svg`, with the same policy. (Decided October 9, 2026.)
+`/unavailable/<tenant>.svg`, with the same policy. Both carry `Access-Control-Allow-Origin: *` (D205), so a viewer
+that reads from script gets the unavailable image rather than a CORS error. (Decided October 9, 2026.)
 
 The unavailable image is distinct from the placeholder image, which is a real Blob in the public core that Serena
 serves like any other (see Placeholder image). Beside the unavailable images, `<base URL>/default/placeholder.svg` is
@@ -1758,7 +1769,9 @@ their hashed names, with no CDN (D296).
   redirect needs Serena's image paths open to anyone (`OPEN_IMAGES=true`); it is a `302`, never a `301`, which
   browsers keep, so deleting the rule goes back. Operations makes the rule, at first with a test header condition
   so only test requests match it, then without; each museum moves by adding its path to the rule. QA rehearses it
-  first.
+  first. A viewer that reads files from script (D205) follows the redirect only if the webapps load balancer's own
+  `302` carries `Access-Control-Allow-Origin`, as Serena's answers do; that is the webapps load balancer's setting,
+  Operations' to make.
 - **Infrastructure as code.** Terraform, in `deploy/terraform/` (the image repositories, then the app), with state
   in an S3 bucket in each account, applied by `./serena aws` (`deploy/aws.sh`, modeled on the BMU's; D181); who
   runs it, and where, is under Deploys. CI checks the Terraform code and that its tables and settings match the app, with no
@@ -2181,8 +2194,6 @@ The F numbers follow the team's list of follow-ups.
   The file's name is part of the ETL API (Serena returns it when a refresh starts), so Serena would accept both for a
   while; the stored audit action `etl_servable_list_upload` would be read under both names, old entries keeping theirs
   (October 28, 2026).
-- **CORS on delivered files (D205).** Whether the portals' JavaScript viewers (PAHMA's 3D models, a PDF viewer) read
-  Serena's files from script and so need `Access-Control-Allow-Origin`; none is sent until QA shows a need.
 - **The Media record behind a Blob.** Confirm against a real museum's CollectionSpace how the recall form finds the
   Media record whose `blobCsid` is a given Blob CSID (a search on the Media service), and whether CollectionSpace makes
   a thumbnail for a PDF.

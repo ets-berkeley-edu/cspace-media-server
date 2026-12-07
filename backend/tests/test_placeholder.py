@@ -65,6 +65,7 @@ def test_until_a_record_is_named_the_generic_picture(client: TestClient, store: 
     assert dialog.status_code == 404 and "no Media record is named" in dialog.json()["detail"]  # the file dialog
     picture = client.get("/placeholder.svg")
     assert picture.headers["content-type"] == "image/svg+xml" and b"Image restricted" in picture.content
+    assert picture.headers["access-control-allow-origin"] == "*"  # D205
 
 
 def test_naming_the_record(client: TestClient, store: Store) -> None:

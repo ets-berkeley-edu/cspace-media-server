@@ -103,6 +103,11 @@ run "the_split" {
   }
 
   assert {
+    condition     = module.files.test.cors_origins == { files = toset(["*"]), static = toset(["*"]) }
+    error_message = "The files and the unavailable images carry Access-Control-Allow-Origin: * for viewers that read them from script (D205)."
+  }
+
+  assert {
     condition     = !strcontains(aws_cloudfront_function.files.code, "ALLOWED") && strcontains(aws_cloudfront_function.files.code, "(pahma)")
     error_message = "The files' function only removes the museum from the path: no address rule (D307)."
   }
