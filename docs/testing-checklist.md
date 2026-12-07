@@ -3487,7 +3487,7 @@ into three parts within IAM's limit; only the real permission set can show the r
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
 
-## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 3 done on ucb-stage2 December 7, 2026)
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 5 done on ucb-stage2 December 7, 2026)
 
 What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
 balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
@@ -3546,7 +3546,7 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   change, 7 to destroy`: `alb_https["0.0.0.0/0"]` added and the five per-address rules destroyed, the web and worker
   task definitions replaced for the new image and the two services updated in place; nothing else. Approved and
   applied.)
-- [ ] **4. From anywhere.** From the phone's hotspot again, off campus and off the VPN:
+- [x] **4. From anywhere.** From the phone's hotspot again, off campus and off the VPN:
 
   ```bash
   cd <your clone> && ./serena aws test --env ucb-stage2 -k t108
@@ -3554,8 +3554,9 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
 
   Expected: `1 passed`: `/health` answers `ok`, and `/etl/v1/refreshes`, `/admin` and `/admin/` get `403` with
   `Not from this address.` Then `./serena aws status --env ucb-stage2` (from anywhere) prints `Open images: anyone
-  reaches the image paths and /health (D311)` under the admitted addresses.
-- [ ] **5. An image path, from anywhere.** Still off campus, with one of PAHMA QA's Blob CSIDs from the servable list
+  reaches the image paths and /health (D311)` under the admitted addresses. (December 7, 2026: from the hotspot,
+  `1 passed`, against the new image; `status` showed it, the web and worker services running, and the line.)
+- [x] **5. An image path, from anywhere.** Still off campus, with one of PAHMA QA's Blob CSIDs from the servable list
   (Media look up, on campus, shows one) and Serena QA's campus name (`DOMAIN_NAME` in `ucb-stage2.local.conf`):
 
   ```bash
@@ -3564,6 +3565,8 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
 
   Expected: `HTTP/1.1 302 Found` and a `location:` on Serena QA's CloudFront address: the file, or, since PAHMA QA's
   records mostly have no files, often `…/pahma/unavailable.svg`. Either shows the image path is open.
+  (December 7, 2026: from the hotspot, with a production PAHMA Blob CSID that PAHMA QA doesn't list, `302 Found` to
+  `…/pahma/unavailable.svg` on Serena QA's CloudFront address.)
 - [ ] **6. Still closed where it must be, on campus.** Back on campus or the VPN:
 
   ```bash
