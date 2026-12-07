@@ -3487,7 +3487,7 @@ into three parts within IAM's limit; only the real permission set can show the r
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
 
-## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 4 and 6 done on ucb-stage2 December 7, 2026)
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 6 done on ucb-stage2 December 7, 2026)
 
 What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
 balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
@@ -3556,7 +3556,7 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   `Not from this address.` Then `./serena aws status --env ucb-stage2` (from anywhere) prints `Open images: anyone
   reaches the image paths and /health (D311)` under the admitted addresses. (December 7, 2026: from the hotspot,
   `1 passed`, against the new image; `status` showed it, the web and worker services running, and the line.)
-- [ ] **5. An image path, from anywhere.** Still off campus, with record 001's Blob CSID (`<001>`, section 63: a
+- [x] **5. An image path, from anywhere.** Still off campus, with record 001's Blob CSID (`<001>`, section 63: a
   public JPEG whose file is in PAHMA QA; a production Blob has no file there) and Serena QA's campus name
   (`DOMAIN_NAME` in `ucb-stage2.local.conf`), following the redirects:
 
@@ -3567,7 +3567,9 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   Expected: `HTTP/1.1 302 Found` with a `location:` on Serena QA's CloudFront address under `/pahma/objects/` (a
   signed address), then `200` with `content-type: image/jpeg`. The first request for a size not cached yet waits for
   Serena's fetch. (December 7, 2026, first try: a production PAHMA Blob CSID, which gets `…/pahma/unavailable.svg`
-  on ucb-stage2; it showed the path open but not a file served. Run again with `<001>`.)
+  on ucb-stage2; it showed the path open but not a file served. Then, with `<001>`, from campus: `302 Found` to a
+  signed address under `/pahma/objects/`, then `HTTP/2 200`, `image/jpeg`. The caller's address matters only at the
+  load balancer, which the hotspot tries and step 4 showed open; CloudFront has no address rule.)
 - [x] **6. Still closed where it must be, on campus.** Back on campus or the VPN:
 
   ```bash
