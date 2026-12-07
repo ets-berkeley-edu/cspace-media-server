@@ -3604,7 +3604,7 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   Deploy workflow with `-f environment=ucb-prod`, approved by a reviewer from Ops who didn't start the run. Then step 7
   on webapps, with Ops's production rule.
 
-## 76. CORS on the image paths, on ucb-stage2, then ucb-prod (20 minutes in each, with Ops as reviewers; after merging the pull request)
+## 76. CORS on the image paths, on ucb-stage2, then ucb-prod (20 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 5 done on ucb-stage2 December 7, 2026)
 
 What it checks: every answer on the image paths carries `Access-Control-Allow-Origin: *` (D205): Serena's `302`, and
 CloudFront's file or unavailable image after it, so a viewer that reads a file from script (PAHMA's 3D viewer, x3dom)
@@ -3621,7 +3621,7 @@ Run the commands from a checkout of `main` that has your `deploy/environments/uc
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+- [x] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
 
   ```bash
   cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
@@ -3629,8 +3629,10 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Expected, in the plan the reviewer reads: the two CloudFront response headers policies, `…-files` and `…-static`,
   updated in place, each gaining a `cors_config` (allow origins `*`, methods `GET` and `HEAD`, no credentials, origin
-  override); anything else comes only from the new image. A reviewer approves it, and it's applied.
-- [ ] **2. A file.** From anywhere (with `OPEN_IMAGES`, section 75, the image paths answer everyone), with Serena QA's
+  override); anything else comes only from the new image. A reviewer approves it, and it's applied. (December 7,
+  2026, at 8d1bce3: as expected, `Plan: 2 to add, 4 to change, 2 to destroy`: the two policies, and the web and worker
+  task definitions and services for the new image; the load balancer, its rules and security groups unchanged.)
+- [x] **2. A file.** From anywhere (with `OPEN_IMAGES`, section 75, the image paths answer everyone), with Serena QA's
   campus name (`DOMAIN_NAME` in `ucb-stage2.local.conf`):
 
   ```bash
@@ -3640,21 +3642,32 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: `302` with `access-control-allow-origin: *` and a `location:` on Serena QA's CloudFront address, then
   `200`, `content-type: image/jpeg` and `access-control-allow-origin: *` again. If the `200` has no
   `access-control-allow-origin`, the response headers policy isn't applied yet: CloudFront takes a few minutes after a
-  deploy; try again.
-- [ ] **3. The 3D model.** The same with `<044>` and the original, `…/blobs/<044>/content` in place of
+  deploy; try again. (December 7, 2026: as expected, at the first try just after the deploy. Before it, neither answer
+  had the header.)
+- [x] **3. The 3D model.** The same with `<044>` and the original, `…/blobs/<044>/content` in place of
   `…/derivatives/Medium/content`. Expected: the same two answers, the `200` with `content-type: model/x3d+xml`.
-- [ ] **4. The unavailable image.** The same with a Blob CSID no list has, `00000000-0000-0000-0000-000000000000`.
+  (December 7, 2026: as expected. CloudFront's `200` for the model also carried the header with `Origin: null`, what
+  a browser sends after a cross-origin redirect, and not with no `Origin` at all.)
+- [x] **4. The unavailable image.** The same with a Blob CSID no list has, `00000000-0000-0000-0000-000000000000`.
   Expected: `302` to `…/pahma/unavailable.svg`, then `200`, `content-type: image/svg+xml`, both with
-  `access-control-allow-origin: *`.
-- [ ] **5. In a browser.** On PAHMA's QA portal, pointed at Serena QA, open the record for `SERENA-TEST-OBJ-044`.
-  Expected: the 3D viewer shows the model instead of spinning. Then, in the browser's developer tools (Console) on any
-  portal page:
+  `access-control-allow-origin: *`. (December 7, 2026: as expected.)
+- [x] **5. In a browser.** PAHMA's QA Glimmer links to the image server its `IMAGESERVER_URL` names, Serena QA or the
+  production legacy imageserver, switched with Glimmer's `ucb_utils/imageserver-switch.sh` (on its server, as
+  `ssm-user`). Check which it links to: in the page source of `SERENA-TEST-OBJ-044`'s record, the 3D viewer's
+  `<inline url="…">` names Serena QA's campus name. If it names the legacy imageserver's host, switch it first with
+  `imageserver-switch.sh new`, load any page, and check with `imageserver-switch.sh status`. Then open the record.
+  Expected: the 3D viewer shows the model, a purple box, instead of spinning; x3dom's log on the page says
+  `Inline: downloading …/blobs/<044>/content done.` Then, in the browser's developer tools (Console) on any portal
+  page:
 
   ```js
   fetch('https://<Serena QA\'s campus name>/pahma/imageserver/blobs/<001>/derivatives/Medium/content').then(r => console.log(r.status, r.headers.get('content-type')))
   ```
 
   Expected: `200 image/jpeg`. Before this change it failed with "Failed to fetch" and a CORS error in the Console.
+  (December 7, 2026: PAHMA's QA Glimmer linked to the legacy imageserver, so it was switched to Serena QA first. Then
+  as expected: x3dom downloaded the model through Serena QA's redirect and drew the box; from the portal's page, a
+  `fetch` and an `XMLHttpRequest` of the model both got `200 model/x3d+xml`, and the `fetch` above `200 image/jpeg`.)
 - [ ] **6. Through webapps-qa.** Once Ops has the redirect rule on webapps-qa's load balancer (section 75, step 7),
   step 2 through webapps-qa:
 
@@ -3665,7 +3678,8 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: three answers, the webapps load balancer's `302`, Serena's `302` and CloudFront's `200`, each with
   `access-control-allow-origin: *`. If the first has none, a viewer reading from script stops there: the webapps load
   balancer's listener has to add the header (D311, Routing), which is Ops' setting. Note what it shows here and in
-  MON-34.
+  MON-34. PAHMA's QA Glimmer links to production's legacy imageserver or straight to Serena QA, never to webapps-qa,
+  so this step is the `curl` check only.
 - [ ] **7. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
   approved by a reviewer from Ops who didn't start the run): steps 1, 2 and 4 with `--env ucb-prod`, production's
   campus name and one of PAHMA's real public Blob CSIDs (Media look up shows one); step 3 with a real public X3D
