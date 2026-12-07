@@ -3487,7 +3487,7 @@ into three parts within IAM's limit; only the real permission set can show the r
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
 
-## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request)
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 3 done on ucb-stage2 December 7, 2026)
 
 What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
 balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
@@ -3506,7 +3506,13 @@ step 8, `ucb-prod.local.conf`), signed in:
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Closed, as before.** On campus or the VPN, the address-rule tests:
+`./serena aws test` needs `SERENADE_ADMIN_USER` set to a PAHMA admin's username, and asks for the password, where the
+CollectionSpace is real, even though the address-rule tests don't sign in:
+`SERENADE_ADMIN_USER=<username> ./serena aws test …`. A second computer for the hotspot steps needs the same setup:
+the stage 2 deployer's profile, Terraform (the tests read the environment's state), and a
+`deploy/environments/ucb-stage2.local.conf` with the line `SETTINGS=ssm`, from which the rest comes from SSM.
+
+- [x] **1. Closed, as before.** On campus or the VPN, the address-rule tests:
 
   ```bash
   cd <your clone> && ./serena aws test --env ucb-stage2 -k "t106 or t107 or t108"
@@ -3514,16 +3520,17 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Expected: T106 and T107 pass and T108 skips (your address is admitted). Then from a phone's hotspot, off campus and
   off the VPN, `./serena aws test --env ucb-stage2 -k t108`: `1 passed` (no connection at all). This is the state
-  step 3 changes.
-- [ ] **2. The setting.** Open ucb-stage2's images in its settings in SSM:
+  step 3 changes. (December 7, 2026: on campus `2 passed, 1 skipped`; from the hotspot, on a second computer,
+  `1 passed`.)
+- [x] **2. The setting.** Open ucb-stage2's images in its settings in SSM:
 
   ```bash
   cd <your clone> && ./serena aws settings set --env ucb-stage2 OPEN_IMAGES true
   ```
 
   Expected: it shows the old value (`false`, or empty) and the new one, `true`, and asks before saving. Nothing changes
-  in AWS until the next pipeline run.
-- [ ] **3. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+  in AWS until the next pipeline run. (December 7, 2026: set.)
+- [x] **3. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
 
   ```bash
   cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
@@ -3532,7 +3539,13 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected, in the plan the reviewer reads: on the load balancer's security group, one rule added,
   `alb_https["0.0.0.0/0"]` (HTTPS from `0.0.0.0/0`), and one destroyed for each address in `APACHE_CIDRS`,
   `ETL_CIDRS` and `ADMIN_CIDRS`; the security group itself, the load balancer and its listener rules unchanged.
-  Anything else in the plan comes only from the new image. A reviewer approves it, and it's applied.
+  Anything else in the plan comes only from the new image. A reviewer approves it, and it's applied. A run still
+  waiting for approval holds every later run for the same environment (one deploy at a time, DP17): cancel it first
+  (`gh run cancel <run ID>`), which applies nothing. (December 7, 2026: a run from December 4, its plan waiting for
+  approval, held the new one; both were cancelled, nothing applied. The next run, of 78b6753, planned `3 to add, 2 to
+  change, 7 to destroy`: `alb_https["0.0.0.0/0"]` added and the five per-address rules destroyed, the web and worker
+  task definitions replaced for the new image and the two services updated in place; nothing else. Approved and
+  applied.)
 - [ ] **4. From anywhere.** From the phone's hotspot again, off campus and off the VPN:
 
   ```bash
