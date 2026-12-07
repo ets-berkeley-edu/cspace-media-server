@@ -3593,7 +3593,10 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
 
   Expected, with record 001's Blob CSID (as in step 5): a `302` to the same path on Serena QA's campus name, a second
   `302` to a signed address under `/pahma/objects/` on Serena QA's CloudFront address, then `200` with
-  `content-type: image/jpeg`. Without the header: `200` from the legacy imageserver, until Ops removes the condition. A request from
+  `content-type: image/jpeg`. Without the header, or before the rule is in place: webapps-qa answers itself, `200`
+  with `image/svg+xml`, the legacy imageserver's unavailable picture (on QA it fetches from production
+  CollectionSpace, which has no SERENA-TEST records), until Ops removes the condition. (December 7, 2026, before
+  Ops added the rule: that `200` and `image/svg+xml`, with the header too.) A request from
   the redirect shows on Serena QA's Past requests page like any other.
 - [ ] **8. Production.** Once steps 1 to 7 pass and Richard says production is ready for PAHMA: steps 1 to 6 with
   `--env ucb-prod` (the settings are in SSM there too, so step 2 runs as `ADMIN_PROFILE`) and production's campus name,
