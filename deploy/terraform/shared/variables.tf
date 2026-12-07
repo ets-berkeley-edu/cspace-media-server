@@ -93,7 +93,7 @@ variable "etl_cidrs" {
 }
 
 variable "admin_cidrs" {
-  description = "Addresses that may reach /admin (campus and VPN ranges; ADMIN_CIDRS, D291); they reach the image paths too (TQ6)."
+  description = "Addresses that may reach /admin (campus and VPN ranges; ADMIN_CIDRS, D291); they reach the image paths too (TQ6), as everyone does with open_images."
   type        = list(string)
   default     = []
 
@@ -101,6 +101,12 @@ variable "admin_cidrs" {
     condition     = alltrue([for c in var.admin_cidrs : can(cidrhost(c, 0)) && !strcontains(c, ":")])
     error_message = "admin_cidrs must be IPv4 CIDR ranges."
   }
+}
+
+variable "open_images" {
+  description = "true: the load balancer admits anyone, so anyone reaches the image paths and /health, while /etl/ and /admin stay limited to their address lists (OPEN_IMAGES, D311); false: it admits only the Apache hosts, the ETL servers and campus and VPN (D291)."
+  type        = bool
+  default     = false
 }
 
 variable "waf" {

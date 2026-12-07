@@ -119,7 +119,7 @@ Why SSM, and not a SOPS file in this repository as Ops first suggested: [Why SSM
 | `SIMULATED_CSPACE`, `SIMULATED_MUSEUMS` | `true` runs the simulated CollectionSpace for the museums listed (default `pahma`) instead of `CSPACE_TENANTS`. |
 | `ALLOWED_CIDRS` | Addresses that may reach everything. The first deploy adds this computer's; `allow-my-ip` adds more. |
 | `ETL_CIDRS`, `ADMIN_CIDRS` | Addresses that may also reach `/etl/` (the ETL servers) and `/admin` (campus networks), D185. |
-| `OPEN_IMAGES` | `true` lets anyone request the image paths and `/health` (production). `false` limits them to `ALLOWED_CIDRS`. |
+| `OPEN_IMAGES` | `true` lets anyone request the image paths and `/health` (production). `false` limits them to `ALLOWED_CIDRS`. On the shared root, `true` has the load balancer admit anyone, and `/etl/` and `/admin` stay limited to `ETL_CIDRS` and `ADMIN_CIDRS` (D311); `false` (the default) admits only `APACHE_CIDRS`, `ETL_CIDRS` and `ADMIN_CIDRS`. |
 | `WAF` | `true` puts a WAF web ACL on the distribution (D186). Off in personal-dev, which is allowlisted anyway. |
 | `PROTECT_DATA` | `true` where the data matters (D192): see "Protecting data". |
 | `WEB_COUNT` | Web tasks: 1 in personal-dev, 2 elsewhere (D188). |
@@ -289,7 +289,8 @@ no policy of its own; across accounts, on stage 2.
 `ucb-prod.conf`, whose comments list what its `.local.conf` needs). Its `.local.conf` holds
 what Ops and DevOps provide: `VPC_ID`, `APP_SUBNET_IDS` (private, behind the NAT gateway), `LB_SUBNET_IDS` (public),
 `CREATE_GATEWAY_ENDPOINTS`, `DOMAIN_NAME`, `CERTIFICATE_ARN` (optional), `APACHE_CIDRS`, `ETL_CIDRS` and `ADMIN_CIDRS`
-(D303, D293, D310, D290, D291).
+(D303, D293, D310, D290, D291). `OPEN_IMAGES=true` opens the image paths and `/health` to anyone, for the webapps
+load balancer's redirect (D311); `/etl/` and `/admin` keep their lists.
 
 Production's VPC is Ops's production VPC, the one the production webapps host is in (`docs/design.md`, Infrastructure
 and operations › Network), once Ops has added its two private subnets, NAT gateway and their route table:
@@ -344,7 +345,7 @@ the deploy pipeline deploys either environment.
 | The ETL team (CSW-1027) | The museum's merge step writes `blobmedia_ss`; `common/make_servable_list.py` gets the museum's Blob fields (and its access rule, where it has restricted files); the museum's `utilities/oj.<museum>.sh` runs `common/serena-refresh.sh` after its public refresh, as PAHMA's does. | Both environments. The Serena step skips a museum until its token file is on the ETL server (step 4 below), so this can be deployed first. |
 | The museum's CollectionSpace administrators | A read-only service account, and the `Serena_Admin` role, given to the team and the museum's own admins. | QA and production, each its own. |
 | Lyrasis | The fetch rate for the museum's CollectionSpace (issue #160). Each web task makes up to `SERENA_CSPACE_CONCURRENCY` (4) calls at a time per museum, so the calls add up as museums are added. | Production, before cutover. |
-| DevOps | Apache on the webapps hosts proxies `/<museum>/imageserver/` to Serena, with a proxy timeout of at least 300 seconds (D295). The hosts' addresses must be in `APACHE_CIDRS` (issue #229). | QA, then production at cutover. |
+| DevOps | A listener rule on the webapps host's load balancer redirects `/<museum>/imageserver/*` to the same path on Serena with a `302`; Serena needs `OPEN_IMAGES=true` first (D311). Or Apache on the webapps hosts proxies `/<museum>/imageserver/` to Serena, with a proxy timeout of at least 300 seconds (D295), and the hosts' addresses in `APACHE_CIDRS` (D290, issue #229). | QA, then production at cutover. |
 
 **In QA (`ucb-stage2`).**
 
@@ -642,7 +643,7 @@ and production by the shared root (D302); within a root, only the settings diffe
 | WAF (`WAF`) | Off | Off | On, on the load balancer (D292, D306) |
 | Data protection (`PROTECT_DATA`) | Off: throwaway | Off: destroyed when stage 1 passes | Off with the simulator only; on with real data |
 | App tasks (`WEB_COUNT`) | 1 | 2 | 2 (D188) |
-| Who can reach it | Richard's addresses (`ALLOWED_CIDRS`) | Campus networks and the VPN | The Apache hosts (`APACHE_CIDRS`), the ETL servers for `/etl/` (`ETL_CIDRS`), campus and VPN for `/admin` (`ADMIN_CIDRS`); all of them for the image paths (TQ6) |
+| Who can reach it | Richard's addresses (`ALLOWED_CIDRS`) | Campus networks and the VPN | The Apache hosts (`APACHE_CIDRS`), the ETL servers for `/etl/` (`ETL_CIDRS`), campus and VPN for `/admin` (`ADMIN_CIDRS`); all of them for the image paths (TQ6), or anyone with `OPEN_IMAGES=true` (D311) |
 | Alerts (`ALERT_EMAIL`) | Richard | Richard | RTL Ops's mailing list (decided November 30, 2026) |
 | Settings | `deploy/environments/personal-dev.conf` and `.local.conf` | `deploy/environments/ucb-stage1.conf` and `.local.conf` (`--env ucb-stage1`) | `deploy/environments/ucb-stage2.conf` and `.local.conf` (`--env ucb-stage2`); SSM Parameter Store with the pipeline (D273) |
 | Deployed by | `./serena aws` from Richard's Mac | `./serena aws`, no pipeline (D269) | `./serena aws` while it uses only the simulator; then the deploy pipeline (D268 to D272), or a break-glass deploy (D276) |

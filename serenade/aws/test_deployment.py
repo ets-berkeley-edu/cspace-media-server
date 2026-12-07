@@ -198,10 +198,15 @@ def shared_root(target: Target) -> None:
         pytest.skip("the personal root: CloudFront and its allowlist in front of everything")
 
 
+def admitted(target: Target) -> bool:
+    """Whether the load balancer admits this computer: it's in one of the lists, or images are open (D291, D311)."""
+    return target.open_images or listed(target.my_address, target.admitted_cidrs)
+
+
 def test_t106_https_on_the_campus_name_only(target: Target) -> None:
     """The app on its campus name over HTTPS with a valid certificate (D293, D294); nothing listens on port 80 (TQ5)."""
     shared_root(target)
-    if not listed(target.my_address, target.admitted_cidrs):
+    if not admitted(target):
         pytest.skip(f"{target.my_address} isn't one the load balancer admits (T108 checks that)")
     health = get(f"{target.url}/health")  # urllib checks the certificate against the name
     assert health.status == 200 and health.body == b"ok", health.status
@@ -211,20 +216,29 @@ def test_t106_https_on_the_campus_name_only(target: Target) -> None:
 def test_t107_etl_api_only_from_the_etl_servers(target: Target) -> None:
     """/etl/ from an address the load balancer admits but ETL_CIDRS doesn't list: the listener's 403 (D291)."""
     shared_root(target)
-    if listed(target.my_address, target.etl_cidrs) or not listed(target.my_address, target.admitted_cidrs):
+    if listed(target.my_address, target.etl_cidrs) or not admitted(target):
         pytest.skip(f"{target.my_address} is in ETL_CIDRS, or not admitted at all")
     answer = get(f"{target.url}/etl/v1/refreshes")
     assert answer.status == 403, answer.status
     assert answer.body == b"Not from this address.\n", answer.body[:100]
 
 
-def test_t108_nothing_from_an_address_not_admitted(target: Target) -> None:
+def test_t108_from_an_address_no_list_has(target: Target) -> None:
     """From an address none of the lists has (off campus, off the VPN): no connection at all (the security group,
-    D291). Run once off the VPN; elsewhere it skips."""
+    D291); with open images, /health answers and /etl/ and /admin get the listener's 403 (D311). Run once off the VPN;
+    elsewhere it skips."""
     shared_root(target)
     if listed(target.my_address, target.admitted_cidrs):
         pytest.skip(f"{target.my_address} is admitted: run the tests once off campus and off the VPN for this one")
-    assert not connects(target.url, 443), f"{target.url} answered {target.my_address}"
+    if not target.open_images:
+        assert not connects(target.url, 443), f"{target.url} answered {target.my_address}"
+        return
+    health = get(f"{target.url}/health")
+    assert health.status == 200 and health.body == b"ok", health.status
+    for path in ("/etl/v1/refreshes", "/admin", "/admin/"):
+        answer = get(target.url + path)
+        assert answer.status == 403, f"{path}: {answer.status}"
+        assert answer.body == b"Not from this address.\n", f"{path}: {answer.body[:100]!r}"
 
 
 # ---- the admin app (Selenium) ---------------------------------------------------------------------------------------

@@ -3486,3 +3486,90 @@ into three parts within IAM's limit; only the real permission set can show the r
   ucb-stage2: an Ops administrator ran it; the plan was `0 to add, 1 to change, 0 to destroy`, that one policy, and was
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
+
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request)
+
+What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
+balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
+listener rules keep `/etl/` to `ETL_CIDRS` and `/admin` to `ADMIN_CIDRS`, so from an address no list has, `/health`
+and the image paths answer and `/etl/` and `/admin` get the listener's 403. The Terraform tests check the plan
+(`deploy/terraform/shared/tests/shared.tftest.hcl`, run `open_images`); only a deployed environment shows the rules
+at work. Ucb-stage2 is the rehearsal for the redirect on webapps-qa; production follows only once it passes, and
+production deploys only a commit ucb-stage2 has deployed. No IAM policy changes: the deployer already adds and removes
+rules on Serena's security groups. Ops makes the redirect rules themselves, with a test header condition at first; that
+is theirs to check, and step 7 is Serena's side of it.
+
+Run the commands from a checkout of `main` that has your `deploy/environments/ucb-stage2.local.conf` (and, for
+step 8, `ucb-prod.local.conf`), signed in:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. Closed, as before.** On campus or the VPN, the address-rule tests:
+
+  ```bash
+  cd <your clone> && ./serena aws test --env ucb-stage2 -k "t106 or t107 or t108"
+  ```
+
+  Expected: T106 and T107 pass and T108 skips (your address is admitted). Then from a phone's hotspot, off campus and
+  off the VPN, `./serena aws test --env ucb-stage2 -k t108`: `1 passed` (no connection at all). This is the state
+  step 3 changes.
+- [ ] **2. The setting.** Open ucb-stage2's images in its settings in SSM:
+
+  ```bash
+  cd <your clone> && ./serena aws settings set --env ucb-stage2 OPEN_IMAGES true
+  ```
+
+  Expected: it shows the old value (`false`, or empty) and the new one, `true`, and asks before saving. Nothing changes
+  in AWS until the next pipeline run.
+- [ ] **3. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+
+  ```bash
+  cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
+  ```
+
+  Expected, in the plan the reviewer reads: on the load balancer's security group, one rule added,
+  `alb_https["0.0.0.0/0"]` (HTTPS from `0.0.0.0/0`), and one destroyed for each address in `APACHE_CIDRS`,
+  `ETL_CIDRS` and `ADMIN_CIDRS`; the security group itself, the load balancer and its listener rules unchanged.
+  Anything else in the plan comes only from the new image. A reviewer approves it, and it's applied.
+- [ ] **4. From anywhere.** From the phone's hotspot again, off campus and off the VPN:
+
+  ```bash
+  cd <your clone> && ./serena aws test --env ucb-stage2 -k t108
+  ```
+
+  Expected: `1 passed`: `/health` answers `ok`, and `/etl/v1/refreshes`, `/admin` and `/admin/` get `403` with
+  `Not from this address.` Then `./serena aws status --env ucb-stage2` (from anywhere) prints `Open images: anyone
+  reaches the image paths and /health (D311)` under the admitted addresses.
+- [ ] **5. An image path, from anywhere.** Still off campus, with one of PAHMA QA's Blob CSIDs from the servable list
+  (Media look up, on campus, shows one) and Serena QA's campus name (`DOMAIN_NAME` in `ucb-stage2.local.conf`):
+
+  ```bash
+  curl -sI https://<Serena QA's campus name>/pahma/imageserver/blobs/<Blob CSID>/derivatives/Medium/content | grep -iE '^HTTP|^location'
+  ```
+
+  Expected: `HTTP/1.1 302 Found` and a `location:` on Serena QA's CloudFront address: the file, or, since PAHMA QA's
+  records mostly have no files, often `…/pahma/unavailable.svg`. Either shows the image path is open.
+- [ ] **6. Still closed where it must be, on campus.** Back on campus or the VPN:
+
+  ```bash
+  cd <your clone> && ./serena aws test --env ucb-stage2
+  ```
+
+  Expected: every test passes but T108, which skips (your address is listed). The admin app signs in as before.
+- [ ] **7. The webapps-qa redirect.** Once Ops has added the redirect rule on webapps-qa's load balancer (with its
+  `X-Serena-Test: 1` condition), from off campus:
+
+  ```bash
+  curl -sIL -H 'X-Serena-Test: 1' https://<webapps-qa's address>/pahma/imageserver/blobs/<Blob CSID>/derivatives/Medium/content | grep -iE '^HTTP|^location|^content-type'
+  ```
+
+  Expected: a `302` to the same path on Serena QA's campus name, a second `302` to Serena QA's CloudFront address,
+  then `200`. Without the header: `200` from the legacy imageserver, until Ops removes the condition. A request from
+  the redirect shows on Serena QA's Past requests page like any other.
+- [ ] **8. Production.** Once steps 1 to 7 pass and Richard says production is ready for PAHMA: steps 1 to 6 with
+  `--env ucb-prod` (the settings are in SSM there too, so step 2 runs as `ADMIN_PROFILE`) and production's campus name,
+  one of PAHMA's real Blob CSIDs in step 5 (expected: a `302` to the file on production's CloudFront address), and the
+  Deploy workflow with `-f environment=ucb-prod`, approved by a reviewer from Ops who didn't start the run. Then step 7
+  on webapps, with Ops's production rule.

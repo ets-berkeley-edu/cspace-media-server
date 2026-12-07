@@ -1,12 +1,14 @@
 # The load balancer takes HTTPS only (TQ5), and only from the Apache hosts, the ETL servers and the campus and VPN
-# ranges (D291); which paths each may reach is in alb.tf. The tasks take traffic only from the load balancer.
+# ranges (D291), or, with open_images, from anyone (D311); which paths each may reach is in alb.tf, and /etl/ and
+# /admin stay limited to their address lists either way. The tasks take traffic only from the load balancer.
 
 locals {
-  lb_sources = toset(distinct(concat(var.apache_cidrs, var.etl_cidrs, var.admin_cidrs)))
+  lb_sources = var.open_images ? toset(["0.0.0.0/0"]) : toset(distinct(concat(var.apache_cidrs, var.etl_cidrs, var.admin_cidrs)))
 }
 
 resource "aws_security_group" "alb" {
-  name        = "${local.name}-alb"
+  name = "${local.name}-alb"
+  # Kept as it was before open_images (D311): a new description would replace the group.
   description = "Serena load balancer. HTTPS from the Apache hosts, the ETL servers, campus and VPN only."
   vpc_id      = var.vpc_id
 
