@@ -1771,7 +1771,9 @@ their hashed names, with no CDN (D296).
   so only test requests match it, then without; each museum moves by adding its path to the rule. QA rehearses it
   first. A viewer that reads files from script (D205) follows the redirect only if the webapps load balancer's own
   `302` carries `Access-Control-Allow-Origin`, as Serena's answers do; that is the webapps load balancer's setting,
-  Operations' to make.
+  Operations' to make. It can only be set for a whole listener, so every answer from the webapps host would carry
+  it, replacing the apps' own; QA tried it and turned it off (December 7, 2026). Plain image links don't need it, and
+  a client that reads files from script can link to Serena's own address, whose answers carry it.
 - **Infrastructure as code.** Terraform, in `deploy/terraform/` (the image repositories, then the app), with state
   in an S3 bucket in each account, applied by `./serena aws` (`deploy/aws.sh`, modeled on the BMU's; D181); who
   runs it, and where, is under Deploys. CI checks the Terraform code and that its tables and settings match the app, with no
