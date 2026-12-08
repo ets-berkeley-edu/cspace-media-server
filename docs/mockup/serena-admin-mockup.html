@@ -399,6 +399,7 @@
   <div class="notes">
     <h2>Notes for reviewers</h2>
     <ul>
+      <li><strong>Version 63 (December 8, 2026; in the app's pull request):</strong> <strong>Media look up says an unknown CSID once.</strong> Type a CSID nobody has (or an identification number such as SERENA-TEST-045, which Media look up reads as a CSID): under the verdict, "Check what you looked up: Media look up takes a Blob CSID, a Media CSID, a URL or a path, not an identification number…", and under "Serena and CollectionSpace" only "CollectionSpace has no Blob or Media record with this CSID either." There's no sizes table and no Last served or First cached, since every row would say "not listed" and "never" (a CSID with a copy cached from when it was listed keeps them). In the app, the line under the verdict no longer repeats "What the next refresh will do", and the note on the Media record's fields shows only when there's a record. Try "A video (a kind Serena doesn't serve)": its verdict has no second "Nothing has changed…" line.</li>
       <li><strong>Version 62 (December 7, 2026, MON-60; in the app's pull request):</strong> <strong>Serena serves audio files,</strong> as their original file only, like 3D models and PDFs. Try "An audio file (served as its original only)" in Media look up: the Kind check passes, only the original size is listed, and a derivative gets "no derivatives for kind" ("An audio file is served only as its original file…" in the app). Its file dialog says "An audio file: no preview." Video is still refused: "A video (a kind Serena doesn't serve)" now says only "Serena doesn't serve videos yet". <strong>Settings</strong> shows the size limits (the app always had them; the mockup now shows them too), with the new "Largest audio file fetched", 500 MB at every museum to start.</li>
       <li><strong>Version 61 (November 22, 2026, issue #208; in the app's pull request):</strong> <strong>Media look up says why a refusal refuses.</strong> Try "A video (a kind Serena doesn't serve)": the verdict is "Not served: kind not served", then "Serena doesn't serve videos yet: a request gets the unavailable image.", and the Kind check is marked as failing. Before, the app's second line repeated "not served" for every refusal without a verdict of its own. In the app, each of those reasons has its own sentence, from the Blob's kind and access and the size looked up: kind not served (audio and video, "yet"; any other kind named), restricted (a kind the museum doesn't allow signed links for, or an access that isn't public), original not served, no derivatives for kind, watermark not built and derivative not served. A reason without one shows the failing check's outcome. The mockup shows only the video; its other samples don't reach those reasons.</li>
       <li><strong>Version 60 (November 10, 2026; in the app's pull request):</strong> <strong>An evening refresh is due the next morning.</strong> The ETL job starts at 21:01 Pacific, so its refresh has that evening's refresh date. A refresh is now due by the first watchdog deadline at or after it started, so the ETL job's refresh is due the next morning. "Past the 08:00 Pacific deadline" beside a refresh still waiting or working, and the deadline alert, follow that. Before, the watchdog looked for a refresh dated the deadline's own day, which an evening refresh never is, so "Today's refresh isn't finished by the deadline" came every morning. The alert's title stays; its message says which refresh was due ("By 08:00 Pacific, the refresh due then isn't updated or abandoned: no refresh started since 08:00 Pacific on 2026-10-12." or "… : pahma-2026-10-12-1 is received.").</li>
@@ -755,7 +756,7 @@
         }
         return {input: shown, refused: REASON.unknown_path};
       }
-    } else if (!CSID_RE.test(q)) {
+    } else if (!/^[A-Za-z0-9-]{1,64}$/.test(q)) { // the app's rule (csid.py): an identification number passes too
       return {input: q, problem: "That isn't a CSID, a URL or a path."};
     }
     const r = findRecord(S.museum, csid);
@@ -795,14 +796,15 @@
     let v;
     if (b.unlisted) {
       v = {tone: "not", head: "Not served: not in the ETL list", why: `Refresh ${lastRefresh()}'s ETL list doesn't have this CSID, as a Blob or a Media record.`,
-        next: !r ? "CollectionSpace has no Blob or Media record with this CSID either: check the CSID." : !r.cs.publish || r.cs.publish === "None"
+        next: !r ? "Check what you looked up: Media look up takes a Blob CSID, a Media CSID, a URL or a path, not an identification number. A Media record's CSID is the last part of its address in CollectionSpace." : !r.cs.publish || r.cs.publish === "None"
           ? "In CollectionSpace, its Media record isn't approved for web. A change there shows here after the next refresh."
           : "In CollectionSpace, it's on a Media record approved for web and changed after the last refresh, so the next refresh lists it."};
       if (rc && rc.ended) v.next += ` Its recall ended ${plain(rc.ended.at)} (${rc.ended.by}: ${rc.ended.why.toLowerCase()}).`;
     } else if (!SERVED_KINDS.includes(b.kind)) {
       // Version 61 (issue #208): the reason's own sentence, not the size's "not served" again.
+      // Version 63: no line under it, which only repeated "What the next refresh will do".
       v = {tone: "not", head: "Not served: kind not served", why: "Serena doesn't serve videos yet: a request gets the unavailable image.",
-        next: "Nothing has changed in CollectionSpace since the last refresh."};
+        next: ""};
     } else if (b.access !== "public") {
       v = {tone: "depends", head: "Served only on a signed link", why: "This PDF is restricted: Serena serves it only to Glimmer readers, through a portal's valid signed link.",
         next: "A plain link (like this one, without a signature) gets the unavailable image."};
@@ -1095,7 +1097,7 @@
   }
 
   function signIn() {
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 62</span></div>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 63</span></div>
     <form class="login" id="loginForm">
       <h2>Sign in</h2>${S.timedOut ? `<div class="timeout">Your session timed out after 30 minutes without activity. Sign in again: you'll return to ${esc(S.page === "lookup" ? "Media look up" : S.page)}.</div>` : ""}<p class="secondary" style="margin:0 0 14px">With your own CollectionSpace account. You need the Serena admin role in the museum.</p>
       <div id="loginErr"></div>
@@ -1113,7 +1115,7 @@
 
   function frame() {
     const open = here(ALERTS).filter(a => !a.ack).length;
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 62</span><span class="spacer"></span>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 63</span><span class="spacer"></span>
       <button type="button" class="icon-btn bell" id="alertsBtn" data-go="alerts" ${open ? 'data-show="waiting"' : ""} aria-label="${open ? `Alerts: ${open} unacknowledged` : "Alerts"}" title="${open ? `${open} unacknowledged alert${open > 1 ? "s" : ""}` : "Alerts"}" ${S.page === "alerts" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>${open ? `<span class="badge" aria-hidden="true">${open > 99 ? "99+" : open}</span>` : ""}</button>
       <button type="button" class="icon-btn" id="settingsBtn" data-go="settings" aria-label="${esc(name())} settings" title="${esc(name())} settings" ${S.page === "settings" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.9 2h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.48a.49.49 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
       <div class="menu-wrap"><button type="button" id="museumBtn" aria-haspopup="menu" aria-expanded="${S.menu}">${esc(name())} · ${esc(S.user)} ▾</button>
@@ -1569,6 +1571,8 @@
   function layoutInspector(b) {
     const v = b.verdict;
     const stored = b.sizes.find(s => s.stored);
+    // Version 63: neither listed nor in CollectionSpace, and nothing cached: no sizes, every row would be "not listed".
+    const unknown = !b.kind && b.cs && b.cs.state === "gone" && !S.cspaceDown && !stored;
     const cs = b.cs, down = S.cspaceDown;
     const pic = seed => thumbSvg(seed, b.kind || "image").replace('viewBox="0 0 56 56"', 'viewBox="0 0 56 56" preserveAspectRatio="xMidYMid slice"');
     // Serena's cached copy is the image it fetched; CollectionSpace's is the Media record's Blob now (a replaced image differs).
@@ -1607,12 +1611,12 @@
       </aside>
       <div class="answer">
         <div class="answer-head ${v.tone}"><span class="mark" aria-hidden="true">${{served: "✓", not: "✕", depends: "!"}[v.tone]}</span><div><div class="head">${esc(v.head)}</div><div>${v.why}</div></div></div>
-        <p class="secondary" style="margin:6px 0 6px">${esc(v.next)}${v.link ? ` <button type="button" class="link" data-go="${v.link}">Open Recalls</button>` : ""}</p>
-        <p class="stamps"><span><span class="k">Last served</span> ${latest(b, "lastServed") ? when(latest(b, "lastServed")) : "never"}</span><span><span class="k">First cached in Serena</span> ${earliest(b, "firstStored") ? when(earliest(b, "firstStored")) : "never"}</span></p>
+        ${v.next || v.link ? `<p class="secondary" style="margin:6px 0 6px">${esc(v.next)}${v.link ? ` <button type="button" class="link" data-go="${v.link}">Open Recalls</button>` : ""}</p>` : ""}
+        ${unknown ? "" : `<p class="stamps"><span><span class="k">Last served</span> ${latest(b, "lastServed") ? when(latest(b, "lastServed")) : "never"}</span><span><span class="k">First cached in Serena</span> ${earliest(b, "firstStored") ? when(earliest(b, "firstStored")) : "never"}</span></p>
         ${sizesOpen(b) === null ? "" : `<details class="more sizes-box" data-details="sizes" ${sizesOpen(b) ? "open" : ""}><summary>${esc(sizesSummary(b))}</summary>`}
         <div class="tw"><table><thead><tr><th>Size</th><th>Served</th><th>Why not</th><th>Cached copy</th><th>Last served</th><th>First cached</th></tr></thead><tbody>${b.sizes.map(s => `<tr${s.asked ? ' class="asked"' : ""}><td><button type="button" class="link" data-size-view="${esc(s.size)}" data-size-blob="${esc(b.blob)}" title="View the ${esc(s.size)} file">${esc(s.size)}</button></td><td>${s.served ? "Yes" : "No"}</td><td>${s.served ? "" : esc(s.reason)}</td><td class="secondary">${s.stored ? esc(s.stored) : "—"}</td><td class="secondary"${s.lastServed ? "" : ' title="Not served in the last 30 days"'}>${s.lastServed ? when(s.lastServed) : "—"}</td><td class="secondary">${s.firstStored ? when(s.firstStored) : "—"}</td></tr>`).join("")}</tbody></table></div>
         <p class="muted" style="margin:6px 0 0;font-size:12px">Last served: the day Serena last answered a request with its cached copy (recorded at most once a day). First cached: when Serena fetched that size and cached it.</p>
-        ${sizesOpen(b) === null ? "" : "</details>"}
+        ${sizesOpen(b) === null ? "" : "</details>"}`}
         ${b.note ? `<p class="secondary" style="margin:8px 0 0">${esc(b.note)}</p>` : ""}
         ${compareHtml(b)}
       </div></div>`;
