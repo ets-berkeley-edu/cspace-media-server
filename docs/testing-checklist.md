@@ -18,7 +18,12 @@ commit it built, and the admin app's header shows them beside "Local · simulato
 "Local · simulator · feature/x @ 1a2b3c4". If they don't name the pull request's branch and latest commit, you're
 testing other code: run the line above again. "+ local changes" means the clone has changes not yet committed.
 
-## 1. A replaced image is served on a cache miss (10 minutes, once Serena is in QA)
+## 1. A replaced image is served on a cache miss (10 minutes, once Serena is in QA; steps 1 and 3 done November 7, 2026)
+
+**Audit of December 7, 2026.** Steps 1 and 3 passed on ucb-stage2 on November 7, 2026, as section 63's tests: T125
+(record 021, its image replaced and not cached, served the new image on a cache miss) and, after the next ETL run, T131
+and T132 (021's old Blob not listed, its new Blob served). Step 2's look at the log for no request by the old Blob CSID
+stays by hand, and no one has recorded it.
 
 Replacing a Media record's image creates a new Blob. Until the next daily update, clients still request the old
 Blob CSID. On a cache miss Serena checks only that the Media record exists and isn't deleted, then fetches through the
@@ -28,64 +33,89 @@ Set up, on a test tenant: pick a Blob CSID that the last updated servable list h
 Serena's cache yet. After the daily update, replace the image on its Media record in CollectionSpace. Don't wait for
 the next daily update.
 
-- [ ] Request the old Blob at its legacy URL (`…/<tenant>/imageserver/blobs/<blob CSID>/derivatives/<size>/content`).
+- [x] Request the old Blob at its legacy URL (`…/<tenant>/imageserver/blobs/<blob CSID>/derivatives/<size>/content`).
   Expect the new image, not the old one and not an error.
 - [ ] In Serena's log, expect the light check for that Media record, then a fetch through the Media service
   (`media/<media CSID>/blob/derivatives/<size>/content`), and no request by the old Blob CSID.
-- [ ] After the next daily update, expect the old Blob's URL to get the museum's unavailable image, and the new
+- [x] After the next daily update, expect the old Blob's URL to get the museum's unavailable image, and the new
   Blob's URL to get the new image.
 
-## 2. A soft-deleted Media record isn't served on a cache miss (10 minutes, once Serena is in QA)
+## 2. A soft-deleted Media record isn't served on a cache miss (10 minutes, once Serena is in QA; done November 7, 2026)
+
+**Audit of December 7, 2026.** Passed on ucb-stage2 on November 7, 2026, as section 63's T127 (record 025, soft-deleted
+and not cached: the unavailable image twice, reason `media_deleted`, and no `fetched` entry, so nothing was stored).
 
 The Media service returns soft-deleted Media records and their files, so Serena's light check must catch them.
 
 Set up, on a test tenant: pick a Blob CSID that the last updated servable list lists as public and that isn't cached, and
 soft-delete its Media record in CollectionSpace.
 
-- [ ] Request the Blob at its legacy URL. Expect the museum's unavailable image.
-- [ ] In Serena's log, expect the light check finding the record deleted, the reason `media_deleted`, and no fetch.
-- [ ] Expect nothing new in Serena's bucket for that Blob.
+- [x] Request the Blob at its legacy URL. Expect the museum's unavailable image.
+- [x] In Serena's log, expect the light check finding the record deleted, the reason `media_deleted`, and no fetch.
+- [x] Expect nothing new in Serena's bucket for that Blob.
 
-## 3. A Media record with no image gets the unavailable image (10 minutes, once Serena is in QA)
+## 3. A Media record with no image gets the unavailable image (10 minutes, once Serena is in QA; done November 7, 2026)
+
+**Audit of December 7, 2026.** Passed on ucb-stage2 on November 7, 2026, as section 63's T128 (record 028, its file
+removed). PAHMA QA answers the Media service's fetch with an error other than 404, so the reason there is
+`cspace_error`, not `no_file`. Step 2's second look led to pull request 202, which split `cspace_error` from
+`cspace_refused` (design.md's reason table).
 
 Set up, on a test tenant: pick a Blob CSID that the last updated servable list lists as public and that isn't cached, and
 remove the image from its Media record in CollectionSpace.
 
-- [ ] Request the Blob at its legacy URL. Expect the museum's unavailable image, not an error.
-- [ ] In Serena's log, expect the light check to pass and the Media service's fetch to fail, with the reason
+- [x] Request the Blob at its legacy URL. Expect the museum's unavailable image, not an error.
+- [x] In Serena's log, expect the light check to pass and the Media service's fetch to fail, with the reason
   `no_file`. Note the status CollectionSpace returned; if it isn't 404, the reason will be `cspace_error` (`cspace_refused` for 401 or 403), and the
   fetch's handling of that status needs a second look.
 
-## 4. The ETL API with each museum's real token (15 minutes, once Serena is deployed to QA)
+## 4. The ETL API with each museum's real token (15 minutes, once Serena is deployed to QA; steps 1 and 3 done for PAHMA, November 6, 2026)
+
+**Audit of December 7, 2026.** For PAHMA only: PAHMA QA's nightly ETL job has pinged ucb-stage2, started refreshes and
+uploaded real lists of about 969,000 rows since November 6, 2026, each received with the ETL's row count. No one checked
+the stored lists' KMS key separately. Still to do: step 2 (needs a second museum's token), step 4 (rotation against the
+real ETL's token file, with the ETL team; section 57 proved it only with the simulator) and step 5; and steps 1 and 3
+for each museum added.
 
 Serena's tests use tokens made up at run time and moto in place of AWS. These checks need the QA deployment, each
 museum's token secret in Secrets Manager, and a call from the ETL server (the only place the load balancer accepts
 `/etl/` from).
 
-- [ ] From the ETL server, `GET /etl/v1/ping` with each museum's token. Expect `200` and `{"museum": "<that museum>"}`.
+- [x] From the ETL server, `GET /etl/v1/ping` with each museum's token. Expect `200` and `{"museum": "<that museum>"}`.
 - [ ] With one museum's token on another museum's path (`POST /etl/v1/museums/<other>/refreshes`), expect `403`.
-- [ ] Start a refresh, then upload a real day's servable list (gzip). Expect `received`, with the row count the ETL
+- [x] Start a refresh, then upload a real day's servable list (gzip). Expect `received`, with the row count the ETL
   reports, and the file in the museum's bucket under `servable-list/<refresh ID>/`, encrypted with the museum's KMS key.
 - [ ] Rotate one museum's token (new one in `current`, old one in `previous`). Within 5 minutes both work; after
   `previous` is cleared, only the new one.
 - [ ] In CloudWatch, search Serena's logs for the tokens: expect no match.
 
-## 5. A whole daily refresh through the worker, in QA (30 minutes, once Serena and the ETL change are in QA)
+## 5. A whole daily refresh through the worker, in QA (30 minutes, once Serena and the ETL change are in QA; steps 1, 3, 5 and 6 done for PAHMA, November 2026)
+
+**Audit of December 7, 2026.** From PAHMA QA's real nightly refreshes on ucb-stage2 since November 6, 2026. Step 1: they
+go from started to updated after the Solr refresh. Step 3: the update of about 969,000 rows takes 20 minutes or more,
+and ran the worker out of memory until pull request 199 (section 61); no one wrote down the check's own time. Step 5: on
+November 5 a worker stopped mid-update, and its replacement claimed the step again. Step 6: on November 5 a real list
+failed its check on the delta threshold, though not with a file 10% smaller. Steps 2 and 4 have no record.
 
 The tests run whole refreshes against moto with synthetic servable lists. These checks use a real servable list, DynamoDB and S3.
 
-- [ ] Run one museum's ETL job against QA. Expect the refresh to go `started`, `received`, `checking`,
+- [x] Run one museum's ETL job against QA. Expect the refresh to go `started`, `received`, `checking`,
   `updating`, `updated`, after the Solr refresh, and the servability table to hold exactly the servable list's rows for that museum.
 - [ ] On the ETL server, compare the servable list's row count with the number of `blobmedia_ss` values in the
   museum's public core: expect them equal.
-- [ ] Note how long the servable list check and the servability update took for the largest museum (PAHMA), and the worker's memory.
+- [x] Note how long the servable list check and the servability update took for the largest museum (PAHMA), and the worker's memory.
 - [ ] The next day, expect the servable list check's added, removed and changed counts to match a diff of the two files.
-- [ ] Stop the worker's task during a servability update; a new task starts. Expect the servability update to start again after about
+- [x] Stop the worker's task during a servability update; a new task starts. Expect the servability update to start again after about
   5 minutes and end `updated`, with the table matching the servable list.
-- [ ] Upload a file with 10% of the rows removed: expect `check_failed`, the delta as a percentage, and the table
+- [x] Upload a file with 10% of the rows removed: expect `check_failed`, the delta as a percentage, and the table
   unchanged.
 
-## 6. Alerts by email, in QA (15 minutes, once Serena and its SNS topic are in QA)
+## 6. Alerts by email, in QA (15 minutes, once Serena and its SNS topic are in QA; step 5 done December 3, 2026)
+
+**Audit of December 7, 2026.** Step 5: ucb-stage2's and ucb-prod's subscriptions are confirmed with authentication
+(`ConfirmationWasAuthenticated` true, December 3, 2026), so unsubscribing needs an AWS sign-in. No one clicked the link
+itself. Steps 1 to 4 have no record: alerts fired in QA (deadline alerts before November 10, a failed check and
+overrides on November 5), but no one recorded the emails. Since pull request 257 they go to RTL Ops's list.
 
 The tests use moto's SNS. These checks need the real topic and the team's mailing list subscribed to it.
 
@@ -100,25 +130,36 @@ The tests use moto's SNS. These checks need the real topic and the team's mailin
 - [ ] Make a servable list check fail only on the delta threshold, then override it in the admin app. Expect an email
   titled "An admin overrode the delta threshold" within 5 minutes (the web app records the alert; the worker sends it
   on its next pass), with the refresh ID and the reason. Do it again on a second refresh: expect a second email.
-- [ ] Try to unsubscribe from the email's link without signing in to AWS: expect it to be refused (the subscription
+- [x] Try to unsubscribe from the email's link without signing in to AWS: expect it to be refused (the subscription
   requires authentication to unsubscribe).
 
-## 7. Signed URLs through CloudFront, in QA (15 minutes, once Serena is in QA)
+## 7. Signed URLs through CloudFront, in QA (15 minutes, once Serena is in QA; steps 1, 2, 4 and 5 done by the AWS tests)
+
+**Audit of December 7, 2026.** Steps 1, 2, 4 and 5 are the AWS tests T95 to T97, T103 and T104. They passed on stage 1
+(October 26, 2026) and on personal-stage2 (November 1 and 2), on the same Terraform as ucb-stage2. On ucb-stage2 itself,
+section 63's runs of November 7 got signed 302s with `private, max-age`, and T130 made a real recall. Steps 3 (after
+`Expires`) and 6 (rotating the signing key, with Ops) have no record.
 
 The tests check the signature against a key made at run time and serve files through the local stand-in.
 
-- [ ] Request a cached image at its legacy URL. Expect a 302 to `<CloudFront>/<tenant>/objects/<sha256>?Expires=…`,
+- [x] Request a cached image at its legacy URL. Expect a 302 to `<CloudFront>/<tenant>/objects/<sha256>?Expires=…`,
   with `Cache-Control: private, max-age` of 15 to 30 minutes, and the image from CloudFront.
-- [ ] Request the same URL without its query string, and with a changed `Signature`. Expect 403 from CloudFront.
+- [x] Request the same URL without its query string, and with a changed `Signature`. Expect 403 from CloudFront.
 - [ ] Request it again after `Expires`. Expect 403.
-- [ ] Two requests in the same 15-minute window get the same URL; the second is served from CloudFront's edge cache
+- [x] Two requests in the same 15-minute window get the same URL; the second is served from CloudFront's edge cache
   (`X-Cache: Hit from cloudfront`), which checks that the signature's parameters are left out of the cache key.
-- [ ] Take the image's Media record down in the admin app. Expect the legacy URL to get the unavailable image at once,
+- [x] Take the image's Media record down in the admin app. Expect the legacy URL to get the unavailable image at once,
   and the signed URL already handed out to stop working when it expires.
 - [ ] Rotate the CloudFront signing key (new key in the key group and the secret). Within 5 minutes, new URLs use the
   new key pair ID and work.
 
-## 8. Each museum's CollectionSpace service account (10 minutes per museum, once the accounts exist)
+## 8. Each museum's CollectionSpace service account (10 minutes per museum, once the accounts exist; steps 1 to 3 done for PAHMA)
+
+**Audit of December 7, 2026.** For PAHMA only. QA's account: section 63's runs on ucb-stage2 (November 7, 2026) served
+cache misses, gave 025 `media_deleted` and 027 `media_gone`, and fetched each kind of synthetic file. Production's
+account: personal-prod fetched production images on October 25 and 26. No one noted the `workflowState` seen or the
+content types of real 3D, audio and video files. Still to do: step 4 (a wrong password), and every step for each museum
+added.
 
 The tests run against the CollectionSpace simulator, which can't show whether a real tenant's account works, whether
 its soft-delete states are the ones Serena looks for, or what a real Media service returns for each kind.
@@ -126,10 +167,10 @@ its soft-delete states are the ones Serena looks for, or what a real Media servi
 Set up: the museum's read-only service account exists, and its secret (`{"username": ..., "password": ...}`) is in
 Secrets Manager. Run these from a shell with the AWS profile set, without printing the secret.
 
-- [ ] Light check on a public Media record. Expect it reported as existing.
-- [ ] Light check on a soft-deleted Media record, and on a made-up Media CSID. Expect deleted, then gone. Note the
+- [x] Light check on a public Media record. Expect it reported as existing.
+- [x] Light check on a soft-deleted Media record, and on a made-up Media CSID. Expect deleted, then gone. Note the
   `workflowState` value the soft-deleted record shows.
-- [ ] Fetch a derivative and the original of an image, and a file of each other kind the museum has. Expect 200 and
+- [x] Fetch a derivative and the original of an image, and a file of each other kind the museum has. Expect 200 and
   the content type for each; note any that differ from the kinds in the design.
 - [ ] Change the secret's password to a wrong one for a moment, then back. Within 5 minutes expect a 401 that isn't
   retried, and nothing about the password in the log.
@@ -156,44 +197,57 @@ test reader's Glimmer account.
 - [ ] Rotate the QA key in the order the design gives. Links signed before and after the switch both work during the
   hour that follows.
 
-## 10. Real files on a cache miss, in QA (30 minutes, once Serena is in QA)
+## 10. Real files on a cache miss, in QA (30 minutes, once Serena is in QA; steps 1 and 4 to 7 done for PAHMA)
+
+**Audit of December 7, 2026.** For PAHMA only. Step 1: production derivatives through personal-prod (October 25 and 26,
+2026), and the synthetic records' originals in section 63. Step 4: PAHMA lists JPEG 2000 only as catalog cards; 040's
+JP2 original gets `wrong_content_type` (T114). Step 5: a 192 MB TIFF was fetched in about 2 seconds on ucb-stage2
+(November 5). Apache's proxy timeout no longer matters, since webapps redirects to Serena instead of proxying (D311,
+section 75). Step 6: T120 (six requests at once). Within a task, simultaneous requests wait on one fetch, so with two
+web tasks expect up to one `fetched` entry per task. Step 7: T121 and T127. Still to do: step 2 (real 3D files exist
+only in production) and step 3 (Cinefiles isn't in any environment).
 
 The tests use the simulator's small synthetic files. This checks what the museums' real files look like.
 
-- [ ] For each museum, request a derivative and (where served) the original of a few images that aren't cached.
+- [x] For each museum, request a derivative and (where served) the original of a few images that aren't cached.
   Expect each served, and a `fetched` log entry with its size and time.
 - [ ] Request a 3D file at each museum that has them. Note the content type CollectionSpace sends (Serena's log shows
   it on a `wrong_content_type` refusal). If real 3D files arrive as a type Serena doesn't allow, such as
   `application/octet-stream`, stop and decide whether to allow it.
 - [ ] Request a few Cinefiles public PDFs, old and new. Expect each served; any `wrong_content_type` means a PDF
   without `%PDF-` in its first 1024 bytes: note it.
-- [ ] Note whether any museum has JPEG 2000 (`image/jp2`) originals. Serena refuses them as `wrong_content_type`.
-- [ ] Request the largest original image you can find (a TIFF of several hundred MB). Note how long the first
+- [x] Note whether any museum has JPEG 2000 (`image/jp2`) originals. Serena refuses them as `wrong_content_type`.
+- [x] Request the largest original image you can find (a TIFF of several hundred MB). Note how long the first
   request takes. It must finish within the load balancer's 300 seconds and within the proxy timeout of Apache on the
   webapps host (Apache's own default is 60 seconds; DevOps raises it to match). The second request is a hit.
-- [ ] Request a file that isn't cached from two browsers at the same moment. Expect one `fetched` log entry, and both
+- [x] Request a file that isn't cached from two browsers at the same moment. Expect one `fetched` log entry, and both
   served.
-- [ ] Request a Blob whose Media record is soft-deleted, twice within 10 minutes. Expect one light check in
+- [x] Request a Blob whose Media record is soft-deleted, twice within 10 minutes. Expect one light check in
   CollectionSpace's access log, not two.
 
-## 11. The local stack on a Mac (15 minutes, before merging pull request 10)
+## 11. The local stack on a Mac (15 minutes, before merging pull request 10; done October 12, 2026)
+
+**Audit of December 7, 2026.** Run by Richard before pull requests 19 and 20 merged: his run found the smoke test
+failing after earlier nights, which 20 fixed. The base images' digests were noted on October 12 and 22, 2026, in the
+team's notes; they aren't yet pinned in the Dockerfiles. Steps 2, 3 and 6 are also serenade's T1, T7, T9 and T17, which
+passed in the full `./serena test` of November 16, 2026 (pull request 223). CI's `stack` job runs `up` and `smoke`.
 
 CI's `stack` job runs the stack on Linux. This checks it where the team develops.
 
-- [ ] With Docker Desktop running, from the repository's root: `./serena up`. Expect "Serena (Local · simulator) is up"
+- [x] With Docker Desktop running, from the repository's root: `./serena up`. Expect "Serena (Local · simulator) is up"
   within a couple of minutes, and nothing else on ports 8300, 8380 or 9300. If the BMU's stack is running, both run.
-- [ ] `./serena etl pahma`. Expect `updated`, one servable list check warning (PAHMA's first servability update, so the delta threshold
+- [x] `./serena etl pahma`. Expect `updated`, one servable list check warning (PAHMA's first servability update, so the delta threshold
   doesn't apply), and sample addresses for an image and a catalog card. Open the image one in a browser: expect a grey
   square. Open it again: expect the same, now from Serena's store (`./serena logs --no-follow web | grep '"fetched"'`
   shows one fetch).
-- [ ] `./serena etl cinefiles`. Open the `pdf` sample: expect a one-page PDF. Open the `pdf (restricted)` sample:
+- [x] `./serena etl cinefiles`. Open the `pdf` sample: expect a one-page PDF. Open the `pdf (restricted)` sample:
   expect the unavailable image (no signed link).
-- [ ] `./serena etl bampfa --failed`. Expect a note that Serena wasn't called, and no new BAMPFA refresh in Serena.
-- [ ] `./serena smoke`, after the refreshes above. Expect "Smoke test passed".
-- [ ] `./serena etl pahma --rows 3`. Expect `check_failed`, with the threshold explained: 17 of PAHMA's 21 rows (its 20
+- [x] `./serena etl bampfa --failed`. Expect a note that Serena wasn't called, and no new BAMPFA refresh in Serena.
+- [x] `./serena smoke`, after the refreshes above. Expect "Smoke test passed".
+- [x] `./serena etl pahma --rows 3`. Expect `check_failed`, with the threshold explained: 17 of PAHMA's 21 rows (its 20
   plus the placeholder image) would be removed, 80.95%, more than its 5% threshold. This is the servable list check protecting the servability table, not a fault.
-- [ ] `./serena down`, then `./serena up` and `./serena etl pahma` again: everything starts afresh.
-- [ ] Note the digest of each base image under this item, so a later pull request can pin them by digest too:
+- [x] `./serena down`, then `./serena up` and `./serena etl pahma` again: everything starts afresh.
+- [x] Note the digest of each base image under this item, so a later pull request can pin them by digest too:
 
   ```
   docker buildx imagetools inspect python:3.11-slim | grep -m1 Digest
@@ -205,18 +259,23 @@ CI's `stack` job runs the stack on Linux. This checks it where the team develops
   not as a named image, so its digest comes from Docker Hub (or `docker pull` it first and use `docker image inspect`).
   The other two are the `moto` and `admin` containers' images. Each line ends in `sha256:…`, the digest to pin.
 
-## 12. The admin app, locally (15 minutes, before merging a pull request that changes the admin app's sign-in)
+## 12. The admin app, locally (15 minutes, before merging a pull request that changes the admin app's sign-in; done October 11, 2026)
+
+**Audit of December 7, 2026.** Run by Richard (pull request 24 was made "from your checklist section 12 run"). T40 to
+T46 automate steps 1 to 7 and passed on November 16, 2026. Step 8's first run failed, and pull request 24 fixed it. Its
+rerun isn't recorded, but the same sign-in tests pass under `./serena test`, and `./serena ui` now runs more than 2
+tests.
 
 The unit tests stub the API, and CI doesn't run a browser. This checks the app in Chrome.
 
-- [ ] `./serena up`, then open http://localhost:5373/admin/. Expect the sign-in page with the five museums.
-- [ ] Sign in to PAHMA as `admin` (password `admin`). Expect PAHMA's overview, and the museum menu in the header.
-- [ ] Open "API documentation". Expect Swagger UI listing the ETL API's endpoints, with no "Try it out" button, and
+- [x] `./serena up`, then open http://localhost:5373/admin/. Expect the sign-in page with the five museums.
+- [x] Sign in to PAHMA as `admin` (password `admin`). Expect PAHMA's overview, and the museum menu in the header.
+- [x] Open "API documentation". Expect Swagger UI listing the ETL API's endpoints, with no "Try it out" button, and
   nothing in the browser's console about the Content-Security-Policy.
-- [ ] Open "Audit log". Expect the sign-in, with `admin` and the time.
-- [ ] From the museum menu, sign in to BAMPFA as well, as `admin`. Expect both in the menu, and switching between them.
-- [ ] Sign out of PAHMA. Expect BAMPFA still signed in.
-- [ ] Two sign-ins that must be refused. The simulator's accounts have their name as their password: `admin` is a
+- [x] Open "Audit log". Expect the sign-in, with `admin` and the time.
+- [x] From the museum menu, sign in to BAMPFA as well, as `admin`. Expect both in the menu, and switching between them.
+- [x] Sign out of PAHMA. Expect BAMPFA still signed in.
+- [x] Two sign-ins that must be refused. The simulator's accounts have their name as their password: `admin` is a
   Serena admin of every museum, `pahma-admin` of PAHMA only, and `viewer` of none. Go to
   http://localhost:5373/admin/sign-in and:
   - sign in to BAMPFA as `pahma-admin` (password `pahma-admin`). Expect it refused, with a message naming the
@@ -224,13 +283,17 @@ The unit tests stub the API, and CI doesn't run a browser. This checks the app i
   - sign in to PAHMA as `viewer` (password `viewer`). Expect the same.
 
   Expect the museum menu unchanged: BAMPFA still signed in as `admin`, and PAHMA not signed in.
-- [ ] `./serena ui`. Expect 2 passed (needs Chrome and python3.11).
+- [x] `./serena ui`. Expect 2 passed (needs Chrome and python3.11).
 
-## 13. Admin sign-in against a real museum, in QA (15 minutes per museum, once Serena is in QA)
+## 13. Admin sign-in against a real museum, in QA (15 minutes per museum, once Serena is in QA; step 1 done for PAHMA, November 5, 2026)
+
+**Audit of December 7, 2026.** Step 1: Richard signed in to ucb-stage2 with his own PAHMA QA account on November 5,
+2026. The team's notes of November 5 and 6 recorded steps 2 to 5 as not done, with nothing since. Section 63's T109
+checks the audit-log half of step 2.
 
 Set up: the museum's CollectionSpace administrators have created the `Serena_Admin` role in QA and given it to you.
 
-- [ ] Sign in to the museum with your own QA account. Expect the overview.
+- [x] Sign in to the museum with your own QA account. Expect the overview.
 - [ ] In Serena's log, find the sign-in: the museum, and no username or password. In the audit log, your username.
 - [ ] Sign in with a wrong password. Expect "don't work", and nothing in the audit log.
 - [ ] Have the role removed from your account, then sign everyone out from another admin's session. Expect your
@@ -238,7 +301,11 @@ Set up: the museum's CollectionSpace administrators have created the `Serena_Adm
 - [ ] Check the cookies in the browser's developer tools: `serena_admin_<museum>`, HttpOnly, Secure, SameSite Strict,
   path `/admin`.
 
-## 14. Refreshes and alerts in the admin app, locally (20 minutes, before merging a pull request that changes them)
+## 14. Refreshes and alerts in the admin app, locally (20 minutes, before merging a pull request that changes them; done October 12, 2026)
+
+**Audit of December 7, 2026.** Run by Richard on October 11 and 12, 2026 (pull request 25: "Richard ran checklist
+section 14 on his Mac"), and its wording was fixed from that run. T16 to T19, T23, T25 and T37 automate it and passed on
+November 16, 2026; step 6 is now the dry-run Manual refresh, which T19 covers.
 
 The API's tests cover each action, and the pages were checked in a headless browser in Claude's workspace. This
 checks them in Chrome on a Mac. Start afresh: `./serena down && ./serena up`, then open http://localhost:5373/admin/
@@ -251,28 +318,28 @@ every minute, so an alert appears within a minute of being raised: the bell at t
 number of unacknowledged alerts, and a one-line banner under the top bar names the newest one, with "Open alerts". Both
 go once every alert is acknowledged on the Alerts page (the bell opens it).
 
-- [ ] In a terminal: `./serena etl pahma`. Expect `pahma-<today>-1: updated`, one servable list check warning
+- [x] In a terminal: `./serena etl pahma`. Expect `pahma-<today>-1: updated`, one servable list check warning
   (PAHMA's first servability update, so the delta threshold doesn't apply), and the counts: `servable list: 21 rows`
   (the 20 synthetic rows plus PAHMA's placeholder image) and `servability update: 21 written, 0 deleted, 0
   unchanged`. In the app, open "Past refreshes": expect that refresh, `Updated`, with 21 in the Rows column.
-- [ ] In a terminal: `./serena etl pahma --rows 3`. Expect `check_failed` and `servable list: 4 rows; 0 added, 17
+- [x] In a terminal: `./serena etl pahma --rows 3`. Expect `check_failed` and `servable list: 4 rows; 0 added, 17
   removed, 0 changed (80.95% of the last servability update's 21 rows)`. In the app, open "Past refreshes", then the
   refresh: expect "Servable list check failed", the problem (80.95% of the rows would change; the threshold is 5%), and
   a red button, "Override the delta threshold". Within a minute, expect the banner, and the Alerts page (the bell), to show
   "A servable list check failed" for that refresh.
-- [ ] Click that button. A dialog opens with a Reason box. Its red button, "Override the delta threshold", says "Give
+- [x] Click that button. A dialog opens with a Reason box. Its red button, "Override the delta threshold", says "Give
   a reason first." under the Reason box if you click it without one (section 21). Type one and click it. Expect:
   - the banner, with "2 alerts: An admin overrode the delta threshold" ("A servable list check failed" stays until
     acknowledged), and the bell's badge showing 2 (or one more, if the deadline alert is still waiting);
   - after reloading the page, the same refresh `Updated by override`, with no red button, its reasons naming the override and
     its check's warnings saying the delta threshold was skipped.
-- [ ] Click "Open alerts" in the banner and acknowledge each alert. Expect the banner and the badge gone once none is
+- [x] Click "Open alerts" in the banner and acknowledge each alert. Expect the banner and the badge gone once none is
   left, and the alerts with your name and the time.
-- [ ] In a terminal: `./serena etl pahma`. Expect `pahma-<today>-3: check_failed` and `servable list: 21 rows; 17 added,
+- [x] In a terminal: `./serena etl pahma`. Expect `pahma-<today>-3: check_failed` and `servable list: 21 rows; 17 added,
   0 removed, 0 changed (425.0% of the last servability update's 4 rows)`: after the override, Serena serves the
   3-row list (4 rows with the placeholder image), so the default 20 rows are far over the delta threshold. This is
   on purpose: leave the refresh `check_failed` (open), and the manual refresh below repairs it.
-- [ ] In a terminal: `./serena etl pahma --rows 3 --file-only > /tmp/pahma-servable-list.tsv` (the stand-in for running
+- [x] In a terminal: `./serena etl pahma --rows 3 --file-only > /tmp/pahma-servable-list.tsv` (the stand-in for running
   the ETL list script on the ETL server). In the app, open "Manual refresh" (in the Admin group) and choose
   "Upload a file". Choose the file (in the Mac file picker, press Cmd+Shift+G, type `/tmp/pahma-servable-list.tsv` and
   press Return). The refresh date starts as today, with a calendar picker; leave it. Type a reason, tick "This
@@ -281,60 +348,67 @@ go once every alert is acknowledged on the Alerts page (the bell opens it).
   "Your check:" with the new refresh, then "Waiting for the servability update"; click "Run the servability update"
   and expect `Updated`. On "Past refreshes", expect the `check_failed` refresh now `Abandoned`, its reasons naming the
   manual refresh, and the new one tagged "manual refresh · uploaded list".
-- [ ] Open "Audit log". Expect the override, each acknowledgement, the manual refresh and its "update run", each with
+- [x] Open "Audit log". Expect the override, each acknowledgement, the manual refresh and its "update run", each with
   `admin`. Expect the
   ETL's calls too, by `ETL (pahma)`, which key `current`: for each `./serena etl pahma`, an `etl_refresh_start`, an
   `etl_servable_list_upload` (with its rows) and an `etl_check_request`; and each refresh's outcome, by `refresh
   pahma-<today>-<n>`: `refresh_outcome` with `updated` or `check_failed`, and `abandoned` for the one the manual
   refresh closed. Nothing for the fake ETL's polls.
-- [ ] In a terminal: `./serena logs --no-follow web | grep threshold_overridden`. Expect the override's alert, logged
+- [x] In a terminal: `./serena logs --no-follow web | grep threshold_overridden`. Expect the override's alert, logged
   once by the web app, which records it; the worker emails it, and locally there's no email topic. Then
   `./serena logs --no-follow worker | grep '"threshold_overridden": true'`: expect one line, the
   override's "servable list check done".
 
-## 15. Settings, sorting and the audit log in the admin app, locally (20 minutes, before merging a pull request that changes them)
+## 15. Settings, sorting and the audit log in the admin app, locally (20 minutes, before merging a pull request that changes them; done by November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** No by-hand run is recorded. Serenade's T21, T29 to T33, T38, T48 and T87 to T89 automate
+steps 1 to 9 and the export's file and audit entry, and passed in the full run of November 16, 2026 (pull request 223).
+Not automated, and with no record: step 10's look at the CSV in Excel, and the Audit log's sorting.
 
 The API's tests cover each setting, its bounds, the alerts, the export and the daily removal of old audit entries. This
 checks the pages in Chrome. Start afresh from the pull request's branch (see the top of this file), open
 http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`).
 
-- [ ] Open Settings (the gear at the top right, left of the museum menu). Expect the title "PAHMA Settings", and six cards: Watchdog (deadline 08:00), The ETL job (poll
+- [x] Open Settings (the gear at the top right, left of the museum menu). Expect the title "PAHMA Settings", and six cards: Watchdog (deadline 08:00), The ETL job (poll
   interval 15, step timeout 1800), Servable list check (delta threshold 5), Size limits (image 500, catalog card 500, 3D
   model 1024, PDF 200), Audit log (90 days) and Placeholder image ("none: the generic picture"; section 22), each "default value".
-- [ ] Click "Change" beside the step timeout. Type `10` and a reason, and click "Save". Expect "Give a whole number
+- [x] Click "Change" beside the step timeout. Type `10` and a reason, and click "Save". Expect "Give a whole number
   from 60 to 7,200." under the field, the dialog still open (section 29); click "Cancel": the value unchanged. Click "Change" again, type `900` and a reason, and save. Expect 900, "changed; default value
   1800", and a "Use default" button.
-- [ ] Open "Audit log". Expect a "settings change" entry for `etl_step_timeout_seconds` with Before 1800, After 900 and
+- [x] Open "Audit log". Expect a "settings change" entry for `etl_step_timeout_seconds` with Before 1800, After 900 and
   your reason.
-- [ ] Back on "Settings", click "Use default" beside the step timeout, give a reason and confirm. Expect 1800 and
+- [x] Back on "Settings", click "Use default" beside the step timeout, give a reason and confirm. Expect 1800 and
   "default value" again.
-- [ ] Change the delta threshold to `12.5`, with a reason. Within a minute, expect the banner: "An admin changed a
+- [x] Change the delta threshold to `12.5`, with a reason. Within a minute, expect the banner: "An admin changed a
   setting", naming the delta threshold, from 5.0 to 12.5, and your reason. Set it back with "Use default"
   (another alert). Acknowledge both.
-- [ ] Change the audit log's retention: the choices are 90 days and 6, 12, 18, 24 and 36 months. Choose 6 months, give
+- [x] Change the audit log's retention: the choices are 90 days and 6, 12, 18, 24 and 36 months. Choose 6 months, give
   a reason and save. Expect "6 months" and an alert as above. (A fresh stack has no entries older than 90 days, so no
   warning about entries to be removed appears.)
-- [ ] In a terminal, make some refreshes: `for i in $(seq 30); do ./serena etl pahma > /dev/null; done` (about a minute).
+- [x] In a terminal, make some refreshes: `for i in $(seq 30); do ./serena etl pahma > /dev/null; done` (about a minute).
   Open "Past refreshes". Expect 25 rows, newest first, and, at the foot of the table, "Items per page" (10, 25, 50, 100)
   and the pages. Click "Last change" in the header: expect the oldest refresh first, taken from all 30, not only the
   page on screen; click again for newest first, and a third time for oldest first again (a column is always sorted, one
   way or the other; there's no unsorted state). Choose 100 per page: expect all 30 on one page.
-- [ ] Expect every page's title but the Overview's to start with "PAHMA" (for example "PAHMA Past refreshes", "PAHMA
+- [x] Expect every page's title but the Overview's to start with "PAHMA" (for example "PAHMA Past refreshes", "PAHMA
   Manual refresh", "PAHMA Media look up", "PAHMA refresh pahma-<today>-1").
-- [ ] Open Alerts (the bell) and "Audit log": expect the same sorting by any column's name (on the Audit log, every column but
+- [x] Open Alerts (the bell) and "Audit log": expect the same sorting by any column's name (on the Audit log, every column but
   Details), and the same choice of page sizes.
-- [ ] On "Audit log", click "Export CSV". Expect a file `serena-audit-pahma-<today>.csv`. Open it in Excel: expect
+- [x] On "Audit log", click "Export CSV". Expect a file `serena-audit-pahma-<today>.csv`. Open it in Excel: expect
   the columns time (UTC), admin, action, target and details, oldest first, and nothing run as a formula. Reload the
   page: expect an "audit export" entry at the top, with the number of entries.
 
-## 16. The Past requests page, locally (15 minutes, before merging a pull request that changes it)
+## 16. The Past requests page, locally (15 minutes, before merging a pull request that changes it; done October 12, 2026)
+
+**Audit of December 7, 2026.** Passed by hand on pull request 30 (pull request 31: "section 16 already passed on #30"),
+on October 12, 2026. T8, T52 and T54 to T62 automate the steps and passed on November 16, 2026.
 
 The API's tests cover the four queries, the museum filter, the one-minute cache, a slow or failed query and the CSV
 export. Locally the page reads a log file inside the app's container in place of CloudWatch, so this checks the page
 and the log lines; the CloudWatch queries themselves are checked once Serena is in QA (see design.md, Open questions).
 Start afresh from the pull request's branch (see the top of this file).
 
-- [ ] In a terminal, in your clone, paste these lines as they are. They run the smoke test (a refresh, then one image
+- [x] In a terminal, in your clone, paste these lines as they are. They run the smoke test (a refresh, then one image
   fetched from the simulator: "served", cache miss), pick its image's path out of the last line, and ask for three more:
   the same image again ("served", cache hit), a CSID that isn't in PAHMA's servable list, and a bad CSID with a signed
   link's `uid` and `sig` (both "unserved", not listed):
@@ -347,51 +421,55 @@ Start afresh from the pull request's branch (see the top of this file).
   ```
   Expect "Image: /pahma/imageserver/blobs/<CSID>/derivatives/Medium/content" and "Done: 2 served, 2 unserved". If
   neither appears, the smoke test failed (its message is above them): start afresh with `./serena down && ./serena up`.
-- [ ] Open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`). Open "Past requests" (in the menu,
+- [x] Open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`). Open "Past requests" (in the menu,
   under Media records). Expect a spinner and "Reading Serena's log…" for a moment, then the title "PAHMA Past requests" and
   "Last 24 hours" chosen.
-- [ ] Under "By day", expect today with 2 served and 2 unserved ("not listed 2"). Under "Most requested", expect your
+- [x] Under "By day", expect today with 2 served and 2 unserved ("not listed 2"). Under "Most requested", expect your
   path with 2 requests at the top.
-- [ ] In the table, expect four lines, newest first: two "unserved" with the reason "not listed" (their paths with no
+- [x] In the table, expect four lines, newest first: two "unserved" with the reason "not listed" (their paths with no
   `?uid=…` or `sig=…`), then your path twice, "served", kind "image", cache "hit" (newer) and "miss" (older: the
   smoke test's first fetch).
-- [ ] Expect each path as its Blob CSID, shortened (`<first 8>…<last 6>`), with its size in the Size column. Hover
+- [x] Expect each path as its Blob CSID, shortened (`<first 8>…<last 6>`), with its size in the Size column. Hover
   over the CSID: expect the path.
-- [ ] Click "Time" in the header: expect the oldest first; click again for newest first.
-- [ ] Choose Outcome "Unserved": expect the two unserved lines. Choose Reason "not listed": still two. Choose Outcome
+- [x] Click "Time" in the header: expect the oldest first; click again for newest first.
+- [x] Choose Outcome "Unserved": expect the two unserved lines. Choose Reason "not listed": still two. Choose Outcome
   "Served": expect your two lines, and the Reason filter cleared and greyed out.
-- [ ] With Outcome "Unserved", click "Export CSV". Expect a file `serena-requests-pahma-<today>.csv` with the columns
+- [x] With Outcome "Unserved", click "Export CSV". Expect a file `serena-requests-pahma-<today>.csv` with the columns
   time (UTC), outcome, reason, path, kind, cache and signed link, and the two unserved lines only.
-- [ ] Click "Last hour", then "Last 7 days": each shows the spinner, then the same counts (everything happened today).
-- [ ] Open "Overview": expect "What Serena served and couldn't serve is on the Past requests page; "Media look up" says
+- [x] Click "Last hour", then "Last 7 days": each shows the spinner, then the same counts (everything happened today).
+- [x] Open "Overview": expect "What Serena served and couldn't serve is on the Past requests page; "Media look up" says
   why for any one file."
-- [ ] Sign in to BAMPFA as well (the menu at the top, "Sign in to another museum") and open its "Past requests": expect "No
+- [x] Sign in to BAMPFA as well (the menu at the top, "Sign in to another museum") and open its "Past requests": expect "No
   requests in this range." under By day and Most requested, 0 served and 0 unserved, and "No requests match." in the
   table; PAHMA's requests never appear.
 
-## 17. Recalls and Media look up, locally (25 minutes, before merging a pull request that changes them)
+## 17. Recalls and Media look up, locally (25 minutes, before merging a pull request that changes them; done October 13, 2026)
+
+**Audit of December 7, 2026.** Tested by Richard on October 13, 2026; his feedback became D146 to D153 (pull request
+42). T1 to T5, T65, T74 and T76 to T81 automate the steps and passed in the full run of November 16, 2026. The optional
+last step rests on the backend's fixed-clock tests (T82 is skipped as covered there).
 
 The API's tests cover how Serena finds each CSID, CollectionSpace being unreachable, the summary, the recall, every
 case of how a recall ends (too early, no longer listed, a new Blob, restricted, still public), Release, the
 thumbnails and the lookup. This checks the pages in Chrome. Start afresh from the pull request's branch (see the top of
 this file), open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`).
 
-- [ ] In a terminal, run `./serena etl pahma`. Among the files it prints, copy the image's URL (it ends
+- [x] In a terminal, run `./serena etl pahma`. Among the files it prints, copy the image's URL (it ends
   `/derivatives/Medium/content`) and open it in Chrome: expect a synthetic grey image.
-- [ ] In the admin app, open "Media look up" (in the menu, under Media records). Expect the title "PAHMA Media look up".
+- [x] In the admin app, open "Media look up" (in the menu, under Media records). Expect the title "PAHMA Media look up".
   Paste the URL and click "Look up". Expect "Served", "Every check passes for the Medium size", and "Serena has a
   cached copy" (you opened it); at the foot, the refresh you just ran named as the last servability update. Open "In
   Serena" Details: expect "Media CSID" then "Blob CSID" (in that order, as in the "In CollectionSpace now" Details),
   and the checks In the servable list, Kind (image), Access (public) and Recall (No recall). Copy the Media CSID.
-- [ ] Paste the Media CSID alone and look it up again: expect a row for the original and each of PAHMA's sizes
+- [x] Paste the Media CSID alone and look it up again: expect a row for the original and each of PAHMA's sizes
   (Thumbnail, Small, Medium, FullHD, OriginalJpeg), each served "Yes"; Medium with a cached copy, the others "—".
-- [ ] Add a Media record to the simulator that isn't in PAHMA's servable list (a file not published yet; synthetic
+- [x] Add a Media record to the simulator that isn't in PAHMA's servable list (a file not published yet; synthetic
   CSIDs):
   ```
   curl -s -X POST http://localhost:8380/_fake/media -H 'Content-Type: application/json' \
     -d '{"csid": "1a2b3c4d-0000-4000-8000-000000000001", "blob": "0f1e2d3c-0000-4000-8000-000000000001"}'
   ```
-- [ ] Open "Recalls". Expect the title "PAHMA Recalls", no active recalls, and nothing ended. Click "Recall…".
+- [x] Open "Recalls". Expect the title "PAHMA Recalls", no active recalls, and nothing ended. Click "Recall…".
   In the box, paste four lines: your image's Blob CSID (from the URL in the first step), your image's Media CSID (you
   copied it in the second step), `0f1e2d3c-0000-4000-8000-000000000001` (the Blob of the Media record you just added)
   and `not-a-csid!`. Click "Preview recall". Expect two Media records:
@@ -402,34 +480,34 @@ this file), open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (p
   each with a thumbnail. Below them, "Not recalled: not-a-csid!: Not a CSID." (The "!" makes it one. Any 1 to 64
   letters, digits and hyphens have a CSID's shape and are looked up, so a word such as `cow` is "Not found" instead;
   anything with a slash is read as a path, section 21.)
-- [ ] Click your record's thumbnail: expect the full-size image in a window. Close it.
-- [ ] Click "Recall 2 Media records" without a reason: expect nothing recalled and "Give a reason first." under the
+- [x] Click your record's thumbnail: expect the full-size image in a window. Close it.
+- [x] Click "Recall 2 Media records" without a reason: expect nothing recalled and "Give a reason first." under the
   Reason field (section 21). Type a reason and click it again. Expect both in
   "Active recalls", by `admin`, with your reason, and "Waiting for a later refresh". Within a minute, expect the
   bell's badge and the banner, "An admin recalled Media records"; click "Open alerts": expect the alert naming 2 and
   your reason.
-- [ ] Reload the image's URL in Chrome (a fresh tab, or after clearing the cache): expect the unavailable image.
+- [x] Reload the image's URL in Chrome (a fresh tab, or after clearing the cache): expect the unavailable image.
   Look it up again: expect "Not served: recalled", with your name and reason, "Open Recalls", and every size served
   "No", why not "recalled".
-- [ ] Open "Audit log": expect two "recall" entries, one per Media record, each with your reason.
-- [ ] Click "Recall…" again, paste your Media CSID and click "Preview recall": expect it greyed, served
+- [x] Open "Audit log": expect two "recall" entries, one per Media record, each with your reason.
+- [x] Click "Recall…" again, paste your Media CSID and click "Preview recall": expect it greyed, served
   today "already recalled", and no "Recall" button. Cancel.
-- [ ] In the box, paste 13 CSIDs (any text, one per line) and click "Preview recall": expect "More than
+- [x] In the box, paste 13 CSIDs (any text, one per line) and click "Preview recall": expect "More than
   12 CSIDs: use a text file instead." Save the same 13 lines as a `.txt` file, clear the box, choose the file and
   click again: expect the summary, every line "Not found" or "Not a CSID". Cancel.
-- [ ] **Today's refresh leaves the recalls alone.** Run `./serena etl pahma` again. Open "Recalls": expect both recalls
+- [x] **Today's refresh leaves the recalls alone.** Run `./serena etl pahma` again. Open "Recalls": expect both recalls
   still under "Active recalls", "Waiting for a later refresh", each with a "Cancel recall" button and no "Release"
   button. Open the alerts (the bell): expect no new alert.
 
   Why: a refresh can end a recall only when its refresh date is later than the recall's day. This refresh's date is
   today (Pacific), the same day as your recalls. Its servable list was made from CollectionSpace before staff could act
   on a recall, so Serena doesn't use it to end one.
-- [ ] **Cancel a recall made by mistake.** Click "Cancel recall" for the simulator's record
+- [x] **Cancel a recall made by mistake.** Click "Cancel recall" for the simulator's record
   (`1a2b3c4d-0000-4000-8000-000000000001`). Expect the dialog "Cancel a recall"; "Cancel recall" without a reason says "Give a
   reason first." under the Reason box. Type one and click "Cancel recall". Expect the record gone from "Active recalls" and listed under
   "Ended in the last 30 days" as "Cancelled", by `admin`, with your reason; within a minute, the alert "An admin
   cancelled a recall"; and on "Audit log", a `recall_cancel` entry. Your image's recall stays.
-- [ ] **Optional, tomorrow: a later refresh keeps your image's recall.** Leave the stack running overnight. Tomorrow
+- [x] **Optional, tomorrow: a later refresh keeps your image's recall.** Leave the stack running overnight. Tomorrow
   (Pacific), run `./serena etl pahma` and open "Recalls". Expect:
   - **your image's record:** still under "Active recalls", now "Still public in CollectionSpace", with a "Release"
     button and no "Cancel recall". The servable list still lists your image as public; in a real museum, staff
@@ -440,30 +518,37 @@ this file), open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (p
   not the unavailable image. (The tests cover every way a recall ends, a refresh ending one included, so this step
   is optional.)
 
-## 18. The admin app's layout and the recall words, locally (10 minutes, before merging a pull request that changes the layout)
+## 18. The admin app's layout and the recall words, locally (10 minutes, before merging a pull request that changes the layout; done October 13, 2026)
+
+**Audit of December 7, 2026.** Tested by Richard on October 13, 2026. T23, T25, T48, T49 and T80 automate it and passed
+on November 16, 2026. Since the ETL list words of October 28, the alert in steps 3 and 4 reads "An ETL list check
+failed".
 
 What it checks: the layout from the UI review (October 13, 2026, D134 to D138): the menu's three groups, the alert bell
 and the one-line banner, the Settings gear, and "recall" in place of the old word. Run it on the pull request's branch,
 after `./serena up --build` (or `./serena down` and `./serena up` if the stack was running).
 
-- [ ] Open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`). Expect the menu on the left
+- [x] Open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`). Expect the menu on the left
   in three groups, their headings in bold capitals: DAILY REFRESH (Overview, Past refreshes), MEDIA RECORDS (Past
   requests, Media look up, Recalls) and ADMIN (Manual refresh, Audit log, API documentation). Expect no Alerts or
   Settings in the menu.
-- [ ] Expect, at the top right, a bell, a gear, then "PAHMA · admin". Hover over the gear: expect "PAHMA settings".
+- [x] Expect, at the top right, a bell, a gear, then "PAHMA · admin". Hover over the gear: expect "PAHMA settings".
   Click it: expect the title "PAHMA Settings".
-- [ ] If it's past 08:00 Pacific, the watchdog has raised "Today's refresh isn't finished by the deadline" within 5
+- [x] If it's past 08:00 Pacific, the watchdog has raised "Today's refresh isn't finished by the deadline" within 5
   minutes of the stack starting: expect a red badge on the bell with 1, and under the top bar one line, "1 alert:
   Today's refresh isn't finished by the deadline", with "Open alerts". (Before 08:00, run `./serena etl pahma --rows 3`
   for a failed servable list check instead, and expect "A servable list check failed".)
-- [ ] Click "Open alerts": expect the title "PAHMA Alerts". Acknowledge the alert. Expect the badge and the banner gone
+- [x] Click "Open alerts": expect the title "PAHMA Alerts". Acknowledge the alert. Expect the badge and the banner gone
   (at once, or within a minute), and the bell still there; click it: expect the Alerts page again.
-- [ ] Open each page in the menu: expect the titles "PAHMA Past refreshes", "PAHMA Past requests", "PAHMA Media look up", "PAHMA Recalls", "PAHMA Manual refresh", "PAHMA Audit log" and "PAHMA ETL API documentation".
-- [ ] On "Recalls", expect "Recall…", "Active recalls" and "Ended in the last 30 days", and nowhere the word
+- [x] Open each page in the menu: expect the titles "PAHMA Past refreshes", "PAHMA Past requests", "PAHMA Media look up", "PAHMA Recalls", "PAHMA Manual refresh", "PAHMA Audit log" and "PAHMA ETL API documentation".
+- [x] On "Recalls", expect "Recall…", "Active recalls" and "Ended in the last 30 days", and nowhere the word
   "takedown". Recall one of the simulator's Media records (section 17's steps), then open "Past requests" after
   requesting its image: expect the reason `recalled`. Open "Audit log": expect the action `recall`.
 
-## 19. Media look up beside CollectionSpace, and the file dialogs, locally (20 minutes, before merging a pull request that changes them)
+## 19. Media look up beside CollectionSpace, and the file dialogs, locally (20 minutes, before merging a pull request that changes them; done October 13, 2026)
+
+**Audit of December 7, 2026.** Tested by Richard on October 13, 2026 (pull request 42). T6, T35, T63, T66 to T71 and T79
+automate it and passed on November 16, 2026.
 
 What it checks: Media look up's layout from the UI review (October 13, 2026, D139 to D145): Serena's answer beside
 what CollectionSpace says now, last served and first cached, and the dialogs that open a file from Past requests and
@@ -471,7 +556,7 @@ Recalls. The API's tests cover each CollectionSpace case; this checks the pages 
 request's branch, run `./serena etl pahma`, open http://localhost:5373/admin/ and sign in to PAHMA as `admin`
 (password `admin`). The simulator's synthetic records are changed with `curl` against http://localhost:8380.
 
-- [ ] Open the image's Medium URL that `./serena etl pahma` printed, in Chrome, twice. In the admin app, open "Media
+- [x] Open the image's Medium URL that `./serena etl pahma` printed, in Chrome, twice. In the admin app, open "Media
   look up" and look up that URL. Expect:
   - under the field, the heading "Media 2026.1.<n>" (the simulator's synthetic identification number) and, beside it,
     "Media CSID" with the record's CSID;
@@ -485,45 +570,49 @@ request's branch, run `./serena etl pahma`, open http://localhost:5373/admin/ an
     web: Yes" and Last changed;
   - "Serena and CollectionSpace": the Media CSID, Blob CSID, Access and As of rows, none marked "differs", and "What
     the next refresh will do: Nothing has changed in CollectionSpace since the last refresh."
-- [ ] Copy the page's address (it ends `?q=` and the URL) into a new tab: expect the same answer.
-- [ ] Take the record off the web in the simulator, with the Media CSID from the heading (`<media>` below; a Blob CSID
+- [x] Copy the page's address (it ends `?q=` and the URL) into a new tab: expect the same answer.
+- [x] Take the record off the web in the simulator, with the Media CSID from the heading (`<media>` below; a Blob CSID
   gets a 404 that says so):
   `curl -s -X POST http://localhost:8380/_fake/approve/<media> -H 'Content-Type: application/json' -d '{"approved": false}'`.
   Look it up again: expect still "Served" (Serena's answer comes from the last refresh), "Approved for web: No", the As
   of row marked "differs", and "The Media record changed in CollectionSpace after the last refresh. The next refresh
   shows whether it's still public."
-- [ ] Replace its image: `curl -s -X POST http://localhost:8380/_fake/replace/<media>`. Look it up again: expect the
+- [x] Replace its image: `curl -s -X POST http://localhost:8380/_fake/replace/<media>`. Look it up again: expect the
   Blob CSID row and the Blob CSID in "In CollectionSpace now" marked "differs", a darker picture there than Serena's
   cached copy, and "The Media record has a new Blob in CollectionSpace since the last refresh. The next refresh lists
   the new Blob and drops this one; …".
-- [ ] Soft-delete it: `curl -s -X POST http://localhost:8380/_fake/delete/<media>`. Look it up by its Media CSID:
+- [x] Soft-delete it: `curl -s -X POST http://localhost:8380/_fake/delete/<media>`. Look it up by its Media CSID:
   expect "Served (cached sizes only)", Medium served "Yes", every other size "No", why not "media deleted", State
   "Soft-deleted", "Soft-deleted in CollectionSpace" under its picture, and "The Media record is soft-deleted in
   CollectionSpace. The next refresh drops this Blob; …".
-- [ ] Put the record back as it was: `curl -s -X POST http://localhost:8380/_fake/undelete/<media>`,
+- [x] Put the record back as it was: `curl -s -X POST http://localhost:8380/_fake/undelete/<media>`,
   `curl -s -X POST http://localhost:8380/_fake/restore/<media>` (its file and Blob CSID before the replace) and the
   approve step above with `{"approved": true}`. Look it up again: expect "Served", every size served, and the Blob CSID
   row no longer marked "differs" (As of still differs: undoing a change is a change in CollectionSpace too).
-- [ ] Look up `9f9f9f9f-0000-4000-8000-000000000000` (synthetic, unknown): expect "Not served: not in the servable
+- [x] Look up `9f9f9f9f-0000-4000-8000-000000000000` (synthetic, unknown): expect "Not served: not in the servable
   list", "Not in CollectionSpace", "CollectionSpace has no Blob or Media record with this CSID either.", and no
   heading. Look up PAHMA's placeholder image, `59a733dd-d641-4e1a-8552`: expect the heading "Placeholder image" and
   "Nothing to compare: this image has no Media record".
-- [ ] Switch on an outage in the simulator (its records are kept):
+- [x] Switch on an outage in the simulator (its records are kept):
   `curl -s -X POST http://localhost:8380/_fake/unreachable -H 'Content-Type: application/json' -d '{"on": true}'`.
   Look up the URL again (it takes a few seconds: Serena retries CollectionSpace first): expect Serena's answer, the
   notice "CollectionSpace can't be reached, so there's nothing to compare with", "CollectionSpace can't be reached" in
   the right-hand panel, and the heading "Media <Media CSID>" (no identification number without CollectionSpace).
   Switch the outage off with `{"on": false}` in the same command.
-- [ ] Open "Past requests" with "Last hour". Hover over a Blob CSID: expect it underlined, as a link. Click your
+- [x] Open "Past requests" with "Last hour". Hover over a Blob CSID: expect it underlined, as a link. Click your
   image's Medium request: expect a dialog with the path, the picture, "This request, <time>: served.", "Media look up"
   and "Dismiss". Click "Media look up": expect Media look up on that path. Back on Past requests, expect a bad CSID
   (if any) not to be a link.
-- [ ] On "Recalls", recall your image's Media record (with a reason). Open its row in "Active recalls" (▸): its Media
+- [x] On "Recalls", recall your image's Media record (with a reason). Open its row in "Active recalls" (▸): its Media
   CSID and Blob CSID, each followed by "View file". Click "View file" after the Blob CSID: expect the dialog, titled
   "Blob CSID", with the picture (admins see a recalled file), "Media look up" and "Dismiss"; click "Dismiss". Click
   "View file" after the Media CSID, then "Media look up": expect "Not served: recalled".
 
-## 20. The UI review's changes, locally (20 minutes, before merging a pull request that changes them)
+## 20. The UI review's changes, locally (20 minutes, before merging a pull request that changes them; done October 14, 2026)
+
+**Audit of December 7, 2026.** Tested by Richard on October 14, 2026; his follow-ups became pull request 43. T5, T24,
+T26, T38, T39, T45, T47, T50 to T53, T56, T64, T66, T68, T72, T75 and T79 automate it and passed on November 16, 2026.
+The alert in step 5 now reads "An ETL list check failed". The optional step 6 rests on the backend's fixed-clock tests.
 
 What it checks: the mockup review of October 13, 2026 (D154 to D165): copy buttons, column help, links, the Recalls
 layout, the button rule, Media look up's sync heading and `/blobs/<CSID>` URLs, the file dialog's reasons, the Audit
@@ -534,14 +623,14 @@ were updated for Richard's later changes of October 14, 2026 (section 21): Past 
 and no ⧉ on values shown whole. Start afresh from the pull request's branch, run `./serena etl pahma`, open the image's Medium URL
 it printed once in Chrome, then open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`).
 
-- [ ] On "Overview", expect "Past requests" and "Media look up" in the sentence as links; click each.
-- [ ] On "Past requests", hover over a column's name (they have a dotted underline): expect a description, which
+- [x] On "Overview", expect "Past requests" and "Media look up" in the sentence as links; click each.
+- [x] On "Past requests", hover over a column's name (they have a dotted underline): expect a description, which
   stays while you move the pointer onto it and closes with Esc. Tab to one with the keyboard: expect the same. Expect
   each Blob path as its Blob CSID, shortened (for example `0f1e2d3c…3f4a5b`), with ⧉ at its end, and its size in the
   Size column; hover over the CSID: the path; click ⧉, expect "Copied" for a moment, and paste somewhere: expect the
   path. Expect no "Signed link" column (only Cinefiles has one), and the table within the window. Expect a time to
   break only between its date and its clock time when the window is narrow.
-- [ ] Recall your image's Media record on "Recalls": expect "Preview recall" and "Cancel" both as buttons with
+- [x] Recall your image's Media record on "Recalls": expect "Preview recall" and "Cancel" both as buttons with
   outlines ("Preview recall" filled blue), the summary's Media CSID and Blob CSID shortened with ⧉, and its thumbnail
   a fixed size. Click "Change CSIDs": expect the form again, with your CSID still in it; "Preview recall" again, then
   confirm with a reason ("Recall 1 Media record" is filled red). In "Active recalls", expect the first column,
@@ -549,52 +638,57 @@ it printed once in Chrome, then open http://localhost:5373/admin/ and sign in to
   refresh", and "Cancel recall…" in its own column at the right. Click the row's ▸: expect its Media CSID and Blob
   CSID, whole, each followed by "View file" (click it: its file), and "Media look up"; ▾ closes it. Click "Cancel recall…": expect
   "Keep the recall" outlined and "Cancel recall" filled red. Keep the recall.
-- [ ] Request the recalled image again in Chrome, then on "Past requests" expect its line's Kind "image" (an unserved
+- [x] Request the recalled image again in Chrome, then on "Past requests" expect its line's Kind "image" (an unserved
   line has the kind when Serena knows the file); an unknown file's Kind stays blank.
-- [ ] Make a refresh fail its check: run `./serena etl pahma --rows 3`. Then open "Alerts" and find the new alert,
+- [x] Make a refresh fail its check: run `./serena etl pahma --rows 3`. Then open "Alerts" and find the new alert,
   "A servable list check failed". Expect its text to say "Refresh <refresh ID> failed its servable list check: <n>
   problems in the servable list. Its page says more." (no "check_failed"), and:
   - the refresh ID in the alert's text (for example `pahma-2026-10-14-2`) shown as a link. Click it: it opens that
     refresh's page;
   - if the About column also shows a refresh ID, that's a link to the same page.
-- [ ] **Optional, tomorrow** (only a refresh on a later day decides a recall): after section 17's overnight step,
+- [x] **Optional, tomorrow** (only a refresh on a later day decides a recall): after section 17's overnight step,
   expect on "Recalls" the tag "Still public in CollectionSpace", "kept by <refresh ID>" as a link to that refresh's
   page, and "Release…" in the right-hand column.
-- [ ] On "Audit log", expect the column "By": "admin", "ETL (pahma)" and "Serena" (the refresh's outcome). Expect a
+- [x] On "Audit log", expect the column "By": "admin", "ETL (pahma)" and "Serena" (the refresh's outcome). Expect a
   Media CSID target shortened with ⧉ (it opens Media look up), refresh IDs as links, an acknowledged alert's target
   linking to "Alerts", and the servable list upload's SHA-256 shortened with ⧉. "Export CSV": expect the column `by`.
-- [ ] On "Media look up", look up your image's Medium URL (the failed check above didn't change the simulator's records:
+- [x] On "Media look up", look up your image's Medium URL (the failed check above didn't change the simulator's records:
   it keeps a record it already has): expect "Serena and CollectionSpace ✓ (No differences)" in green, the
   identification number in the heading without ⧉, and the comparison's CSIDs shortened with ⧉. Take the
   record off the web (section 19's `curl`) and look it up again: expect "⚠ (1 difference: As of)" in amber.
-- [ ] Look up the same URL without `/derivatives/Medium/content` (it ends with the Blob CSID): expect "This URL isn't
+- [x] Look up the same URL without `/derivatives/Medium/content` (it ends with the Blob CSID): expect "This URL isn't
   one Serena serves …", reason "unknown path", then the Blob's answer with every size.
-- [ ] On "Past requests", click a path whose file Serena can't show: look up `9f9f9f9f-0000-4000-8000-000000000000`
+- [x] On "Past requests", click a path whose file Serena can't show: look up `9f9f9f9f-0000-4000-8000-000000000000`
   first on Media look up, then request `/pahma/imageserver/blobs/9f9f9f9f-0000-4000-8000-000000000000/content` in
   Chrome and click its Blob CSID: expect "Nothing to show: Serena has no cached copy, and CollectionSpace has no file with
   this CSID." and no "Open it in a new tab". The dialog's path has ⧉.
-- [ ] **Keeping your place.** On "Past requests", choose "Last 7 days" and the outcome "Unserved", click "Reason" to
+- [x] **Keeping your place.** On "Past requests", choose "Last 7 days" and the outcome "Unserved", click "Reason" to
   sort by it, and scroll down. Expect the address to hold them (`?range=7d&outcome=unserved&sort=reason.asc`). Click a
   Blob CSID, then "Media look up" in its dialog: expect "← Back to Past requests" above the title. Click it: expect
   Past requests as you left it, the same range, filter, sort and scroll position, without the spinner. Open the file
   again, then use the browser's Back button instead: expect the same. Copy the address into a new tab: expect the same
   range, filter and sort.
-- [ ] From "Alerts", click a refresh ID: expect "← Back to Alerts" on the refresh's page. From the "Audit log", click a
+- [x] From "Alerts", click a refresh ID: expect "← Back to Alerts" on the refresh's page. From the "Audit log", click a
   Media CSID target: expect "← Back to Audit log" on Media look up. Then open "Media look up" from the menu on the
   left: expect no "← Back to …" (the menu starts a new task).
-- [ ] Open the admin app in a second tab, and there click "Sign everyone out of PAHMA" on "Overview", then confirm. In
+- [x] Open the admin app in a second tab, and there click "Sign everyone out of PAHMA" on "Overview", then confirm. In
   the first tab, click "Audit log" (or reload): expect the sign-in page saying "Your PAHMA session ended …"; sign in:
   expect "Audit log" (the page you were going to), not the Overview.
-- [ ] Stop the backend (`docker compose -p serena stop web`), click "Sign everyone out of PAHMA" and confirm: expect
+- [x] Stop the backend (`docker compose -p serena stop web`), click "Sign everyone out of PAHMA" and confirm: expect
   the dialog to stay open and say why it failed. Start it again (`docker compose -p serena start web`).
-- [ ] Last (skip it if you'll do the optional step tomorrow, which needs the recall): on "Recalls", click "Cancel
+- [x] Last (skip it if you'll do the optional step tomorrow, which needs the recall): on "Recalls", click "Cancel
   recall…" on your recall, give a reason and confirm. Expect it under "Ended in the last 30 days" by its
   identification number, "Cancelled", with ▸ for its CSIDs. Open "Alerts" and find "An admin cancelled a recall". Expect its
   About column to show the Media CSID shortened (`20349bfa…3f0b98`) with ⧉ beside it:
   - click ⧉, then paste somewhere: you get the whole CSID;
   - click the CSID: it opens Media look up for that record.
 
-## 21. Richard's follow-ups of October 14, 2026, locally (25 minutes, before merging a pull request that changes them)
+## 21. Richard's follow-ups of October 14, 2026, locally (25 minutes, before merging a pull request that changes them; done by November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** No by-hand run is recorded. Serenade automates the steps (T5, T8, T10, T26, T34, T47,
+T53, T55, T57 and T72 to T81), which passed on November 16, 2026. Step 7's Manual refresh half describes the page before
+pull requests 118 and 135, which made Manual refresh a dry run and Apply (section 46); only its Settings half still
+applies. The one-click selections in steps 6 and 8 aren't automated.
 
 What it checks: the changes Richard asked for while testing section 20, as mockup version 36
 (`docs/mockup/serena-admin-mockup.html`) shows them: Past requests' Blob CSID and Size columns and the served
@@ -605,52 +699,56 @@ pull request's branch, run `./serena etl pahma`, and open the image's Medium URL
 http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`). Below, `<BLOB>` is that image's Blob
 CSID (in its URL) and `<MEDIA>` its Media CSID (on Media look up).
 
-- [ ] In Chrome, also open the same URL with `Thumbnial` in place of `Medium`, and
+- [x] In Chrome, also open the same URL with `Thumbnial` in place of `Medium`, and
   `http://localhost:8300/pahma/imageserver/media/<MEDIA>/content` (a /media/ shape Serena doesn't serve; section 23
   checks the ones it does).
-- [ ] On "Past requests", expect a "Served" card with a count and "by size: Medium 1", and an "Unserved" card with its
+- [x] On "Past requests", expect a "Served" card with a count and "by size: Medium 1", and an "Unserved" card with its
   reasons. In the table, expect the column "Blob CSID" (not "Path") with each Blob path's CSID shortened and ⧉, and a
   "Size" column: "Medium", and "Thumbnial (invalid)" with "(invalid)" in grey. The /media/ request shows its path,
   shortened in the middle, with ⧉ and "(not a Blob path)", and no size. Click "Size" to sort: expect Medium before
   Thumbnial (invalid), and the /media/ line last; hover over "Size": its help says what "(invalid)" means. Hover over
   "Blob CSID": its help says "path", not "whole path". "Most requested" has the same two columns.
-- [ ] On "Recalls", expect "Recall…" under the page's explanation, on the left, before the tables, outlined in red.
+- [x] On "Recalls", expect "Recall…" under the page's explanation, on the left, before the tables, outlined in red.
   Click it. Paste the image's whole Medium URL (with `http://localhost:8300`) into the box: expect it replaced by
   `<BLOB>` at once. Type, on a new line, `/cinefiles/imageserver/blobs/<BLOB>/content`, then click "Preview recall".
   Expect your image's record, "You gave" showing its path shortened in the middle, and under "Not recalled" the
   Cinefiles path with "That's a Cinefiles path; you're recalling PAHMA's files."
-- [ ] Click "Recall 1 Media record" without a reason: expect nothing recalled, "Give a reason first." under the Reason
+- [x] Click "Recall 1 Media record" without a reason: expect nothing recalled, "Give a reason first." under the Reason
   field, the cursor in it, and the hint "Required. Recorded in the audit log and the alert emailed to the team. No
   personal data, please." Give a reason and click it again: expect the recall.
-- [ ] Open "Alerts": expect "An admin recalled Media records" with the text "An admin recalled Media record 2026.1.<n>
+- [x] Open "Alerts": expect "An admin recalled Media records" with the text "An admin recalled Media record 2026.1.<n>
   (<Media CSID start…end>) for PAHMA. Reason: …", and its About the shortened Media CSID with ⧉, which opens Media
   look up.
-- [ ] Back on "Recalls", expect the identification number without ⧉; click it once: the whole number is selected.
+- [x] Back on "Recalls", expect the identification number without ⧉; click it once: the whole number is selected.
   Open the row (▸): expect its Media CSID and Blob CSID, whole, each followed by "View file"; click a CSID once: all of
   it is selected (not just the part between hyphens). Click "View file": its file. Click "Cancel recall…" and then
   "Cancel recall" without a reason: expect the same message under the field. Keep the recall.
-- [ ] On "Settings", click "Change" on any setting, then "Save" without a reason: expect "Give a reason first." and the
+- [x] On "Settings", click "Change" on any setting, then "Save" without a reason: expect "Give a reason first." and the
   cursor in the Reason field; click "Cancel". On "Manual refresh", click "Check the servable list" with nothing filled
   in: expect "Choose a list first." under the lists and a message under the Reason field; choose "Upload a file" and
   click it again: expect a message under the file and the confirmation, and nothing started.
-- [ ] On "Media look up", look up `<MEDIA>`: expect "Media 2026.1.<n>" with no ⧉ (one click selects the number; the
+- [x] On "Media look up", look up `<MEDIA>`: expect "Media 2026.1.<n>" with no ⧉ (one click selects the number; the
   Media CSID beside it too), and under the stamps one line, "Sizes (6): none served (recalled) · cached: Medium",
   closed. Open it: expect the sizes table. Click "Medium": expect its file in a dialog with its path and ⧉, "Dismiss"
   and no "Media look up" button; press Esc to close it. Look up another record and back: the box stays open.
-- [ ] Look up `pahma/imageserver/blobs/<BLOB>/derivatives/Medium/content` (no leading slash), then
+- [x] Look up `pahma/imageserver/blobs/<BLOB>/derivatives/Medium/content` (no leading slash), then
   `blobs/<BLOB>/derivatives/Medium/content`: expect each looked up as `/pahma/imageserver/blobs/<BLOB>/derivatives/Medium/content`,
   with one size and no box. Look up `/cinefiles/imageserver/blobs/<BLOB>/content`: expect "That's a Cinefiles path;
   you're looking up PAHMA's files." Look up the /media/ URL you opened above: expect "This URL isn't one Serena serves
   (it needs /blob/content or /blob/derivatives/<size>/content) …", reason "unknown path", then the record's answer
   with every size.
-- [ ] Stop the backend (`docker compose -p serena stop web`), then click "Media look up" again: expect "Serena can't be
+- [x] Stop the backend (`docker compose -p serena stop web`), then click "Media look up" again: expect "Serena can't be
   reached right now. Try again in a minute. (502)" (or 503 or 504, from the dev server). Start it again (`docker
   compose -p serena start web`).
-- [ ] Open http://localhost:8300/nowhere and http://localhost:8300/local-cdn/pahma: expect the plain text "Not found."
+- [x] Open http://localhost:8300/nowhere and http://localhost:8300/local-cdn/pahma: expect the plain text "Not found."
   (not JSON). http://localhost:8300/admin/v1/nowhere still answers JSON.
-- [ ] Last: on "Recalls", cancel your recall with a reason.
+- [x] Last: on "Recalls", cancel your recall with a reason.
 
-## 22. The placeholder image's Media record, locally (15 minutes, before merging a pull request that changes it)
+## 22. The placeholder image's Media record, locally (15 minutes, before merging a pull request that changes it; done by November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** No by-hand run is recorded. T29, T35 and T64 automate steps 1 to 6 and passed on November
+16, 2026. Step 7's alert is covered by the backend's tests (T28 is skipped as covered there). Section 63's T122 and T132
+checked the placeholder on ucb-stage2 on November 7.
 
 What it checks: decisions D166 to D173 of October 14, 2026. PAHMA's placeholder image comes from a Media record named
 on the Settings page; until one is named, Serena serves its generic "Image restricted" picture. `./serena etl pahma`
@@ -659,29 +757,33 @@ the simulator: `9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a`, identification number "Pl
 request's branch, run `./serena etl pahma`, then open http://localhost:5373/admin/ and sign in to PAHMA as `admin`
 (password `admin`).
 
-- [ ] In Chrome, open
+- [x] In Chrome, open
   http://localhost:8300/pahma/imageserver/blobs/59a733dd-d641-4e1a-8552/derivatives/Medium/content: expect the generic
   picture (a lock and "Image restricted"), at `/placeholder.svg`. On "Past requests", expect the line unserved,
   reason "placeholder not set".
-- [ ] On "Media look up", look up `59a733dd-d641-4e1a-8552`: expect "Not served: Serena's generic picture instead",
+- [x] On "Media look up", look up `59a733dd-d641-4e1a-8552`: expect "Not served: Serena's generic picture instead",
   the Placeholder image check saying no Media record is named, and "Name the placeholder image's Media record on the
   Settings page."
-- [ ] On "Settings", expect a "Placeholder image" card, its help, and "Placeholder image (Media CSID)" as "none: the
+- [x] On "Settings", expect a "Placeholder image" card, its help, and "Placeholder image (Media CSID)" as "none: the
   generic picture". Click "Change", type `9f9f9f9f-0000-4000-8000-000000000000` (synthetic, unknown), give a reason and
   save: expect "CollectionSpace has no Media record with this CSID." under the field, and the dialog still open.
-- [ ] Type `9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a` and save (it takes a few seconds: Serena fetches every size). Expect
+- [x] Type `9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a` and save (it takes a few seconds: Serena fetches every size). Expect
   the row to show the CSID, "Media Placeholder" and a thumbnail, and "changed; default value none: the generic
   picture". On "Audit log", expect the settings change with the Media CSID before (none) and after, the
   identification number and the six sizes fetched.
-- [ ] Open the Medium URL above again: expect the simulator's picture now (a grey square), not the generic one. Media
+- [x] Open the Medium URL above again: expect the simulator's picture now (a grey square), not the generic one. Media
   look up on `59a733dd-d641-4e1a-8552`: expect "Served" and every size cached.
-- [ ] Back on "Settings", click "Use default" on the row, give a reason and confirm: expect "none: the generic
+- [x] Back on "Settings", click "Use default" on the row, give a reason and confirm: expect "none: the generic
   picture" again; within a minute, the Medium URL gives the generic picture again.
-- [ ] On "Alerts" (the watchdog runs every few minutes), expect one "The placeholder image isn't set", from before you
+- [x] On "Alerts" (the watchdog runs every few minutes), expect one "The placeholder image isn't set", from before you
   named the record, naming the refresh and the Blob and saying the public sees the generic picture. Acknowledge it.
   It comes again only for a later refresh date while no record is named.
 
-## 23. Media URLs, locally (15 minutes, before merging a pull request that changes them)
+## 23. Media URLs, locally (15 minutes, before merging a pull request that changes them; done by November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** No by-hand run is recorded. T14, T15, T58, T61, T63 and T72 automate steps 1 to 5, and
+the backend's `tests/test_media_urls.py` covers step 6; they passed on November 16, 2026. Section 63's T118 checked
+Media URLs on ucb-stage2 on November 7.
 
 What it checks: decisions D174 to D180 of October 14, 2026. A request for `…/media/<Media CSID>/blob/content` or
 `…/blob/derivatives/<size>/content` is answered as a request for the Media record's listed Blob, with the same checks,
@@ -690,20 +792,20 @@ request's branch, run `./serena etl pahma`, then open http://localhost:5373/admi
 (password `admin`). Below, `<BLOB>` is the image's Blob CSID (in the Medium URL `./serena etl pahma` printed) and
 `<MEDIA>` its Media CSID (Media look up on `<BLOB>` shows it).
 
-- [ ] In Chrome, open http://localhost:8300/pahma/imageserver/media/<MEDIA>/blob/derivatives/Medium/content: expect
+- [x] In Chrome, open http://localhost:8300/pahma/imageserver/media/<MEDIA>/blob/derivatives/Medium/content: expect
   the image. Then open the Blob's Medium URL: expect the same image. On "Media look up", look up `<BLOB>`: expect
   Medium cached once (one fetch for both URLs).
-- [ ] Open http://localhost:8300/pahma/imageserver/media/<MEDIA>/blob/content: expect the original file, or the
+- [x] Open http://localhost:8300/pahma/imageserver/media/<MEDIA>/blob/content: expect the original file, or the
   unavailable image with reason "original not served" if PAHMA doesn't serve originals of its kind (as for the Blob URL).
-- [ ] Open the Medium URL with an unknown Media CSID, `9f9f9f9f-0000-4000-8000-000000000000` (synthetic): expect the
+- [x] Open the Medium URL with an unknown Media CSID, `9f9f9f9f-0000-4000-8000-000000000000` (synthetic): expect the
   unavailable image, and on "Past requests" reason "not listed".
-- [ ] On "Past requests", expect the Media URLs in the "Blob CSID" column as "Media <shortened Media CSID>" with ⧉,
+- [x] On "Past requests", expect the Media URLs in the "Blob CSID" column as "Media <shortened Media CSID>" with ⧉,
   their sizes ("Medium", "original") in the "Size" column, and no "(not a Blob path)"; hover: the whole path as
   requested (`/media/…`, not rewritten to `/blobs/…`). Click "Media …" on the Medium line: expect the file in a
   dialog, titled "Medium", with the request's outcome. Export the CSV: the paths are as requested.
-- [ ] On "Media look up", paste the Media URL for Medium: expect it answered like the Blob's URL (one size, "Served"),
+- [x] On "Media look up", paste the Media URL for Medium: expect it answered like the Blob's URL (one size, "Served"),
   with no note about /media/ URLs, and the Media record beside CollectionSpace.
-- [ ] On "Recalls", recall `<MEDIA>` with a reason. Open the Media Medium URL again: expect the unavailable image,
+- [x] On "Recalls", recall `<MEDIA>` with a reason. Open the Media Medium URL again: expect the unavailable image,
   and on "Past requests" reason "recalled". Cancel the recall with a reason; within a minute the URL serves again.
 
 ## 24. The first AWS environment, personal-dev with the simulator (about 1 hour, mostly waiting; before merging pull request 17)
@@ -752,7 +854,11 @@ and resume.
 - [x] Moved to pull request 18: personal-dev is kept, paused between sessions (`./serena aws pause`), so pull
   request 18 can add image delivery to it. Its checks end with `./serena aws destroy` (section 25).
 
-## 25. Image delivery, alerts and alarms, personal-dev with the simulator (about 1 hour; before merging pull request 18)
+## 25. Image delivery, alerts and alarms, personal-dev with the simulator (about 1 hour; before merging pull request 18; done October 20, 2026)
+
+**Audit of December 7, 2026.** Run by Richard in personal-dev with the simulator on October 20, 2026, and ended with
+`./serena aws destroy` (pull request 67's description lists the fixes it found). The steps marked Automated were run
+again as the AWS tests on October 21 (section 30), then on stage 1 and personal-stage2.
 
 What it checks: decisions D195 to D206. personal-dev gets image delivery (signed URLs to files in the museums'
 buckets, D195 to D200), the unavailable images from the static bucket, the alert email (D201) and the alarms. Each
@@ -776,7 +882,7 @@ email (step 2), run it once in place of them, then do the rest by hand.
 
 **The steps:**
 
-- [ ] **1. Deploy.** Run `./serena aws deploy`.
+- [x] **1. Deploy.** Run `./serena aws deploy`.
   1. The first time, it prints "Profile bmu-personal is signed in to AWS account …" and asks whether that's the
      account for personal-dev: check that it's your personal account and answer `y`. Later it checks the saved
      account number itself and doesn't ask.
@@ -797,7 +903,7 @@ email (step 2), run it once in place of them, then do the rest by hand.
   4. Expect it to end with "Checking `<URL>`/health", the address, and
      "Next: ./serena aws confirm-alerts". The first deploy takes 15–25 minutes (CloudFront); later ones about 5.
 
-- [ ] **2. Confirm the alert email.**
+- [x] **2. Confirm the alert email.**
   1. Look in your inbox (and Spam) for an email from `no-reply@sns.amazonaws.com` with the subject
      "AWS Notification - Subscription Confirmation".
   2. **Don't click its link** (clicking would confirm it without requiring an AWS sign-in to unsubscribe). Right-click
@@ -827,7 +933,7 @@ email (step 2), run it once in place of them, then do the rest by hand.
   - Note (October 20, 2026): `confirm-alerts` failed with "Invalid JSON received" on macOS; fixed in `e5b8297`. Run
     again on a confirmed subscription, it said "Not confirmed" (AWS refuses a link already used); fixed after.
 
-- [ ] **3. Check the status.** *Automated:* T90 (`./serena aws test`, section 30). Run `./serena aws status`. Expect, among its lines:
+- [x] **3. Check the status.** *Automated:* T90 (`./serena aws test`, section 30). Run `./serena aws status`. Expect, among its lines:
   - `web: running 1 of 1`, `worker: running 1 of 1`, `fakecspace: running 1 of 1`.
   - `Image delivery: on; signing keys trusted: serena-dev-<date and time> (the newest signs)`, with one key.
   - `Alert email: <your address>`, with no "NOT CONFIRMED".
@@ -835,19 +941,19 @@ email (step 2), run it once in place of them, then do the rest by hand.
   - If "Alarms: on; firing: serena-dev-web-down" (or `worker-down`) appears because the services restarted during
     the deploy: expect an ALARM email, then within 10 minutes an OK email, and `status` again shows no "firing:".
 
-- [ ] **4. Load the simulator's records.** *Automated:* T92 (`./serena aws test`, section 30). A deploy restarts the simulator, which loses its records. Run
+- [x] **4. Load the simulator's records.** *Automated:* T92 (`./serena aws test`, section 30). A deploy restarts the simulator, which loses its records. Run
   `./serena aws etl pahma`. Expect, in a minute or two, a line with "updated" and its counts, then sample
   addresses, one per kind of file, like
   `image   https://<…>.cloudfront.net/pahma/imageserver/blobs/<Blob CSID>/derivatives/Medium/content`.
   Copy the `image` line's address and set it in the terminal: `SAMPLE="<that address>"`.
   `./serena aws list pahma` lists every file Serena may serve for PAHMA, with its address (`--limit 0` for all).
 
-- [ ] **5. An image in the browser.** *Automated:* T96, T101 (`./serena aws test`, section 30). In Chrome, open the `$SAMPLE` address. Expect the image itself (not the "no
+- [x] **5. An image in the browser.** *Automated:* T96, T101 (`./serena aws test`, section 30). In Chrome, open the `$SAMPLE` address. Expect the image itself (not the "no
   image" picture, not an error). Then in the admin app (`<URL>/admin/`, sign in to PAHMA as `admin`, password
   `admin`), open "Past requests": expect the request listed as served, with cache "miss". Open the address again
   and reload "Past requests": the new line says cache "hit".
 
-- [ ] **6. The redirect and the signed address.** *Automated:* T95, T96 (`./serena aws test`, section 30).
+- [x] **6. The redirect and the signed address.** *Automated:* T95, T96 (`./serena aws test`, section 30).
   1. Run `curl -sI "$SAMPLE"`. Expect:
      - `HTTP/2 302`
      - `location: <URL>/pahma/objects/<64 hex characters>?Expires=<number>&Signature=<…>&Key-Pair-Id=<…>`
@@ -867,14 +973,14 @@ email (step 2), run it once in place of them, then do the rest by hand.
   - This also checks that CloudFront checks the signature against the address as requested, before its function
     removes `/pahma` from the path. If `$SIGNED` gets a 403 instead, write it here.
 
-- [ ] **7. A bad or missing signature is refused.** *Automated:* T97 (`./serena aws test`, section 30).
+- [x] **7. A bad or missing signature is refused.** *Automated:* T97 (`./serena aws test`, section 30).
   1. Copy `$SIGNED`, change one character in the middle of the `Signature=` value, and run `curl -sI "<that>"`.
      Expect `HTTP/2 403`.
   2. Run `curl -sI "${SIGNED%%\?*}"` (the address without its query string). Expect `HTTP/2 403`.
   - Each 403 carries `cache-control: private, max-age=900` (the files' response headers policy applies to errors
     too). That's expected and harmless: see the design doc, Signed URLs (D198).
 
-- [ ] **8. The bucket can be reached only through CloudFront (D196).** *Automated:* T98 (`./serena aws test`, section 30).
+- [x] **8. The bucket can be reached only through CloudFront (D196).** *Automated:* T98 (`./serena aws test`, section 30).
   1. Find the bucket's name and set it:
      ```
      BUCKET="$(aws --profile bmu-personal --region us-west-2 s3api list-buckets \
@@ -887,7 +993,7 @@ email (step 2), run it once in place of them, then do the rest by hand.
      this path goes to Serena, which doesn't serve it. Expect `HTTP/2 404` with `content-type: text/plain` and
      `cache-control: no-store` (Serena's answer; S3's would be `application/xml`). Seen on October 20, 2026.
 
-- [ ] **9. The unavailable image.** *Automated:* T99 (`./serena aws test`, section 30).
+- [x] **9. The unavailable image.** *Automated:* T99 (`./serena aws test`, section 30).
   1. Copy `$SAMPLE` and change one character of its Blob CSID (for example a `1` to a `2`), so it's a Blob CSID the
      fake ETL didn't list. Run `curl -sI "<that>"`. Expect `HTTP/2 302` with `location: <URL>/pahma/unavailable.svg`.
   2. Open that changed address in Chrome. Expect the "no image" picture.
@@ -895,7 +1001,7 @@ email (step 2), run it once in place of them, then do the rest by hand.
      `HTTP/2 200`, `content-type: image/svg+xml` and
      `content-security-policy: default-src 'none'; style-src 'unsafe-inline'`.
 
-- [ ] **10. A recall stops the old address at once, but not a signed address already handed out.** *Automated:* T103, T104 (`./serena aws test`, section 30).
+- [x] **10. A recall stops the old address at once, but not a signed address already handed out.** *Automated:* T103, T104 (`./serena aws test`, section 30).
   1. In the admin app, on "Recalls", start a recall and paste `$SAMPLE` (the form takes addresses as well as
      CSIDs). Check that the preview names one Media record, give any reason, and recall it.
   2. Run `curl -sI "$SAMPLE"`. Expect `HTTP/2 302` to `<URL>/pahma/unavailable.svg`.
@@ -903,7 +1009,7 @@ email (step 2), run it once in place of them, then do the rest by hand.
      minutes after step 6). If step 6 was more than 30 minutes ago, expect 403 instead and note it.
   4. Cancel the recall on "Recalls". Run `curl -sI "$SAMPLE"` again: expect the 302 to a signed address again.
 
-- [ ] **11. A new CloudFront signing key.**
+- [x] **11. A new CloudFront signing key.**
   1. Run `./serena aws cdn-key`. Expect "Making the CloudFront signing key serena-dev-<date and time>…", a small plan
      with one public key added (type `yes`), "Terraform now adds it to the key group CloudFront trusts", and a
      line saying Serena signs the museums' files with the new key within 5 minutes.
@@ -912,13 +1018,13 @@ email (step 2), run it once in place of them, then do the rest by hand.
      (`echo "$KEY_ID"`), saved in step 6.
   4. Run `curl -sI "$SIGNED"` (signed with the old key). Expect `HTTP/2 200` until its `Expires`.
 
-- [ ] **12. An alert by email.**
+- [x] **12. An alert by email.**
   1. In the admin app, on "Settings", note PAHMA's delta threshold, change it, give a reason and save.
   2. Within 5 minutes expect an email whose subject is "An admin changed a setting" and whose text says which
      setting, from what to what (the worker sends it).
   3. Put the threshold back and save. (A second email for that change is expected.)
 
-- [ ] **13. An alarm by email.**
+- [x] **13. An alarm by email.**
   1. Run:
      ```
      aws --profile bmu-personal --region us-west-2 cloudwatch set-alarm-state \
@@ -927,19 +1033,19 @@ email (step 2), run it once in place of them, then do the rest by hand.
   2. Within a minute or two expect an email that says the alarm `serena-dev-cspace-refused` is in ALARM.
   3. Within about 15 minutes, when the alarm next looks at its numbers, expect a second email that it's OK again.
 
-- [ ] **14. Unsubscribing needs an AWS sign-in (D201).** In one of the alert emails from steps 12 or 13, click the
+- [x] **14. Unsubscribing needs an AWS sign-in (D201).** In one of the alert emails from steps 12 or 13, click the
   "unsubscribe" link at the bottom, in a browser where you aren't signed in to AWS. Expect a page saying the request
   was refused (an error, not "You have been unsubscribed"). Then `./serena aws status` still shows
   `Alert email: <your address>`.
 
-- [ ] **15. Pausing turns the alarms off.**
+- [x] **15. Pausing turns the alarms off.**
   1. Run `./serena aws pause`. Expect "Paused: no tasks run".
   2. Run `./serena aws status`. Expect `Alarms: off while paused`.
   3. Wait 15 minutes. Expect no "web-down" or "worker-down" email.
   4. Run `./serena aws resume` (expect "Running: `<URL>`"), then `./serena aws etl pahma` (the simulator lost its
      records again): expect "updated".
 
-- [ ] **16. No permission errors in the logs.** *Automated:* T105 (`./serena aws test`, section 30). Run this once for each of `web`, `worker` and `devtools`
+- [x] **16. No permission errors in the logs.** *Automated:* T105 (`./serena aws test`, section 30). Run this once for each of `web`, `worker` and `devtools`
   (it searches the last 24 hours):
   ```
   aws --profile bmu-personal --region us-west-2 logs filter-log-events --log-group-name /serena/dev/web \
@@ -950,17 +1056,23 @@ email (step 2), run it once in place of them, then do the rest by hand.
   (Change `/serena/dev/web` to `/serena/dev/worker`, then `/serena/dev/devtools`.) Expect no output from each. If
   there is any, copy the line here: it means `iam.tf` is missing a permission.
 
-- [ ] **17. Note for QA (D205), nothing to do here:** whether the portals' 3D and PDF viewers need CORS headers is
+- **17. Note for QA (D205), nothing to do here:** whether the portals' 3D and PDF viewers need CORS headers is
   checked in QA, with the real portals. (QA showed they do: section 76.)
+  (Audit of December 7, 2026: Answered by section 76, nothing to do here.)
 
-- [ ] **18. Take personal-dev down** (moved here from section 24), when every step above is done:
+- [x] **18. Take personal-dev down** (moved here from section 24), when every step above is done:
   1. Run `./serena aws destroy`. When it asks, type `personal-dev`.
   2. Expect it to finish with everything destroyed. If it stops with an error about the VPC (its network
      interfaces take a few minutes to go away), run `./serena aws destroy` again.
   3. The next day, in the AWS console, open Billing and Cost Management → Cost Explorer for your personal account:
      expect no new costs for the day after the destroy.
 
-## 26. Quieter plans (15 minutes, at the next personal-dev deploy)
+## 26. Quieter plans (15 minutes, at the next personal-dev deploy; done October 20, 2026)
+
+**Audit of December 7, 2026.** Checked by Richard in personal-dev on October 20, 2026 (pull request 68): after a fresh
+deploy the second plan replaced only the web task definition, for its two new delivery settings; `./serena aws plan`
+then said "No changes"; and `pause` and `resume` changed only `desired_count` and the alarms' actions. personal-dev was
+paused afterwards.
 
 What it checks: the task definitions write out what ECS fills in (`hostPort`, `mountPoints`, `volumesFrom`,
 `systemControls`, and an empty `environment` or `portMappings` where there are none), so Terraform stops replacing
@@ -973,37 +1085,43 @@ replaces the task definitions; the commands that apply again with the running im
   by Richard on October 20, 2026, but CI's `stack` job then failed twice with `429 Too Many Requests - Data limit
   exceeded` from public.ecr.aws (GitHub's runners share addresses), so the change was taken out and the local stack
   and the devtools image stay on Docker Hub.
-- [ ] **2. Deploy.** Run `./serena aws deploy`. In the plan, the four task definitions "must be replaced" (a new
+- [x] **2. Deploy.** Run `./serena aws deploy`. In the plan, the four task definitions "must be replaced" (a new
   image), and in each one's `container_definitions` the only changes are `image` and `SERENA_BUILD`: no
   `- hostPort`, `- mountPoints = []`, `- volumesFrom = []`, `- systemControls = []`, `- portMappings = []` or
   `- environment = []` lines. Type `yes`.
-- [ ] **3. A plan with the running images changes nothing.** Run `./serena aws plan`. Expect "No changes. Your
+- [x] **3. A plan with the running images changes nothing.** Run `./serena aws plan`. Expect "No changes. Your
   infrastructure matches the configuration." If it still shows a task definition to replace, copy its
   `container_definitions` lines here.
-- [ ] **4. Pausing replaces no task definition.** Run `./serena aws pause`. Expect a plan with only the services'
+- [x] **4. Pausing replaces no task definition.** Run `./serena aws pause`. Expect a plan with only the services'
   `desired_count` (and the alarms' actions) changing, and no task definition replaced. Type `yes`. Then
   `./serena aws resume`, the same, and `./serena aws etl pahma` (the simulator lost its records).
-- [ ] When done, `./serena aws destroy` (type `personal-dev`), or `./serena aws pause` if personal-dev is kept for
+- [x] When done, `./serena aws destroy` (type `personal-dev`), or `./serena aws pause` if personal-dev is kept for
   the next pull request.
 
-## 27. The devtools image's base from ECR Public in AWS only (10 minutes, at the next personal-dev deploy)
+## 27. The devtools image's base from ECR Public in AWS only (10 minutes, at the next personal-dev deploy; done October 20, 2026)
+
+**Audit of December 7, 2026.** Recorded as passed in the team's notes of October 20, 2026 (pull request 70's description
+has no result). Step 3 is also the AWS test T92, which passed in section 30 on October 21.
 
 What it checks: `./serena aws deploy` builds the simulator's and fake ETL's image (`backend/Dockerfile`) with its
 Python base image from Amazon ECR Public, by a named build context, while the local stack and CI still build the
 same file from Docker Hub (ECR Public refused CI's shared runners: section 26, step 1). From this pull request's
 branch on the Mac, signed in (`aws sso login --profile bmu-personal`):
 
-- [ ] **1. The local stack is unchanged.** Run `./serena down && ./serena up`. Expect it to start as before, and the
+- [x] **1. The local stack is unchanged.** Run `./serena down && ./serena up`. Expect it to start as before, and the
   build's output to name `docker.io/library/python:3.11-slim` (not `public.ecr.aws`).
-- [ ] **2. The AWS build uses ECR Public.** Run `./serena aws deploy` (or `./serena aws resume` first if
+- [x] **2. The AWS build uses ECR Public.** Run `./serena aws deploy` (or `./serena aws resume` first if
   personal-dev is paused). Under "== 2/3 The simulator's and fake ETL's image", expect a line like
   `[context python:3.11-slim] load metadata for public.ecr.aws/docker/library/python:3.11-slim`, and no
   `docker.io/library/python`. Type `yes` at the plan.
-- [ ] **3. The devtools image still works.** *Automated:* T92 (`./serena aws test`, section 30). Run `./serena aws etl pahma`. Expect "updated" and sample addresses (the
+- [x] **3. The devtools image still works.** *Automated:* T92 (`./serena aws test`, section 30). Run `./serena aws etl pahma`. Expect "updated" and sample addresses (the
   fake ETL runs from that image, and the simulator it fills does too).
-- [ ] When done, `./serena aws pause` (or `./serena aws destroy`, type `personal-dev`).
+- [x] When done, `./serena aws pause` (or `./serena aws destroy`, type `personal-dev`).
 
-## 28. Acknowledge all, and finding the waiting alerts, locally (15 minutes, before merging the pull request that adds them)
+## 28. Acknowledge all, and finding the waiting alerts, locally (15 minutes, before merging the pull request that adds them; done October 20, 2026, by serenade)
+
+**Audit of December 7, 2026.** Fully automated by T84, T85 and T87 to T89, which passed on Richard's Mac on October 20
+and 21, 2026 (pull request 75) and again on November 16 (pull request 223).
 
 What it checks: decisions D207 to D218 (October 20, 2026). On the Alerts page, "All · Waiting (<n>)" and a red bar on
 waiting rows; the bell and the banner open Waiting; "Acknowledge all (<n>)" asks first, listing the alerts (each a link
@@ -1016,19 +1134,19 @@ threshold (%)" (not another setting: only it and the audit retention raise an al
 reason), then **Use default** (any reason): that's two "An admin changed a setting" alerts. Do the same once more for a
 third and fourth. Leave any older alerts as they are.
 
-- [ ] **1. The bell and the banner open Waiting (D213).** Expect the bell's red badge to count the waiting alerts and
+- [x] **1. The bell and the banner open Waiting (D213).** Expect the bell's red badge to count the waiting alerts and
   the banner to name the newest. Click the banner's **Open alerts**. Expect the address to end with `?show=waiting`,
   **Waiting (<n>)** to be chosen, and the table to list only the waiting alerts, each with its Acknowledge button.
   Go to **Overview**, then click the bell: the same.
-- [ ] **2. All, and the waiting rows' bar (D212, D214).** Click **All**. Expect `show=waiting` to leave the address,
+- [x] **2. All, and the waiting rows' bar (D212, D214).** Click **All**. Expect `show=waiting` to leave the address,
   every alert of the last 30 days listed, and each waiting alert's row to have a red bar down its left edge (the
   acknowledged ones none). Sort by **Acknowledged**, change "Items per page" to 10 and go to page 2: the choice of
   All stays. Open **Audit log** from the menu, then press the browser's Back: All again, on page 2, as it was (All and
   Waiting change the address in place, like sorting and paging, so Back right after one leaves Alerts). Click
   **Waiting**: back to page 1, only the waiting ones, the sort and "Items per page" kept.
-- [ ] **3. Opened another way, All (D213).** On the **Audit log**, click an "alert acknowledge" entry's target (an
+- [x] **3. Opened another way, All (D213).** On the **Audit log**, click an "alert acknowledge" entry's target (an
   alert of the last 30 days): expect Alerts on **All**, not Waiting, even while alerts wait.
-- [ ] **4. Acknowledge all asks first (D207 to D209).** With 2 or more waiting, expect **Acknowledge all (<n>)** at
+- [x] **4. Acknowledge all asks first (D207 to D209).** With 2 or more waiting, expect **Acknowledge all (<n>)** at
   the right, above the table (with only 1 waiting, there's none: its row's button does it). Click it. Expect
   "Acknowledge <n> alerts?", the alerts listed newest first, all of them even if they're on other pages of the table,
   and the reminder that a problem still there is raised again the next day; no reason field; **Cancel** and
@@ -1036,21 +1154,24 @@ third and fourth. Leave any older alerts as they are.
   date too for an alert not raised today) (D217). Make the window short enough that the list doesn't fit: only the
   list scrolls, and the title, the reminder and the buttons stay in view (D216). Click **Cancel**: nothing changes.
   (More than 500 waiting, D218, is checked by the admin app's tests: a local stack won't have that many.)
-- [ ] **5. A listed alert is a link (D215).** Click **All**, click the **Raised** header once (oldest first), and set
+- [x] **5. A listed alert is a link (D215).** Click **All**, click the **Raised** header once (oldest first), and set
   "Items per page" to 10. The waiting alerts, the newest, are now on the last page; if All fits on one page, do "Before
   you start" again until it holds more than 10 alerts. Open **Acknowledge all** and click the first listed alert (the
   newest). Expect the dialog to close, the table to move to the page that holds it, that row marked (shaded) and in
   view, and nothing acknowledged (the badge's count unchanged).
-- [ ] **6. Acknowledge them (D207, D210, D211).** Open **Acknowledge all** again and click **Acknowledge <n>**. Expect
+- [x] **6. Acknowledge them (D207, D210, D211).** Open **Acknowledge all** again and click **Acknowledge <n>**. Expect
   every row acknowledged by "admin" with the time, the button, the badge and the banner gone, and **Waiting (0)**
   showing "No alerts waiting.". On the **Audit log**, expect one "alert acknowledge" entry per alert. The banner never
   had its own Acknowledge all (D211).
-- [ ] **7. One acknowledged meanwhile is skipped.** Make two alerts wait again (step "Before you start"). Open
+- [x] **7. One acknowledged meanwhile is skipped.** Make two alerts wait again (step "Before you start"). Open
   **Acknowledge all** and leave the dialog open; in a second tab, acknowledge one of them with its row's button. Back
   in the first tab, click **Acknowledge 2**: expect no error, both acknowledged (the second tab's by its own click),
   and one audit entry for each, not two for the one.
 
-## 29. A setting's value checked on Save, locally (10 minutes, before merging the pull request that adds it)
+## 29. A setting's value checked on Save, locally (10 minutes, before merging the pull request that adds it; done October 21, 2026, by serenade)
+
+**Audit of December 7, 2026.** T30, T31 and T86 and the admin app's `settings.test.ts` automate it, and passed on
+October 21 and November 16, 2026. No one recorded step 1's look at every hint, which comes from the API's bounds.
 
 What it checks: decisions D219 to D221 (October 20, 2026). The Settings page's Change dialog checks a value when you
 click Save, before sending it, and says what's wrong under the field in words, with the dialog left open; a value
@@ -1058,19 +1179,19 @@ Serena refuses anyway is said the same way. serenade's T30 and T86 check the sam
 this pull request's branch (see "Testing a pull request locally" above), signed in to PAHMA as `admin` (password
 `admin`) at http://localhost:5373/admin/, on **Settings** (the gear).
 
-- [ ] **1. The hints.** Click **Change** beside each setting in turn (then **Cancel**). Expect the hint under the field:
+- [x] **1. The hints.** Click **Change** beside each setting in turn (then **Cancel**). Expect the hint under the field:
   00:00 to 23:59, Pacific; 5 to 300; 60 to 7,200 (2 hours); 0.1 to 100; 1 to 2,048 for each size limit; and the
   placeholder's "The Media CSID of a record in this museum's CollectionSpace".
-- [ ] **2. Not a value (D219, D221).** Change **Delta threshold (%)** to `5d`, give a reason, click **Save**. Expect
+- [x] **2. Not a value (D219, D221).** Change **Delta threshold (%)** to `5d`, give a reason, click **Save**. Expect
   "Give a number from 0.1 to 100." in red under the field, the cursor in the field, the dialog open, and no red
   message on the page. Type `12.5` instead: the message goes as you type. **Cancel**.
-- [ ] **3. Out of bounds, and whole numbers.** The same with **ETL poll interval** `12.5` and `301` ("Give a whole
+- [x] **3. Out of bounds, and whole numbers.** The same with **ETL poll interval** `12.5` and `301` ("Give a whole
   number from 5 to 300."), **Largest PDF file fetched** `4096` ("… from 1 to 2,048."), and the **Deadline** `8am`
   ("Give a time as HH:MM, from 00:00 to 23:59."). The order doesn't matter: without a reason, a bad value is named
   first; with a good value and no reason, "Give a reason first.".
-- [ ] **4. Nothing was sent.** Open **Audit log**: no "settings change" entry from steps 2 and 3, and no alert on the
+- [x] **4. Nothing was sent.** Open **Audit log**: no "settings change" entry from steps 2 and 3, and no alert on the
   bell.
-- [ ] **5. A good value still saves.** Change **ETL poll interval** to `30` with a reason: saved, "changed; default
+- [x] **5. A good value still saves.** Change **ETL poll interval** to `30` with a reason: saved, "changed; default
   value 15". Then **Use default** (any reason).
 
 ## 30. The AWS tests, personal-dev with the simulator (about 30 minutes, mostly waiting; before merging the pull request that adds them)
@@ -1111,7 +1232,12 @@ run's recall), and step 5 at `348b090`.
 - [x] **7. Not while paused.** `./serena aws pause` (type `yes`), then `./serena aws test`. Expect "'personal-dev' is
   paused: ./serena aws resume first." and no test run. Leave personal-dev paused.
 
-## 31. Stage 1 in the UC Berkeley account, with the simulator (about half a day, spread over a week; before stage 1 is destroyed)
+## 31. Stage 1 in the UC Berkeley account, with the simulator (about half a day, spread over a week; before stage 1 is destroyed; done October 31, 2026, but for steps 5 to 7, superseded)
+
+**Audit of December 7, 2026.** From the team's stage 1 notes of October 27 and 31, 2026. Steps 1 to 4 and 8 passed on
+October 26 (102 resources with no AccessDenied; the AWS tests, 16 passed). Step 9's replays measured CPU and memory, but
+the task sizes were never changed from those figures: design.md's Compute still calls them starting values. Step 10's
+cost is noted in the step. Step 11 destroyed stage 1 on October 31.
 
 What it checks: that Serena deploys and runs in the UC Berkeley test account under the deployer role Ops created for
 Jira CS-9523 (`deploy/iam/serena-deployer-policy-mvp.json`; see `deploy/iam/README.md`), that only campus networks and the
@@ -1144,31 +1270,38 @@ on October 21, 2026, since stage 1 holds only synthetic data. Don't put anything
 
 **The steps:**
 
-- [ ] **1. Deploy under Ops's deployer role.** Run `./serena aws deploy --env ucb-stage1`. Confirm the account,
+- [x] **1. Deploy under Ops's deployer role.** Run `./serena aws deploy --env ucb-stage1`. Confirm the account,
   check the plan, type `yes`. Expect it to finish in about 15–25 minutes and print the address; `<URL>/health`
   answers `ok`. If any step fails with `AccessDenied`, note the action and resource here: the role needs
   it, and so does the stage 2 policy (`deploy/iam/serena-deployer-policy.json`): change both files in one pull request.
-- [ ] **2. Confirm the alert email.** Run `./serena aws confirm-alerts --env ucb-stage1` and paste the link from
+- [x] **2. Confirm the alert email.** Run `./serena aws confirm-alerts --env ucb-stage1` and paste the link from
   AWS's "Subscription Confirmation" email (don't click it).
-- [ ] **3. Status.** Run `./serena aws status --env ucb-stage1`. Expect web "running 2 of 2", worker and fakecspace
+- [x] **3. Status.** Run `./serena aws status --env ucb-stage1`. Expect web "running 2 of 2", worker and fakecspace
   "running 1 of 1", the image's tag ending in `main`'s commit, the allowed addresses from your `.local.conf`, the alert
   email confirmed, and for PAHMA its CollectionSpace account and ETL token "set".
-- [ ] **4. The AWS tests.** Run `./serena aws test --env ucb-stage1`. Expect `16 passed` (section 30). In the admin
+- [x] **4. The AWS tests.** Run `./serena aws test --env ucb-stage1`. Expect `16 passed` (section 30). In the admin
   app, the header shows "AWS · UC Berkeley stage 1 · simulator".
-- [ ] **5. Campus and VPN only.**
+- **5. Campus and VPN only.**
   1. On a campus network (not the VPN): open `<URL>/health`, `<URL>/admin/` and a sample address the fake ETL
      printed (`./serena aws etl pahma --env ucb-stage1`). Expect `ok`, the sign-in page and the image.
   2. Off campus, on the campus VPN: the same three. Expect the same.
   3. Off campus without the VPN (a phone without Wi-Fi): the same three. Expect 403 "open only to listed addresses"
      for each.
-- [ ] **6. Someone else.** Ask a colleague on campus or the VPN to open a sample address and the admin app's sign-in
+  (Audit of December 7, 2026: Superseded: only the VPN part was recorded before stage 1 was destroyed. personal-stage2
+  checked the off-network case (section 54, step 7). Since D311, image paths are open to anyone, so the off-campus 403
+  no longer holds.)
+- **6. Someone else.** Ask a colleague on campus or the VPN to open a sample address and the admin app's sign-in
   page. Expect both to work for them, with nothing set up on their side.
-- [ ] **7. An alert and an alarm by email.** As section 25, steps 12 and 13, with the alarm
+  (Audit of December 7, 2026: Superseded: not recorded before stage 1 was destroyed. Colleagues reach ucb-stage2 since
+  sections 75 and 76.)
+- **7. An alert and an alarm by email.** As section 25, steps 12 and 13, with the alarm
   `serena-stage1-cspace-refused` and `--profile serena-stage1-deploy`. Expect both emails at `ALERT_EMAIL`, and the
   alarm's "OK" email about 15 minutes later.
-- [ ] **8. Two web tasks.** Run `./serena aws logs web --env ucb-stage1` while opening a few sample addresses. Expect
+  (Audit of December 7, 2026: Superseded: the alert and the forced alarm were raised, but no one recorded the emails'
+  arrival before stage 1 was destroyed. The same emails arrived in personal-dev (section 25, steps 12 and 13).)
+- [x] **8. Two web tasks.** Run `./serena aws logs web --env ucb-stage1` while opening a few sample addresses. Expect
   requests answered by both tasks (two different task IDs in the log stream names), and no errors.
-- [ ] **9. Task sizes.** Replay the busiest hour and a typical hour of the cleaned access logs (`./serena aws replay`,
+- [x] **9. Task sizes.** Replay the busiest hour and a typical hour of the cleaned access logs (`./serena aws replay`,
   section 32 and `serenade/README.md`;
   `LOG=~/dev/src/rtl/rtl-team-notes/monsoon-imageserver/tools/access-logs/out/clean/2026-09.tsv.gz`, or a later
   month). Each run ends with the web and worker services' CPU and memory; note them here, with the run's `sent`,
@@ -1188,13 +1321,13 @@ on October 21, 2026, since stage 1 holds only synthetic data. Don't put anything
      run the fake ETL again), then the replay.
   4. Note the highest CPU and memory of each service at each run. The task sizes in design.md (Compute) and
      Terraform are then set from them, in their own pull request.
-- [ ] **10. Cost.** After about a week, in the AWS console, Billing and Cost Management → Cost Explorer, filtered by
+- [x] **10. Cost.** After about a week, in the AWS console, Billing and Cost Management → Cost Explorer, filtered by
   the tag `project = serena` (or ask Ops if the role can't see it): note the daily cost here. It helps
   size stage 2 (WAF on, two web tasks, all day).
   Noted October 31, 2026: the `project` tag wasn't active for cost allocation, so Cost Explorer couldn't filter by
   it. Compared service by service with the week before, ECS cost about $2.50 a day; with the load balancer and public
   addresses at list price, stage 1 cost about $3.60 a day (`deploy/README.md`, Cost). Ops is asked to activate the tag.
-- [ ] **11. Take stage 1 down**, when every step above is ticked and its notes are committed:
+- [x] **11. Take stage 1 down**, when every step above is ticked and its notes are committed:
   1. Stage 1 was deployed before the Terraform split (D302), so its state is still the old `app.tfstate`, which
      `main`'s `./serena aws` refuses (it names the commit to use). Destroy it from that commit, in a worktree so your
      clone's branch stays as it is: `git worktree add ../serena-stage1-destroy f4cad43`, copy
@@ -1270,12 +1403,18 @@ T91 checks that the running image is it.
 
 ## 33. Daily request counts, personal-dev with the simulator (15 minutes, then 5 minutes the next day; before merging the pull request that adds them)
 
+**Audit of December 7, 2026.** Steps 2 to 5 have no record. personal-dev and personal-prod are gone, so do them on
+ucb-stage2 or ucb-prod. Step 2 can be done in production only while the logs of its first worker start (November 25,
+2026) are kept: about 30 days, if production keeps the default retention.
+
 What it checks: issue #96's daily counts of cache hits, misses and unserved requests, and their backfill from the
 log. From this pull request's branch on the Mac, signed in (`aws sso login --profile bmu-personal`):
 
-- [ ] **1. Deploy this branch.** `./serena aws resume`, then `./serena aws deploy`. At the plan, expect a new table
+- **1. Deploy this branch.** `./serena aws resume`, then `./serena aws deploy`. At the plan, expect a new table
   `serena-dev-request-counts` (or your environment's prefix), the worker's policy with `request-counts` and two
   `RequestCount…` statements, and `SERENA_LOG_GROUP` and `SERENA_LOG_RETENTION_DAYS` in the worker's environment.
+  (Audit of December 7, 2026: Superseded: the table has shipped to every environment, and CI's `terraform test` checks
+  it.)
 - [ ] **2. The backfill.** Within a minute of the worker starting, expect a "requests counted" line per museum in the
   worker's log, with `days` 28 (or fewer, if the worker has counted some days before):
   `aws --profile bmu-personal --region us-west-2 logs filter-log-events --log-group-name /serena/dev/worker --start-time "$(( $(date +%s) - 900 ))000" --filter-pattern '"requests counted"' --query 'events[].message' --output text | tr '\t' '\n'`.
@@ -1310,7 +1449,10 @@ web role's policy with a `RequestCountsRead` statement, and the task definitions
 - [ ] **6. Fresh requests.** Browse a few Thumbnails (some new, some seen before), wait a minute, reload. Expect
   today's row and the totals to have grown by those requests, new ones as "From CollectionSpace".
 
-## 35. A refresh's state as a pill, on the local stack (5 minutes; before merging the pull request that adds it)
+## 35. A refresh's state as a pill, on the local stack (5 minutes; before merging the pull request that adds it; steps 1 to 3 done October 27, 2026; step 4 waits for an accessibility pass)
+
+**Audit of December 7, 2026.** Richard, October 27, 2026: every check passed but VoiceOver (step 4), which he postponed
+to a dedicated accessibility effort. T135 automates steps 1 to 3 and passed on November 16.
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T135 checks steps 1
 to 3, and that a pill's icon is hidden from screen readers, so only its words are read out. Step 4, with VoiceOver
@@ -1319,14 +1461,18 @@ itself, stays by hand.
 What it checks: issue #107. With `./serena up`, run `./serena etl pahma`, then `./serena etl pahma --rows 3` (fewer rows
 than the delta threshold allows, so its check fails; `--failed` doesn't call Serena at all), and sign in to PAHMA:
 
-- [ ] **1. Past refreshes.** Expect the failed refresh's State as a red pill, "Servable list check failed", with a
+- [x] **1. Past refreshes.** Expect the failed refresh's State as a red pill, "Servable list check failed", with a
   failure icon before it; the other refresh's as a green "Updated" pill, with no icon.
-- [ ] **2. The refresh's page.** Open the failed refresh: expect the same red pill, with its icon, at the start of the
+- [x] **2. The refresh's page.** Open the failed refresh: expect the same red pill, with its icon, at the start of the
   state line.
-- [ ] **3. Overview.** Expect "Newest refresh:" followed by the newest refresh's ID and its pill.
+- [x] **3. Overview.** Expect "Newest refresh:" followed by the newest refresh's ID and its pill.
 - [ ] **4. A screen reader.** With VoiceOver on the failed row, expect only "Servable list check failed" read out for
   the State cell, not the icon.
-## 36. An overridden delta threshold, on the local stack (10 minutes; before merging the pull request that adds it)
+## 36. An overridden delta threshold, on the local stack (10 minutes; before merging the pull request that adds it; done October 27, 2026, but for VoiceOver in step 4)
+
+**Audit of December 7, 2026.** Richard, October 27, 2026: every step passed, as in pull request 111's run by hand. Step
+4's VoiceOver words wait for the accessibility effort, with section 35's step 4. The state now reads "Checking the ETL
+list" (pull request 133).
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T138 checks steps 1
 and 3 (the banner, "Updated by override" without a reload, the check's heading and the line under it), and T140 the
@@ -1336,119 +1482,131 @@ shield while it checks, its hover and VoiceOver, and step 5.
 What it checks: issues #108 and #110. With `./serena up`, run `./serena etl pahma`, then `./serena etl pahma --rows 3`
 (its check fails on the delta threshold alone), and sign in to PAHMA:
 
-- [ ] **1. Override.** Open the failed refresh and click "Override the delta threshold". Give a reason and confirm.
+- [x] **1. Override.** Open the failed refresh and click "Override the delta threshold". Give a reason and confirm.
   Expect a banner under the state line, in orange with a shield: "A safety check failed, and an admin overrode it",
   then how far the list went past the threshold ("The servable list changes <n>% of the rows, <m> times the 5%
   threshold: far past it.", since issue #120),
   then "Delta threshold overridden by <you> at <time> UTC.", then "Reason: <your reason>", then that Serena is
   checking the same list again. Expect your reason not to be under Reasons.
-- [ ] **2. While it checks.** If you catch it while the state is "Checking the servable list", expect "Servable list
+- [x] **2. While it checks.** If you catch it while the state is "Checking the servable list", expect "Servable list
   check: failed, overridden by admin" (no chip: the heading says it), and the threshold problem struck through with
   "(overridden)".
-- [ ] **3. It finishes by itself.** Without reloading, within about 10 seconds expect an orange pill with a shield,
+- [x] **3. It finishes by itself.** Without reloading, within about 10 seconds expect an orange pill with a shield,
   "Updated by override" (never a green "Updated"), "Servable list check: failed, overridden by admin" with no chip
   (never "passed" on its own), a line under it saying it passed without the delta threshold, the check's warning, and
   the servability update. The banner ends "and updated from it. The team was emailed."
-- [ ] **4. Past refreshes and Overview.** Expect the same orange "Updated by override" pill on both, and on Past
+- [x] **4. Past refreshes and Overview.** Expect the same orange "Updated by override" pill on both, and on Past
   refreshes an orange bar down the row's left edge. While it was still checking, expect its blue state pill with a
   shield after it instead: hover over the shield (or tab to it) for "Delta threshold overridden by <you> at <time>
   UTC". With VoiceOver, expect the same words read out.
-- [ ] **5. Not activity.** Before step 1, open the browser's developer tools on Network. Expect each GET of the refresh
+- [x] **5. Not activity.** Before step 1, open the browser's developer tools on Network. Expect each GET of the refresh
   the page makes by itself while it checks to carry `X-Serena-Background: 1`, so an open tab still signs out when idle.
 
-## 37. Refresh on Past requests (15 minutes: 5 on the local stack, 10 in AWS; before merging the pull request that adds it)
+## 37. Refresh on Past requests (15 minutes: 5 on the local stack, 10 in AWS; before merging the pull request that adds it; done October 27, 2026)
+
+**Audit of December 7, 2026.** Richard, October 27, 2026: every step passed, as in pull request 115's run by hand. That
+statement is the only record of step 5 in AWS.
 
 What it checks: issue #100. Serenade's T106 checks steps 1 to 3 on the local stack, where the log is a file and
 Refresh finds a request at once. In AWS the log is Logs Insights, which takes up to about a minute to find a request.
 
-- [ ] **1. Read when.** With `./serena up` and `./serena etl pahma`, sign in to PAHMA and open Past requests. Beside
+- [x] **1. Read when.** With `./serena up` and `./serena etl pahma`, sign in to PAHMA and open Past requests. Beside
   the range, expect "Read <date> <time> UTC" and a Refresh button.
-- [ ] **2. Refresh.** In another tab, open a PAHMA file once
+- [x] **2. Refresh.** In another tab, open a PAHMA file once
   (`http://localhost:8300/pahma/imageserver/blobs/<any CSID>/content`). Click Refresh: expect "Reading the log…"
   with a spinner where the time was, the numbers staying, then a later "Read …" time and that request in the table.
-- [ ] **3. The limit.** Click Refresh again at once. Expect, under the button, "Read again less than 10 seconds ago,
+- [x] **3. The limit.** Click Refresh again at once. Expect, under the button, "Read again less than 10 seconds ago,
   so Serena gave the same numbers. Try again in <n> seconds." and the same read time. Wait 10 seconds: Refresh reads
   again.
-- [ ] **4. Coming back.** Leave Past requests for another page (Overview, say; nothing there is part of this step),
+- [x] **4. Coming back.** Leave Past requests for another page (Overview, say; nothing there is part of this step),
   and come back to it through the sidebar, not by reloading, within a minute of the read time: the same read time, no
   "Reading the log…". Leave it again, wait until the read time is over a minute old and come back: "Reading the
   log…" (locally it may only flash), then a new read time.
-- [ ] **5. In AWS.** On personal-dev, deployed from this branch: browse two Thumbnails, wait a minute, then click
+- [x] **5. In AWS.** On personal-dev, deployed from this branch: browse two Thumbnails, wait a minute, then click
   Refresh on Past requests with "Last hour". Expect them in the table and in "From the cache or CollectionSpace"'s
   today row. Click Refresh four times quickly: expect the try-again message. In the CloudWatch console, Logs Insights'
   History tab for the app's log group: expect six queries per fresh read (and two for the counts), and no more than
   one fresh read per web task in any 10 seconds.
 
-## 38. Past refreshes and Overview update by themselves, on the local stack (10 minutes; before merging the pull request that adds it)
+## 38. Past refreshes and Overview update by themselves, on the local stack (10 minutes; before merging the pull request that adds it; done October 27, 2026)
+
+**Audit of December 7, 2026.** Pull request 123: "Checked by hand: section 38 on the local stack, built from this branch
+(cc22b11); every step passed."
 
 What it checks: that Past refreshes and Overview load again by themselves while a refresh is checking or updating, as
 a refresh's own page does (mockup version 48). The worker usually finishes in seconds, so these steps stop it to hold a
 refresh at "Checking the servable list". With `./serena up`, run `./serena etl pahma`, then
 `./serena etl pahma --rows 3` (its check fails on the delta threshold alone), and sign in to PAHMA:
 
-- [ ] **1. Hold it.** Stop the worker: `docker compose -p serena stop worker`. Open the failed refresh and override the
+- [x] **1. Hold it.** Stop the worker: `docker compose -p serena stop worker`. Open the failed refresh and override the
   delta threshold with a reason: its state is "Checking the servable list", and stays so.
-- [ ] **2. Past refreshes.** Open the browser's developer tools on Network, then Past refreshes: its row is the blue
+- [x] **2. Past refreshes.** Open the browser's developer tools on Network, then Past refreshes: its row is the blue
   "Checking the servable list" pill with the shield after it. Expect a `refreshes` request every 5 seconds or so, each
   but the first with `X-Serena-Background: 1`.
-- [ ] **3. Away.** Open Recalls (any page but Past refreshes and Overview) and wait 15 seconds: no `refreshes`
+- [x] **3. Away.** Open Recalls (any page but Past refreshes and Overview) and wait 15 seconds: no `refreshes`
   requests. Come back to Past refreshes through the sidebar: one request without the header, then every 5 seconds
   with it again.
-- [ ] **4. It finishes by itself.** Stay on Past refreshes and start the worker: `docker compose -p serena start
+- [x] **4. It finishes by itself.** Stay on Past refreshes and start the worker: `docker compose -p serena start
   worker`. Without reloading, within about 10 seconds expect the orange "Updated by override" pill, and no more
   `refreshes` requests after that.
-- [ ] **5. Overview.** With the worker running, make a new failed refresh with the full list, `./serena etl pahma`
+- [x] **5. Overview.** With the worker running, make a new failed refresh with the full list, `./serena etl pahma`
   (not `--rows 3` again: step 4 left that list in place, so it would pass), then repeat steps 1 and 4 with it,
   watching Overview's "Newest refresh:" instead: `status` requests every 5 seconds while it checks, each but the first
   with the header, then "Updated by override" without a reload, and no more requests.
-- [ ] **6. Nothing working.** With no refresh checking or updating, leave Past refreshes or Overview open for a
+- [x] **6. Nothing working.** With no refresh checking or updating, leave Past refreshes or Overview open for a
   minute: no `refreshes` or `status` requests (the `alerts` banner's own checks carry on).
 
-## 39. Manual refresh, on the local stack (20 minutes; before merging the pull request that adds it)
+## 39. Manual refresh, on the local stack (20 minutes; before merging the pull request that adds it; superseded by section 46, not run)
+
+**Audit of December 7, 2026.** Superseded by section 46: pull request 135 (October 28, 2026) made Manual refresh a dry
+run and Apply, and the waiting state, "Run the servability update" and the closing dialog are gone. Nothing to run.
 
 What it checks: issue #118 (decisions MR1 to MR15; mockup versions 49 and 50). With `./serena up`, run
 `./serena etl pahma` twice (two ETL lists, the second the same as the first), and sign in to PAHMA:
 
-- [ ] **1. Where it is.** Expect "Manual refresh" in the menu's ADMIN group, none in DAILY REFRESH, and on Overview
+- **1. Where it is.** Expect "Manual refresh" in the menu's ADMIN group, none in DAILY REFRESH, and on Overview
   "When a refresh failed, or its servable list didn't reach Serena: Manual refresh." The old address,
   `…/pahma/start-refresh`, opens Manual refresh.
-- [ ] **2. The ETL's lists.** Expect "A recent list from the ETL" chosen, and a table of PAHMA's lists, newest first,
+- **2. The ETL's lists.** Expect "A recent list from the ETL" chosen, and a table of PAHMA's lists, newest first,
   "newest" on the first: refresh date, uploaded (UTC), rows, the refresh's outcome as a pill, a short SHA-256 with ⧉
   (copies all of it), and the refresh's ID as a link.
-- [ ] **3. Too soon.** Click "Check the servable list": expect "Choose a list first." and "Give a reason first.", and
+- **3. Too soon.** Click "Check the servable list": expect "Choose a list first." and "Give a reason first.", and
   focus on the first list. Nothing starts.
-- [ ] **4. An older list.** Pick the second list: expect at once a warning that it isn't the newest, what that does,
+- **4. An older list.** Pick the second list: expect at once a warning that it isn't the newest, what that does,
   and that a new list from the ETL list script is better. Type a reason and click "Check the servable list":
   expect a dialog, "Check an older list?". Cancel.
-- [ ] **5. The newest list, checked here.** Pick the newest list, give a reason and check it (no dialog: no open
+- **5. The newest list, checked here.** Pick the newest list, give a reason and check it (no dialog: no open
   refresh, the newest list). Expect, at the top of the page, "Your check: pahma-<today>-3" with a blue pill, "With the
   ETL's list for <today> (from pahma-<today>-2)", and a spinner line; within about 10 seconds, without a reload,
   "Waiting for the servability update", the counts (21 rows; 0 added), "The check passed." and "Run the servability
   update". The address is still Manual refresh's.
-- [ ] **6. Waiting means waiting.** Open the refresh's link: its page says "a manual refresh, with the ETL's list for
+- **6. Waiting means waiting.** Open the refresh's link: its page says "a manual refresh, with the ETL's list for
   <today>", that it waits for an admin, and has "Run the servability update". Click "← Back to Manual refresh":
   the page is as you left it. On Past refreshes, its Refresh date has "manual refresh · ETL list".
-- [ ] **7. Run it.** Click "Run the servability update": expect "Updating servability" with a spinner, then
+- **7. Run it.** Click "Run the servability update": expect "Updating servability" with a spinner, then
   "Updated" and the update's counts. On the Audit log: "manual refresh" (its details: from, refresh date, rows,
   SHA-256, reason) and "update run", both by `admin`.
-- [ ] **8. An open refresh.** Run `./serena etl pahma --rows 3` (fails on the delta threshold; it stays open). Reload
+- **8. An open refresh.** Run `./serena etl pahma --rows 3` (fails on the delta threshold; it stays open). Reload
   Manual refresh: a warning names it, "still open". Pick any list, give a reason and check: the dialog asks to close
   it. Confirm: the old refresh is Abandoned, its reasons saying "closed by the manual refresh pahma-<today>-<n>".
-- [ ] **9. A waiting refresh is closed by the next.** Let the new one reach "Waiting for the servability update", don't
+- **9. A waiting refresh is closed by the next.** Let the new one reach "Waiting for the servability update", don't
   run it, and run `./serena etl pahma`: the waiting one is Abandoned ("a later refresh started before the servability
   update ran"), and, once Manual refresh is shown again, its result says it was closed.
-- [ ] **10. Override on the page.** Pick the list of the failed `--rows 3` refresh, check it (confirm closing the open
+- **10. Override on the page.** Pick the list of the failed `--rows 3` refresh, check it (confirm closing the open
   one if asked): expect it to fail only on the delta threshold, with "Override the delta threshold". Override with a
   reason: expect "Delta threshold overridden by admin…", then "Waiting for the servability update" with "The check
   passed without the delta threshold", and an alert saying it waits for an admin. Run it, or leave it.
-- [ ] **11. Busy.** With the worker stopped (`docker compose -p serena stop worker`), start any check; while it's
+- **11. Busy.** With the worker stopped (`docker compose -p serena stop worker`), start any check; while it's
   "Checking the servable list", reload Manual refresh: the warning says it's being checked and to wait, and checking
   another list says so too, without a dialog. Start the worker again (`docker compose -p serena start worker`).
-- [ ] **12. Upload.** Choose "Upload a file": the same fields as Start a refresh had (file, refresh date, the live
+- **12. Upload.** Choose "Upload a file": the same fields as Start a refresh had (file, refresh date, the live
   public core checkbox). Upload `./serena etl pahma --file-only > /tmp/pahma.tsv`'s file with a reason: the result
   says "With an uploaded list for <today>", and Past refreshes' tag "manual refresh · uploaded list".
 
-## 40. How far past the delta threshold, on the local stack (10 minutes; before merging the pull request that adds it)
+## 40. How far past the delta threshold, on the local stack (10 minutes; before merging the pull request that adds it; done November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** T136, T138 and T145 automate it and passed on November 16, 2026 (pull request 223). No
+one has looked at the percent's red by eye. Step 5's "confirm closing" comes from before the dry run (pull request 135).
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden, where the last ETL
 list update had 20 rows): T136 checks steps 1 to 3 and 6, T138 step 4, and T145 step 5 with an uploaded list. The red
@@ -1458,25 +1616,27 @@ What it checks: issue #120's first idea (mockup version 47; "far past" from 10 t
 27, 2026). With `./serena up`, run `./serena etl pahma` (21 rows), then `./serena etl pahma --rows 18` (it fails on the
 delta threshold alone, about 2 times past it), and sign in to PAHMA:
 
-- [ ] **1. Past it.** Open the failed refresh. Expect the check's line to end "(<n>% of the 21 rows of the last
+- [x] **1. Past it.** Open the failed refresh. Expect the check's line to end "(<n>% of the 21 rows of the last
   servability update; <m> times the 5% threshold)", with the percent in red, and no red note under it.
-- [ ] **2. The dialog.** Click "Override the delta threshold": expect "this list changes <n>% of the rows, <m> times
+- [x] **2. The dialog.** Click "Override the delta threshold": expect "this list changes <n>% of the rows, <m> times
   the 5% threshold" in its first paragraph, the percent in red, and no "Far past" note. Cancel.
-- [ ] **3. Far past it.** Run `./serena etl pahma --rows 3` and open its refresh (the same one: the ETL job's next
+- [x] **3. Far past it.** Run `./serena etl pahma --rows 3` and open its refresh (the same one: the ETL job's next
   run takes up its pending refresh).
   Expect, under the check's line, a red note: "Far past the delta threshold. <n>% is <m> times the threshold: the last
   servability update had 21 rows, this list has 4. A change this large is usually a first load or the wrong file.
   Check that the file is the right one before you override." Open the dialog: the same note, and its first paragraph
   ends "threshold: far past it." Cancel.
-- [ ] **4. Overridden.** Override it with a reason. Expect the banner's line "The servable list changes <n>% of the
+- [x] **4. Overridden.** Override it with a reason. Expect the banner's line "The servable list changes <n>% of the
   rows, <m> times the 5% threshold: far past it.", and the red note under the check gone (the banner says it).
-- [ ] **5. Manual refresh.** On Manual refresh, pick the `--rows 3` list (confirm closing any open refresh) and check
+- [x] **5. Manual refresh.** On Manual refresh, pick the `--rows 3` list (confirm closing any open refresh) and check
   it. Expect the same counts line, the red note above "Override the delta threshold", and the note again in its
   dialog. Cancel.
-- [ ] **6. Within it.** Open the refresh from step 1's first `./serena etl pahma` (Updated): expect "the threshold is
+- [x] **6. Within it.** Open the refresh from step 1's first `./serena etl pahma` (Updated): expect "the threshold is
   5%", not in red, and no note.
 
-## 41. The Overridden filter on Past refreshes, on the local stack (5 minutes; before merging the pull request that adds it)
+## 41. The Overridden filter on Past refreshes, on the local stack (5 minutes; before merging the pull request that adds it; done November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** T137 and T140 automate it and passed on November 16, 2026 (pull request 223).
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T137 checks step 1,
 and T140 steps 2 to 4.
@@ -1484,16 +1644,19 @@ and T140 steps 2 to 4.
 What it checks: issue #120's third idea (mockup version 47). With `./serena up`, run `./serena etl pahma`, then
 `./serena etl pahma --rows 3` (its check fails on the delta threshold), and sign in to PAHMA:
 
-- [ ] **1. None yet.** Open Past refreshes from the menu. Expect "All" chosen and "Overridden (0)" beside it, above the
+- [x] **1. None yet.** Open Past refreshes from the menu. Expect "All" chosen and "Overridden (0)" beside it, above the
   table. Click "Overridden (0)": expect "No overridden refreshes in the last 30 days."
-- [ ] **2. One.** Open the failed refresh and override it with a reason. Open Past refreshes from the menu: expect All
+- [x] **2. One.** Open the failed refresh and override it with a reason. Open Past refreshes from the menu: expect All
   again, "Overridden (1)", and every refresh listed, the overridden one with its orange bar.
-- [ ] **3. Overridden.** Click "Overridden (1)": expect only the overridden refresh, and `?show=overridden` in the
+- [x] **3. Overridden.** Click "Overridden (1)": expect only the overridden refresh, and `?show=overridden` in the
   address. Reload: still Overridden.
-- [ ] **4. Back and the menu.** Open the refresh and use the browser's Back: still Overridden. Click "Past refreshes"
+- [x] **4. Back and the menu.** Open the refresh and use the browser's Back: still Overridden. Click "Past refreshes"
   in the menu: All again.
 
-## 42. Why the change is expected, on the local stack (10 minutes; before merging the pull request that adds it)
+## 42. Why the change is expected, on the local stack (10 minutes; before merging the pull request that adds it; done November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** T138, T139, T141 and T145 automate it and passed on November 16, 2026 (pull request 223).
+No one recorded step 4's email, whose text T139 checks in the alert.
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T138 checks steps 1
 to 3, T139 step 4 (the email itself stays by hand), T145 step 5 with an uploaded list, and T141 step 6 for Retry the
@@ -1502,26 +1665,30 @@ ETL list update. A Recall's and a Settings change's reasons are T77's and T34's.
 What it checks: issue #120's fourth idea (mockup version 47). With `./serena up`, run `./serena etl pahma`, then
 `./serena etl pahma --rows 3` (its check fails on the delta threshold), and sign in to PAHMA:
 
-- [ ] **1. The dialog.** Open the failed refresh and click "Override the delta threshold". Expect "Why is the change
+- [x] **1. The dialog.** Open the failed refresh and click "Override the delta threshold". Expect "Why is the change
   expected? (required)" with First load, Known bulk change in CollectionSpace, Testing and Something else, none
   chosen, then the Reason field, its hint "Required, at least 20 characters: what changed, and how you know it's
   expected."
-- [ ] **2. Nothing chosen.** Type "too short" and click the button: expect "Choose why the change is expected." under
+- [x] **2. Nothing chosen.** Type "too short" and click the button: expect "Choose why the change is expected." under
   the kinds, with focus on First load, and "Say a little more: at least 20 characters (9 so far)." under the reason.
   Nothing is sent: the refresh is still "Servable list check failed".
-- [ ] **3. Override.** Choose "Known bulk change in CollectionSpace": its message goes. Make the reason "PAHMA
+- [x] **3. Override.** Choose "Known bulk change in CollectionSpace": its message goes. Make the reason "PAHMA
   republished many images" and click the button. Expect the banner's "Reason: Known bulk change in CollectionSpace:
   PAHMA republished many images", and that line not under Reasons.
-- [ ] **4. The alert and the audit log.** On Alerts, expect the new alert's message to end "Reason: Known bulk change
+- [x] **4. The alert and the audit log.** On Alerts, expect the new alert's message to end "Reason: Known bulk change
   in CollectionSpace: PAHMA republished many images" (the email carries the same message). On the Audit log, the "threshold override" entry's details read
   "Reason: Known bulk change in CollectionSpace: PAHMA republished many images" and "Delta percent: …".
-- [ ] **5. Manual refresh.** Run `./serena etl pahma --rows 3` again. On Manual refresh, pick that list, check it
+- [x] **5. Manual refresh.** Run `./serena etl pahma --rows 3` again. On Manual refresh, pick that list, check it
   (confirm closing any open refresh), click "Override the delta threshold": the same kinds and hint. Choose
   "Testing", give a reason of 20 characters or more, and confirm: expect "Reason: Testing: …" under the result.
-- [ ] **6. Other reasons.** Open a Recall, Retry the servability update or a Settings change: expect a plain reason,
+- [x] **6. Other reasons.** Open a Recall, Retry the servability update or a Settings change: expect a plain reason,
   with no kinds and no 20-character minimum.
 
-## 43. A refresh's reasons in two lists, on the local stack (10 minutes; before merging the pull request that adds it)
+## 43. A refresh's reasons in two lists, on the local stack (10 minutes; before merging the pull request that adds it; done November 16, 2026, by serenade, but for step 5, superseded)
+
+**Audit of December 7, 2026.** T135, T138 and T19 automate steps 1 to 4 and passed on November 16, 2026 (pull request
+223). Since pull request 135, a failed pending refresh is "replaced by" the manual refresh, with no confirmation, rather
+than "closed by" it.
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T135 checks steps 1
 and 2, and T138 step 3. T19, on UCJEPS, checks step 4's two lines for a manual refresh and the refresh it replaced.
@@ -1530,21 +1697,26 @@ Step 5 stays by hand.
 What it checks: issue #120's second idea (mockup version 47). With `./serena up`, run `./serena etl pahma`, and sign in
 to PAHMA:
 
-- [ ] **1. None.** Open the updated refresh: expect "What went wrong" and "What admins did", each "None.", and no
+- [x] **1. None.** Open the updated refresh: expect "What went wrong" and "What admins did", each "None.", and no
   "Reasons" heading.
-- [ ] **2. What went wrong.** Run `./serena etl pahma --rows 3` and open its refresh: under What went wrong, "1 problem
+- [x] **2. What went wrong.** Run `./serena etl pahma --rows 3` and open its refresh: under What went wrong, "1 problem
   in the servable list"; What admins did, "None.".
-- [ ] **3. An override.** Override it with a kind and a reason. Expect under What admins did "Delta threshold
+- [x] **3. An override.** Override it with a kind and a reason. Expect under What admins did "Delta threshold
   overridden by admin at <time> UTC; its reason is in the banner above.", the reason only in the banner, and "1
   problem in the servable list" still under What went wrong.
-- [ ] **4. A manual refresh, and the refresh it closed.** Run `./serena etl pahma --rows 3` again (it fails and stays
+- [x] **4. A manual refresh, and the refresh it closed.** Run `./serena etl pahma --rows 3` again (it fails and stays
   open). On Manual refresh, pick a list, give a reason and confirm closing the open refresh. Open the closed refresh:
   "closed by the manual refresh <id>" under What admins did, its "1 problem…" under What went wrong. Open the new one:
   "manual refresh with the ETL's servable list for …: <your reason>" under What admins did.
-- [ ] **5. Abandoned by the ETL.** Leave the new one waiting, and run `./serena etl pahma`. Open it again: "a later
+- **5. Abandoned by the ETL.** Leave the new one waiting, and run `./serena etl pahma`. Open it again: "a later
   refresh started before the servability update ran" under What went wrong.
+  (Audit of December 7, 2026: Superseded by pull request 135: a manual refresh no longer waits for an admin, so nothing
+  can be left waiting.)
 
-## 44. "ETL list", waiting or working, and the current and pending refreshes, on the local stack (15 minutes; before merging the pull request that adds it)
+## 44. "ETL list", waiting or working, and the current and pending refreshes, on the local stack (15 minutes; before merging the pull request that adds it; steps 1 and 4 to 6 done November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** T134, T135 and T148 automate steps 1, 4, 5 and 6 and passed on November 16, 2026 (pull
+request 223). Steps 2 and 3 stay by hand and have no record.
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T134 checks step 1,
 T135 steps 4 and 5, and T148 step 6 (on Alerts, the failed check's alert and the override's). Steps 2 and 3 stay by
@@ -1553,7 +1725,7 @@ hand: a refresh is working for only a few seconds.
 What it checks: mockup version 55's state pills, the "since" line, Overview's current and pending refreshes and a
 pending refresh's four steps (decided October 28, 2026). With `./serena up`, sign in to PAHMA:
 
-- [ ] **1. None yet.** Before any refresh, Overview's Current refresh says "None yet: Serena hasn't had an ETL list
+- [x] **1. None yet.** Before any refresh, Overview's Current refresh says "None yet: Serena hasn't had an ETL list
   update." and Pending refresh says "None" and "Nothing under way.".
 - [ ] **2. Working.** Run `./serena etl pahma` and watch Overview while it runs: Pending refresh shows "Checking the
   ETL list" or "Applying the ETL list" in blue with a small spinner, and "Checking since <time> UTC (just now):
@@ -1561,23 +1733,27 @@ pending refresh's four steps (decided October 28, 2026). With `./serena up`, sig
   "None".
 - [ ] **3. Reduced motion.** Turn on Reduce motion (macOS: System Settings › Accessibility › Display) and repeat 2:
   the spinner shows but doesn't turn.
-- [ ] **4. Needs an admin.** Run `./serena etl pahma --rows 3`. Pending refresh is outlined in red, "Pending refresh:
+- [x] **4. Needs an admin.** Run `./serena etl pahma --rows 3`. Pending refresh is outlined in red, "Pending refresh:
   needs an admin", the pill "ETL list check failed" with the failure icon, and "Nothing changed. Fix the ETL list and
   rerun the ETL job, or apply another ETL list." (or, failed only on the delta threshold, "override it on its page…").
   Current refresh still shows the one from 2.
-- [ ] **5. Its steps.** Open the pending refresh: four steps under its state line: Started, ETL list received and ETL
+- [x] **5. Its steps.** Open the pending refresh: four steps under its state line: Started, ETL list received and ETL
   list checked… with the third in red ("ETL list check failed") and the fourth "Apply the ETL list" to come; under
   them the same words as on Overview, with "below" in place of "on its page". The updated refresh's page has no
   steps.
-- [ ] **6. The words.** On Past refreshes, a refresh's page, Settings ("ETL list check"), Media look up ("last ETL list
+- [x] **6. The words.** On Past refreshes, a refresh's page, Settings ("ETL list check"), Media look up ("last ETL list
   update") and Alerts (a new "An ETL list check failed" alert from 4), no page says "servable list" or "servability
   update"; Manual refresh says "the ETL list script".
-- [ ] **7. Past the deadline.** Since November 10, 2026 (section 65), a refresh is due by the first deadline at or
+- **7. Past the deadline.** Since November 10, 2026 (section 65), a refresh is due by the first deadline at or
   after it starts, so a refresh started after a deadline already past today is due tomorrow and isn't late, and none
   on the local stack works long enough to pass a deadline. The backend's tests (`test_an_evening_refresh_is_due_the_next_morning`)
   and the admin app's (`states.test.ts`) check the line; section 65 checks it on ucb-stage2.
+  (Audit of December 7, 2026: A pointer, nothing to do here: see section 65.)
 
-## 45. A failed ETL list update, on the local stack (15 minutes; before merging the pull request that adds it)
+## 45. A failed ETL list update, on the local stack (15 minutes; before merging the pull request that adds it; steps 1 to 4 done November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** T141 to T143 automate steps 1 to 4 and passed on November 16, 2026 (pull request 223).
+Steps 5 and 6 (Serena's own retry after 10 minutes, and its alert) stay by hand and have no record.
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T141 checks steps 1
 and 2, T142 step 3, and T143 step 4, with two browsers. Steps 5 and 6 stay by hand: Serena's own retry comes after 10
@@ -1588,18 +1764,18 @@ failed update by itself, an admin's retry, a retry that comes second, and "partl
 to fail on the local stack, so `./serena failed-update` records one, repeating the museum's last updated ETL list.
 With `./serena up`, run `./serena etl pahma`, then `./serena failed-update pahma`, and sign in to PAHMA:
 
-- [ ] **1. Overview.** Current refresh: the updated one, with "partly replaced" in the warning colour and "<pending
+- [x] **1. Overview.** Current refresh: the updated one, with "partly replaced" in the warning colour and "<pending
   refresh>'s update stopped partway, so Serena serves some of each ETL list, never a file either one restricts or
   drops. Serena tries the update again every 10 minutes, until HH:MM UTC." (6 hours from now). Pending refresh,
   outlined in red: "ETL list update failed", and "… Retry the ETL list update on its page to try now, or apply
   another ETL list."
-- [ ] **2. Its page.** The four steps, the last in red, and the same words with "below". "Retry the ETL list update"
+- [x] **2. Its page.** The four steps, the last in red, and the same words with "below". "Retry the ETL list update"
   opens a dialog that says Serena runs the update again now, doing only what's left, and also tries again by itself
   every 10 minutes until HH:MM UTC.
-- [ ] **3. Retry it.** Give a reason and retry: the state goes to "Applying the ETL list", then Updated; Overview's
+- [x] **3. Retry it.** Give a reason and retry: the state goes to "Applying the ETL list", then Updated; Overview's
   current refresh is the retried one, with no "partly replaced", and Pending says "None". Under What admins did:
   "ETL list update retried by admin: <your reason>". The Audit log has "update retry".
-- [ ] **4. A retry that comes second.** Run `./serena failed-update pahma` again and open the new refresh in two
+- [x] **4. A retry that comes second.** Run `./serena failed-update pahma` again and open the new refresh in two
   tabs. Retry it in the first; in the second, open the dialog and retry: a red message "Not retried: admin retried it
   first, and Serena is applying the ETL list now. This page shows the refresh as it is.", and the page shows the
   refresh as it is, with no Retry button. The Audit log has one "update retry".
@@ -1610,7 +1786,11 @@ With `./serena up`, run `./serena etl pahma`, then `./serena failed-update pahma
   again every 10 minutes, until HH:MM UTC." (The alert after the last try, "Serena has stopped retrying it", is
   covered by the backend's tests: it would take 6 hours here.)
 
-## 46. Manual refresh as a dry run and Apply, on the local stack (20 minutes; before merging the pull request that adds it)
+## 46. Manual refresh as a dry run and Apply, on the local stack (20 minutes; before merging the pull request that adds it; steps 1 to 7 done November 16, 2026, by serenade)
+
+**Audit of December 7, 2026.** T19, T134 and T144 to T146 automate steps 1 to 7 and passed on November 16, 2026 (pull
+request 223). They found step 3's bottom card not folding away, which pull request 224 fixed. Step 8 (rule D for a
+failed update rather than a failed check) has no test and no record.
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden, unless said): T134
 and T144 check steps 1 to 4; T19, on UCJEPS, step 5, and a pending refresh whose check failed replaced without a
@@ -1619,26 +1799,26 @@ confirmation (step 8's rule); T145 step 6; T146 step 7.
 What it checks: Manual refresh reworked (decided October 28, 2026, mockup version 55); it replaces section 39 for
 this page. With `./serena up`, run `./serena etl pahma` twice (two ETL lists to choose from), and sign in to PAHMA:
 
-- [ ] **1. The top card.** Manual refresh starts with "Current refresh:" (the newest, Updated, its rows, "Serena serves
+- [x] **1. The top card.** Manual refresh starts with "Current refresh:" (the newest, Updated, its rows, "Serena serves
   from it") and "Pending refresh: none.", then "Replace with:" and its two choices. No list, no check button yet.
-- [ ] **2. Choose from previous.** The bottom card "Previous ETL lists" shows the last lists, newest first. "Check the
+- [x] **2. Choose from previous.** The bottom card "Previous ETL lists" shows the last lists, newest first. "Check the
   ETL list" shows only once one is picked; the top card says which.
-- [ ] **3. The dry run.** Pick the older list and check it: "The dry run passed", when, against which update, the
+- [x] **3. The dry run.** Pick the older list and check it: "The dry run passed", when, against which update, the
   counts, "Nothing has changed."; the bottom card folds away. Past refreshes and the Audit log have nothing new. Pick
   the other list: the result goes and the check shows again.
-- [ ] **4. Apply.** Check the older list again. Under "Apply it": the older-list warning. Press Apply refresh without
+- [x] **4. Apply.** Check the older list again. Under "Apply it": the older-list warning. Press Apply refresh without
   a reason: "Give a reason first." Give one and apply: a dialog asks to confirm the older list; confirm. The summary
   says the refresh started, with which list and the reason, and points to Past refreshes and Overview. There the
   refresh checks and is Updated by itself, with no "Run the update". "Replace with another ETL list" starts over.
-- [ ] **5. An upload.** Run `./serena etl pahma --file-only > /tmp/list.tsv` (outside the repository), choose "Upload
+- [x] **5. An upload.** Run `./serena etl pahma --file-only > /tmp/list.tsv` (outside the repository), choose "Upload
   one", choose the file and check it. Apply without the live public core checkbox: it says so. Tick it, give a
   reason and apply: Updated by itself; Past refreshes tags it "manual refresh · uploaded list".
-- [ ] **6. Apply with override.** Make a list that changes too much (`./serena etl pahma --rows 3 --file-only >
+- [x] **6. Apply with override.** Make a list that changes too much (`./serena etl pahma --rows 3 --file-only >
   /tmp/three.tsv`), upload and check it: "The dry run failed only on the delta threshold", the far-past note if it
   applies, and "Apply with override" in red. Apply without a kind, then with a reason under 20 characters: each says
   what's missing. With both: the summary says the threshold is overridden; Alerts has "An admin overrode the delta
   threshold"; the refresh is Updated by override. (Run `./serena etl pahma` afterwards to go back to 20 rows.)
-- [ ] **7. Other problems.** Upload a file that isn't an ETL list: "The dry run found N problems", the table, no
+- [x] **7. Other problems.** Upload a file that isn't an ETL list: "The dry run found N problems", the table, no
   Apply; Cancel goes back to "Replace with:".
 - [ ] **8. A pending refresh in the way (rule D).** Run `./serena failed-update pahma`: the top card says the pending
   refresh needs an admin, and the current one is partly replaced. Check and apply a list: no warning, no
@@ -1646,7 +1826,9 @@ this page. With `./serena up`, run `./serena etl pahma` twice (two ETL lists to 
   <id>". A refresh waiting for the ETL job (the warning "is still under way … Applying your ETL list stops it", then
   a confirmation) and a busy one ("wait for it to finish") are covered by the app's and the backend's tests.
 
-## 47. The personal root and its modules from scratch, personal-dev with the simulator (about 1 hour, mostly waiting; before merging the pull request that adds them)
+## 47. The personal root and its modules from scratch, personal-dev with the simulator (about 1 hour, mostly waiting; before merging the pull request that adds them; done October 29, 2026)
+
+**Audit of December 7, 2026.** Step 5: personal-dev was paused afterwards (the team's notes of October 31, 2026).
 
 What it checks: D302. The Terraform is now `deploy/terraform/personal` built from `deploy/terraform/modules/` (core,
 files, simulator), with its state in `personal.tfstate`. personal-dev and personal-prod were destroyed before the
@@ -1668,40 +1850,52 @@ for a minute.
 - [x] **4. The AWS tests.** `./serena aws test`: `16 passed`. If T90 fails with "firing: serena-dev-web-down" just
   after the deploy, wait 10 minutes and run it again; if it fails with "no confirmed alert email", run
   `./serena aws confirm-alerts` first.
-- [ ] **5. Afterwards.** `./serena aws pause` to keep it, or `./serena aws destroy` (type `personal-dev`), then
+- [x] **5. Afterwards.** `./serena aws pause` to keep it, or `./serena aws destroy` (type `personal-dev`), then
   `./serena aws status`: "Not deployed".
 
-## 48. UC Berkeley data only in UC Berkeley accounts (5 minutes; before merging the pull request that adds it)
+## 48. UC Berkeley data only in UC Berkeley accounts (5 minutes; before merging the pull request that adds it; done October 31, 2026)
+
+**Audit of December 7, 2026.** The team's notes of October 31, 2026: "Checklist section 48: all three steps pass."
 
 What it checks: `./serena aws deploy` of an environment with a real CollectionSpace shows the rule and waits for the
 account's number (decided October 29, 2026). Nothing is deployed in steps 1 and 2. From this pull request's branch on
 the Mac, signed in (`aws sso login --profile bmu-personal`).
 
-- [ ] **1. A wrong answer stops it.** `./serena aws deploy --env personal-prod` (real CollectionSpace settings, in a
+- [x] **1. A wrong answer stops it.** `./serena aws deploy --env personal-prod` (real CollectionSpace settings, in a
   personal account, destroyed). Expect "WARNING: 'personal-prod' uses a real CollectionSpace: pahma", the account,
   and the rule; press Enter without typing. Expect "Stopped; nothing was deployed." and `./serena aws status --env
   personal-prod`: "Not deployed".
-- [ ] **2. Only the exact number goes on.** Run it again and type the account's number with a digit changed: the same
+- [x] **2. Only the exact number goes on.** Run it again and type the account's number with a digit changed: the same
   "Stopped". (Typing the right number would deploy, which must not happen in a personal account.)
-- [ ] **3. The simulator asks nothing.** `./serena aws plan --env personal-dev` and, if you're deploying anyway,
+- [x] **3. The simulator asks nothing.** `./serena aws plan --env personal-dev` and, if you're deploying anyway,
   `./serena aws deploy --env personal-dev`: no warning.
 
-## 49. The shared root, before stage 2 (10 minutes; before merging the pull request that adds it)
+## 49. The shared root, before stage 2 (10 minutes; before merging the pull request that adds it; step 1 done October 29, 2026; steps 2 and 3 superseded)
+
+**Audit of December 7, 2026.** Step 1: the team's notes say personal-dev was checked on each split pull request, and
+that section 49 "checked only that the personal root was unchanged". Steps 2 and 3 have no record.
 
 What it checks: the shared root for QA and production (D302, decisions TQ1 to TQ9) leaves the personal root as it
 was, and `./serena aws` knows a shared environment. Stage 2 itself is checked in its own section, once Ops and DevOps
 have given its VPC, subnets, domain and addresses (pull request 2b). From this pull request's branch on the Mac,
 signed in (`aws sso login --profile bmu-personal`).
 
-- [ ] **1. personal-dev unchanged.** `./serena aws plan --env personal-dev` (deployed or paused): "No changes." (The
+- [x] **1. personal-dev unchanged.** `./serena aws plan --env personal-dev` (deployed or paused): "No changes." (The
   WAF moved into a module, with `moved` blocks; personal-dev has WAF off.)
-- [ ] **2. A shared environment needs its settings.** `./serena aws status --env ucb-stage2`, with no
+- **2. A shared environment needs its settings.** `./serena aws status --env ucb-stage2`, with no
   `ucb-stage2.local.conf`: "'ucb-stage2' is on the shared root: set VPC_ID in deploy/environments/ucb-stage2.local.conf".
-- [ ] **3. allow-my-ip is for the personal root.** With dummy values in `ucb-stage2.local.conf` (`VPC_ID=vpc-0`,
+  (Audit of December 7, 2026: Superseded: overtaken by real deploys of the shared root (section 54, ucb-stage2 and
+  ucb-prod), whose settings now come from SSM (sections 55 and 71).)
+- **3. allow-my-ip is for the personal root.** With dummy values in `ucb-stage2.local.conf` (`VPC_ID=vpc-0`,
   `APP_SUBNET_IDS=a,b`, `LB_SUBNET_IDS=c,d`, `DOMAIN_NAME=example.edu`), `./serena aws allow-my-ip --env ucb-stage2`:
   "'ucb-stage2' is on the shared root: its addresses are ADMIN_CIDRS …". Then delete `ucb-stage2.local.conf`.
+  (Audit of December 7, 2026: Superseded, as step 2.)
 
-## 50. Stage 2, the shared QA environment, with the simulator museum (about half a day; before stage 2 is given real records)
+## 50. Stage 2, the shared QA environment, with the simulator museum (about half a day; before stage 2 is given real records; steps 1 to 4 done November 5, 2026; overtaken when stage 2 moved to PAHMA QA)
+
+**Audit of December 7, 2026.** Stage 2 was deployed on November 5, 2026, by hand and then by the pipeline, with no
+AccessDenied; the fake ETL ran (21 rows), and the team's notes say only steps 5 and 8 were left when it moved to PAHMA
+QA. No `aws test` output survives. ucb-stage2 has run ever since (step 9).
 
 What it checks: the split in a UC Berkeley account, deployed from the shared root (D302) under the stage 2 deployer
 policy (`deploy/iam/serena-deployer-policy.json`, D297, D305), with only the simulator museum until every AWS test
@@ -1727,34 +1921,46 @@ which are public in this repository, from anyone in `ADMIN_CIDRS` (campus and th
 
 **The steps:**
 
-- [ ] **1. The certificate.** `./serena aws deploy`: the image repositories and the certificate are made, then it
+- [x] **1. The certificate.** `./serena aws deploy`: the image repositories and the certificate are made, then it
   prints the certificate's DNS record and "Run ./serena aws deploy again once the record is in DNS". Give DevOps the
   record. Note any `AccessDenied` (action and resource): each changes the policy.
-- [ ] **2. The deploy.** Once ACM shows the certificate as issued, `./serena aws deploy` again. Expect a plan that only
+- [x] **2. The deploy.** Once ACM shows the certificate as issued, `./serena aws deploy` again. Expect a plan that only
   creates, then the load balancer's own name; give it to DevOps for the campus name's DNS record. Note any
   `AccessDenied`.
-- [ ] **3. Status and plan.** `./serena aws status`: web (2), worker and fakecspace running, image delivery on, the
+- [x] **3. Status and plan.** `./serena aws status`: web (2), worker and fakecspace running, image delivery on, the
   admitted address lists. `./serena aws confirm-alerts`. `./serena aws plan`: "No changes."
-- [ ] **4. The AWS tests, on campus or the VPN.** `./serena aws etl pahma`, then `./serena aws test`. Expect every
+- [x] **4. The AWS tests, on campus or the VPN.** `./serena aws etl pahma`, then `./serena aws test`. Expect every
   test to pass but T108, which skips (your address is admitted). T106 checks HTTPS on the campus name and nothing on
   port 80; T107 that `/etl/` is refused from campus with the listener's 403.
-- [ ] **5. Off campus and off the VPN** (a phone's hotspot): `./serena aws test -k t108`: `1 passed` (no connection at
+- **5. Off campus and off the VPN** (a phone's hotspot): `./serena aws test -k t108`: `1 passed` (no connection at
   all). `curl -sS --max-time 10 https://<campus name>/health` times out.
-- [ ] **6. From webapps-qa's Apache host** (with DevOps): its proxy to Serena's image paths returns the 302 to the
+  (Audit of December 7, 2026: Done from a phone hotspot in section 75, step 1 (December 7, 2026). Superseded since: D311
+  opened the image paths and `/health` to anyone.)
+- **6. From webapps-qa's Apache host** (with DevOps): its proxy to Serena's image paths returns the 302 to the
   files' CloudFront address; `curl -sS -o /dev/null -w '%{http_code}\n' https://<campus name>/admin/` from that host
   answers 403 ("Not from this address."), unless its address is also in `ADMIN_CIDRS`.
-- [ ] **7. WAF limits each visitor, not the Apache host.** In the AWS console, WAF › Web ACLs (us-west-2) ›
+  (Audit of December 7, 2026: Superseded by D311: webapps-qa redirects to Serena with a 302 instead of proxying (section
+  75, step 7).)
+- **7. WAF limits each visitor, not the Apache host.** In the AWS console, WAF › Web ACLs (us-west-2) ›
   `serena-stage2` › Rules: `rate-limit-per-visitor-through-apache` aggregates on the forwarded IP. With DevOps, a
   burst of requests through Apache from one browser (above the rate limit within 5 minutes) is blocked for that
   visitor only; another visitor through the same Apache host still gets images.
-- [ ] **8. A slow first fetch is answered** (D295): `./serena aws etl pahma --sizes 100KB:20,100MB:1` adds a record 20,
+  (Audit of December 7, 2026: Superseded by D311: visitors reach the load balancer from their own addresses, limited by
+  `rate-limit-per-address`. The rule through Apache exists only with `APACHE_CIDRS`, which QA doesn't set.)
+- **8. A slow first fetch is answered** (D295): `./serena aws etl pahma --sizes 100KB:20,100MB:1` adds a record 20,
   a catalog card with a 100 MB original (records 0 to 19 are the ones step 4 listed and cached, so one of them would be
   a hit). Then `curl -sS -o /dev/null -w '%{http_code} after %{time_total}s\n'
   https://<campus name>/pahma/imageserver/blobs/ef4acca9-f986-5c88-9c4d-b99289417c73/content` (PAHMA's record 20):
   a 302 after the fetch (seconds to tens of seconds), not a 504; again, at once.
-- [ ] **9. Leave it running** for stage 2's next phase (PAHMA's QA records, with the pipeline, D268).
+  (Audit of December 7, 2026: Superseded: ucb-stage2 has no simulator since November 5. Section 54, step 8 checked it on
+  the same shared root, and on November 5 a 192 MB original got its 302 on ucb-stage2.)
+- [x] **9. Leave it running** for stage 2's next phase (PAHMA's QA records, with the pipeline, D268).
 
 ## 51. Make an ETL list from the simulator, on the local stack (10 minutes; before merging the pull request that adds it)
+
+**Audit of December 7, 2026.** Step 3: T147 makes the list with one record soft-deleted meanwhile, and passed on
+November 16, 2026 (pull request 223). Step 5 has no record: a look at Manual refresh on ucb-stage2, which runs without
+the simulator, would settle it.
 
 **Automated** (`./serena test`; `serenade/tests/test_refresh_pages.py`, on the Botanical Garden): T147 checks steps 1
 to 4. A soft-deleted record is still counted among the records ("19 rows from 20 records; not listed: 1
@@ -1767,7 +1973,7 @@ With `./serena up` (rebuilt: `SERENA_SIMULATED_CSPACE` is new) and `./serena etl
   the bottom card "Make an ETL list from the simulator" has "Make the ETL list"; there's no check button yet.
 - [x] **2. Make it.** Press it: "N rows from M records", and the top card names the list
   (`simulator-pahma-<time>.tsv`). The rows are the 20 records `./serena etl` added and the placeholder image.
-- [ ] **3. What's left out.** Soft-delete one of the records (`curl -s -X POST
+- [x] **3. What's left out.** Soft-delete one of the records (`curl -s -X POST
   http://localhost:8380/_fake/delete/<Media CSID>`, a CSID from Media look up) and press "Make it again": one row fewer,
   and "not listed: 1 soft-deleted". The dry run's result, if there was one, is gone.
 - [x] **4. Check and apply.** Check it: "The dry run passed" (or failed only on the delta threshold, with a small
@@ -1812,7 +2018,11 @@ pull` first). Start from `./serena down`.
   "Make one from the simulator" for PAHMA lists that record, and after Apply its image comes out of Serena.
 - [ ] **6. Back to its own.** `./serena down && ./serena up`: the stack has its own simulator again (port 8380).
 
-## 54. Stage 2 rehearsed in a personal account, with the simulator museum (about half a day, mostly waiting; before section 50)
+## 54. Stage 2 rehearsed in a personal account, with the simulator museum (about half a day, mostly waiting; before section 50; done November 1, 2026)
+
+**Audit of December 7, 2026.** Pull request 169's description gives each step's result: "No changes" in step 5, 18
+passed and 1 skipped (T108) in step 6, T108 passed off the network in step 7, a 302 after 9.8 seconds in step 8, the
+destroy as the deployer in step 11. Step 10's findings were fixed in the same pull request.
 
 What it checks: section 50 in a personal account first, so that Ops gets a policy we've seen work. The shared root
 (D302) is deployed by a role that has only the stage 2 deployer policy (`deploy/iam/serena-deployer-policy.json`, D297,
@@ -1824,35 +2034,35 @@ it exists, so finish with step 11.
 **Before you start** (once): a domain whose DNS is a Route 53 hosted zone in the account (a cheap one registered
 through Route 53 does), Docker running, and `aws sso login --profile bmu-personal`.
 
-- [ ] **1. What Ops provides.** `./serena aws rehearsal-vpc --env personal-stage2`. The first time it asks you to confirm
+- [x] **1. What Ops provides.** `./serena aws rehearsal-vpc --env personal-stage2`. The first time it asks you to confirm
   the account. Terraform's plan only creates: the VPC, four subnets, the internet and NAT gateways, two route tables,
   the role `rehearsal-stage2r-deployer` and three policies `rehearsal-stage2r-deployer-1` to `-3`; type `yes`. It
   saves `VPC_ID`, the subnets, `ETL_CIDRS` and `ADMIN_CIDRS` in `personal-stage2.local.conf` and prints a profile:
   add it to `~/.aws/config`. Then add `DOMAIN_NAME=stage2r.<your domain>` and `ALERT_EMAIL` to the `.local.conf`.
-- [ ] **2. The deployer is the role.** `aws sts get-caller-identity --profile serena-rehearsal-deploy`: an `Arn` with
+- [x] **2. The deployer is the role.** `aws sts get-caller-identity --profile serena-rehearsal-deploy`: an `Arn` with
   `assumed-role/rehearsal-stage2r-deployer/`. `aws ec2 create-vpc --cidr-block 10.99.0.0/16 --profile
   serena-rehearsal-deploy --region us-west-2`: `UnauthorizedOperation` (no VPC changes, D303).
-- [ ] **3. The certificate.** `./serena aws deploy --env personal-stage2`: the image repositories and the certificate,
+- [x] **3. The certificate.** `./serena aws deploy --env personal-stage2`: the image repositories and the certificate,
   then its DNS record (CNAME, name, value) and "Run ./serena aws deploy again". Add the record in the hosted zone (Route
   53 › Hosted zones › your domain › Create record: the name without the domain, type CNAME, the value). Within a few
   minutes the certificate is issued (ACM in us-west-2). Note every `AccessDenied` below (action and resource).
-- [ ] **4. The deploy.** `./serena aws deploy --env personal-stage2` again: a plan that only creates (with two gateway
+- [x] **4. The deploy.** `./serena aws deploy --env personal-stage2` again: a plan that only creates (with two gateway
   endpoints, `CREATE_GATEWAY_ENDPOINTS=true`); `yes`. Note every `AccessDenied`. As soon as the load balancer
   `serena-stage2r` exists (a few minutes into the apply), add `stage2r` in the hosted zone: an alias A record to it.
   Added after the deploy's health check, your resolver may keep "no such name" for up to 15 minutes; on a Mac,
   `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder` clears its own cache (a router that answers DNS
   itself may keep it longer).
-- [ ] **5. Section 50, step 3:** `status`, `confirm-alerts` and `plan` ("No changes."), with `--env personal-stage2`.
-- [ ] **6. Section 50, step 4,** from this computer (its address is `ADMIN_CIDRS`): `./serena aws etl pahma` and
+- [x] **5. Section 50, step 3:** `status`, `confirm-alerts` and `plan` ("No changes."), with `--env personal-stage2`.
+- [x] **6. Section 50, step 4,** from this computer (its address is `ADMIN_CIDRS`): `./serena aws etl pahma` and
   `./serena aws test`. Every test passes but T108, which skips.
-- [ ] **7. Section 50, step 5,** from a phone's hotspot (an address not in `ADMIN_CIDRS`): `./serena aws test -k t108`
+- [x] **7. Section 50, step 5,** from a phone's hotspot (an address not in `ADMIN_CIDRS`): `./serena aws test -k t108`
   passes, and `curl -sS --max-time 10 https://<DOMAIN_NAME>/health` times out.
-- [ ] **8. Section 50, step 8:** a slow first fetch is answered, not a 504.
-- [ ] **9. Pause and resume** as the deployer: `./serena aws pause`, then `./serena aws resume`; no `AccessDenied`.
-- [ ] **10. The findings.** Each `AccessDenied` from steps 3 to 9 (and step 11's destroy) is fixed in
+- [x] **8. Section 50, step 8:** a slow first fetch is answered, not a 504.
+- [x] **9. Pause and resume** as the deployer: `./serena aws pause`, then `./serena aws resume`; no `AccessDenied`.
+- [x] **10. The findings.** Each `AccessDenied` from steps 3 to 9 (and step 11's destroy) is fixed in
   `deploy/iam/serena-deployer-policy.json` and listed in the pull request, then `./serena aws rehearsal-vpc` again
   updates the role and the failed step is repeated. None left: the policy goes to Ops for section 50.
-- [ ] **11. Clean up.** Delete the `stage2r` record in the hosted zone. `./serena aws destroy --env personal-stage2`, as the deployer (no `AccessDenied`), then
+- [x] **11. Clean up.** Delete the `stage2r` record in the hosted zone. `./serena aws destroy --env personal-stage2`, as the deployer (no `AccessDenied`), then
   `./serena aws rehearsal-vpc --env personal-stage2 destroy`. `aws ec2 describe-nat-gateways --profile bmu-personal
   --region us-west-2 --filter Name=state,Values=available --query 'NatGateways[].NatGatewayId'`: `[]`. The hosted zone
   and the domain stay (about $0.50 a month and $3 a year).
@@ -2664,23 +2874,31 @@ holds it: a run now says "the account's own" and plans no change to it. This sec
   `aws_iam_openid_connect_provider.github`, answer `no` and stop. Decline setting the GitHub environments' secrets
   (they're set).
 
-## 59. Self-review on ucb-stage2 (15 minutes; after merging the pull request that allows it)
+## 59. Self-review on ucb-stage2 (15 minutes; after merging the pull request that allows it; done December 1, 2026)
+
+**Audit of December 7, 2026.** GitHub's `ucb-stage2` environment has Prevent self-review off, with required reviewers,
+and every ucb-stage2 deploy since November 5, 2026 was started and approved by the same account (steps 1 and 2). An Ops
+administrator ran `./serena aws pipeline --env ucb-stage2` on December 1 (section 74, step 5), which refuses an
+environment that allows self-review unless `ALLOW_SELF_REVIEW` is set (step 3). No one recorded the note it prints.
 
 What it checks: D308, decided November 5, 2026. QA and dev environments may let whoever starts a deploy approve it;
 production never. `ucb-stage2.conf` says `ALLOW_SELF_REVIEW=true` (only the committed file may: `./serena aws` stops
 if a `.local.conf` sets it).
 
-- [ ] **1. The GitHub setting.** The repository's Settings › Environments › `ucb-stage2` › Deployment protection
+- [x] **1. The GitHub setting.** The repository's Settings › Environments › `ucb-stage2` › Deployment protection
   rules: uncheck **Prevent self-review**, keep **Required reviewers** (you among them), and click **Save protection
   rules**. Leave `ucb-stage2-plan` as it is.
-- [ ] **2. A deploy you approve yourself.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. Once the
+- [x] **2. A deploy you approve yourself.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. Once the
   plan job is done, read the plan in the AWS console, then Review deployments › `ucb-stage2` › Approve and deploy:
   GitHub accepts your approval, and the apply job runs.
-- [ ] **3. The pipeline command accepts it** (the next time an Ops administrator runs `./serena aws pipeline --env
+- [x] **3. The pipeline command accepts it** (the next time an Ops administrator runs `./serena aws pipeline --env
   ucb-stage2`): expect `note: self-review is allowed (ALLOW_SELF_REVIEW=true in …; D308: QA and dev only)` and no
   "needs: Prevent self-review".
 
-## 60. Manual refresh's dry run in AWS, on ucb-stage2 (10 minutes; after the Deploy that brings the fix)
+## 60. Manual refresh's dry run in AWS, on ucb-stage2 (10 minutes; after the Deploy that brings the fix; steps 1 and 2 done November 6, 2026)
+
+**Audit of December 7, 2026.** The team's notes of November 5, 2026: "Section 60: steps 1 and 2 done; 3 (dry run of a
+previous list) and 4 not done."
 
 What it checks: the web task's role may read the stored ETL lists (`servable-list/*` in the museum's bucket). A dry
 run compares the chosen ETL list with the last updated refresh's list, which it reads from there; without
@@ -2688,14 +2906,14 @@ run compares the chosen ETL list with the last updated refresh's list, which it 
 ucb-stage2`, `ClientError: An error occurred (403) when calling the HeadObject operation: Forbidden`. The local stack
 couldn't show it: moto doesn't enforce IAM. `tests/test_deploy.py` now checks the grant.
 
-- [ ] **1. The plan.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. GitHub shows only the plan's
+- [x] **1. The plan.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. GitHub shows only the plan's
   counts (D270); the plan itself is in the plan build's log in the AWS console: follow the link in the plan job's
   summary, signed in to the account as RTL-Developer (the deployer role can't read `/pipeline/ucb-stage2`). Expect
   `module.core.aws_iam_role_policy.web` updated in place, with `s3:GetObject` added and the `sid` changing from
   `ServableListUploads` to `ServableLists`; and, as on every run with a new commit, the web and worker task
   definitions replaced for the new image tag and their services updated in place. Nothing else changed or destroyed.
   Approve and deploy.
-- [ ] **2. A dry run of an upload.** In the admin app, signed in to PAHMA: Manual refresh › Upload one, choose an ETL
+- [x] **2. A dry run of an upload.** In the admin app, signed in to PAHMA: Manual refresh › Upload one, choose an ETL
   list file and its refresh date, then **Check the ETL list**. Expect the dry run's result (passed, failed only on
   the delta threshold, or the problems it found), not "Serena gave an unexpected answer. (500)".
 - [ ] **3. A dry run of a previous list.** Manual refresh › Choose from previous, pick a list, **Check the ETL list**.
@@ -2703,7 +2921,11 @@ couldn't show it: moto doesn't enforce IAM. `tests/test_deploy.py` now checks th
 - [ ] **4. The log.** `cd /Users/remillet/dev/src/rtl/cspace-media-server && ./serena aws logs web --env ucb-stage2
   2>&1 | grep -iE "HeadObject|Forbidden"` (Ctrl+C after 10 seconds): expect nothing from after the Deploy.
 
-## 61. A large ETL list's update, locally and on ucb-stage2 (about an hour, mostly waiting; locally before merging, ucb-stage2 after the Deploy that brings the fix)
+## 61. A large ETL list's update, locally and on ucb-stage2 (about an hour, mostly waiting; locally before merging, ucb-stage2 after the Deploy that brings the fix; steps 2 to 4 done on ucb-stage2, November 6, 2026)
+
+**Audit of December 7, 2026.** Pull request 199 was applied on ucb-stage2 on November 6, 2026, which has applied PAHMA
+QA's list of about 969,000 rows every night since. No one recorded the progress line or the counts. Step 1 (local) has
+no record. Step 5 is still open in the team's note on the worker's memory.
 
 What it checks: an update of a large ETL list stays within the worker's memory and shows its progress. Before the fix,
 PAHMA QA's first load (969,351 rows) ran the 1 GiB worker out of memory (exit code 137) within a minute, again each
@@ -2715,26 +2937,29 @@ time another worker claimed the stale step, and the refresh stayed "Applying the
   "Applying the ETL list", the line under the state says "Applying since …: N of about 300,000 rows applied.", and N
   grows as the page reloads by itself. It ends Updated, with the counts written and unchanged. `docker stats --no-stream` while it applies:
   the worker's memory stays well under 1 GiB.
-- [ ] **2. Deploy.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. Expect the web and worker task
+- [x] **2. Deploy.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. Expect the web and worker task
   definitions replaced for the new image tag, nothing else. Approve and deploy.
-- [ ] **3. The worker back.** It was scaled to 0 while PAHMA's refresh `pahma-2026-11-05-6` was stuck applying:
+- [x] **3. The worker back.** It was scaled to 0 while PAHMA's refresh `pahma-2026-11-05-6` was stuck applying:
   `aws ecs update-service --cluster serena-stage2 --service worker --desired-count 1 --profile serena-stage2-deploy
   --region us-west-2`. Within 5 minutes the worker claims the refresh again (its heartbeat is stale).
-- [ ] **4. The progress.** The refresh's page shows "… rows applied" growing; expect it to take 20 minutes or more
+- [x] **4. The progress.** The refresh's page shows "… rows applied" growing; expect it to take 20 minutes or more
   (one museum's writes are limited to about 1,000 a second). It ends Updated: written 969,351 (or the list's rows),
   unchanged 0, and the worker-down alarm clears.
 - [ ] **5. No restarts.** `aws ecs list-tasks --cluster serena-stage2 --service-name worker --desired-status STOPPED
   --profile serena-stage2-deploy --region us-west-2`: no worker stopped since step 3. In CloudWatch, the worker
   service's MemoryUtilization stays under 50%.
 
-## 62. PAHMA's Approved for web in Media look up, on ucb-stage2 (5 minutes; after the Deploy that brings the fix)
+## 62. PAHMA's Approved for web in Media look up, on ucb-stage2 (5 minutes; after the Deploy that brings the fix; step 1 done November 7, 2026)
+
+**Audit of December 7, 2026.** Pull request 203 was applied on ucb-stage2 on November 7, 2026. Steps 2 to 4 have no
+record.
 
 What it checks: Media look up shows PAHMA's "Approved for web" from CollectionSpace. Before the fix, Serena asked for
 the XML element `approvedforweb` (the ETL's Postgres column name). CollectionSpace names the element `approvedForWeb`,
 so nothing matched and the "CollectionSpace now" column said "Approved for web: (empty)" for every record. It was
 only a display problem: what Serena serves comes from the ETL's list, never from this field.
 
-- [ ] **1. Deploy.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. Expect the web and worker task
+- [x] **1. Deploy.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. Expect the web and worker task
   definitions replaced for the new image tag, nothing else. Approve and deploy.
 - [ ] **2. Ticked.** In the admin app, signed in to PAHMA: Media look up for SERENA-TEST-020. In the "CollectionSpace
   now" column, expect **Approved for web: Yes**, matching the ticked "Approved for public?" box on the Media record in
@@ -2745,7 +2970,14 @@ only a display problem: what Serena serves comes from the ETL's list, never from
 - [ ] **4. Put it back.** Tick "Approved for public?" again in PAHMA QA and save, so the next ETL run lists the record
   as before. Look it up once more: **Yes**.
 
-## 63. PAHMA QA's synthetic test records, on ucb-stage2 (about two days: 2 hours of checks around two nightly ETL runs; once SERENA-TEST-001 to -051 are in PAHMA QA)
+## 63. PAHMA QA's synthetic test records, on ucb-stage2 (about two days: 2 hours of checks around two nightly ETL runs; once SERENA-TEST-001 to -051 are in PAHMA QA; steps 1 to 24 done November 7, 2026, but for 9, 13 and 17)
+
+**Audit of December 7, 2026.** Serenade's two runs on ucb-stage2 on November 7, 2026 (pull request 207 and the team's
+notes). The first: 20 passed, 2 failed (T112 on record 037, a fault in the test data, issue 206; T115, whose outcome was
+then pinned) and 3 skipped until the ETL ran. The second: all passed, with T123 to T130 skipped as already done. Step 9
+changed with MON-60 (045 is now served) and hasn't run since. No one recorded step 13's alarm email or step 17's look at
+the log. The records' files were uploaded again on December 7, with new Blob CSIDs, so a rerun after the next ETL run is
+due.
 
 What it checks: Serena serving and refusing real CollectionSpace files, chosen to cover what PAHMA's ETL lists and
 each reason in Requests Serena doesn't serve that can be produced from outside (decided November 6, 2026). UC
@@ -2847,37 +3079,37 @@ listing; steps 23-24 after the next ETL run.
 
 ### Records never changed (about 45 minutes)
 
-- [ ] **1. Over the size limit** (before 008's original is cached). *Automated:* T109. Settings: PAHMA's image size limit 100 MB, with
+- [x] **1. Over the size limit** (before 008's original is cached). *Automated:* T109. Settings: PAHMA's image size limit 100 MB, with
   a reason. `req blobs/<008>/content`: the unavailable image, `too_large`; then `req blobs/<008>/derivatives/Medium/content`:
   served. Set the limit back to 500 MB, with a reason; Audit log shows both changes. Note how long the refusal took:
   PAHMA QA sends no Content-Length, so the refusal comes only after reading up to the limit.
-- [ ] **2. Every size, twice.** *Automated:* T110. For 001: Thumbnail, Small, Medium, FullHD, OriginalJpeg and the original. First run:
+- [x] **2. Every size, twice.** *Automated:* T110. For 001: Thumbnail, Small, Medium, FullHD, OriginalJpeg and the original. First run:
   misses, each fetched; second run: hits, the same S3 names. Repeat Medium and the original for 002, 006, 010, 020.
-- [ ] **3. PNG and TIFF.** *Automated:* T111, without 008's original (kept uncached for step 1). Medium and the original of 003, 007 and 004: served. 008's original twice: fetched, then
+- [x] **3. PNG and TIFF.** *Automated:* T111, without 008's original (kept uncached for step 1). Medium and the original of 003, 007 and 004: served. 008's original twice: fetched, then
   from the cache. 009's original: served (from the cache if it's been requested before). Each original's S3 name is
   the SHA-256 of the generated file.
-- [ ] **4. Not listed.** *Automated:* T112. Medium of 005, 011-017, 035, 037, 039, 048, 049, 050 and 044-IMG; the original of 018, 019,
+- [x] **4. Not listed.** *Automated:* T112. Medium of 005, 011-017, 035, 037, 039, 048, 049, 050 and 044-IMG; the original of 018, 019,
   043 and 047: the unavailable image, `not_listed`, no call to CollectionSpace.
-- [ ] **5. Cards.** *Automated:* T113. Medium and the original of 034 and 036: served. Medium of 051: served, and Media look up shows
+- [x] **5. Cards.** *Automated:* T113. Medium and the original of 034 and 036: served. Medium of 051: served, and Media look up shows
   kind card.
-- [ ] **6. Cards that aren't images.** *Automated:* T114. The original of 038 (PDF) and of 040 (JPEG 2000): `wrong_content_type`. Their
+- [x] **6. Cards that aren't images.** *Automated:* T114. The original of 038 (PDF) and of 040 (JPEG 2000): `wrong_content_type`. Their
   Medium: served (CollectionSpace made a JPEG from each; first run, November 7, 2026).
-- [ ] **7. An image that doesn't decode.** *Automated:* T115. 041's original: `not_decodable`. Its Medium: served
+- [x] **7. An image that doesn't decode.** *Automated:* T115. 041's original: `not_decodable`. Its Medium: served
   (CollectionSpace made one from the half it could read; first run, November 7, 2026).
-- [ ] **8. 3D.** *Automated:* T116. First check 042's kind in Media look up: if it isn't 3D, CollectionSpace stored another type; note
+- [x] **8. 3D.** *Automated:* T116. First check 042's kind in Media look up: if it isn't 3D, CollectionSpace stored another type; note
   it, expect `not_listed`, and skip the rest of this step. Otherwise 042's original: served; its Medium:
   `no_derivatives_for_kind`. 044's X3D original: served (its Object's unapproved JPEG doesn't bring the placeholder).
 - [ ] **9. Audio and video.** *Automated:* T117. 045's original twice (audio, served since MON-60, section 78):
   fetched, then from the cache, its S3 name the SHA-256 of the generated WAV; 045's Medium: `no_derivatives_for_kind`,
   no call to CollectionSpace. 046's original: `kind_not_served`, no call to CollectionSpace. If either isn't listed
   (Media look up), note the type CollectionSpace stored.
-- [ ] **10. Media URLs.** *Automated:* T118. `req media/<001 media>/blob/derivatives/Medium/content`: served from 001's Blob's cache
+- [x] **10. Media URLs.** *Automated:* T118. `req media/<001 media>/blob/derivatives/Medium/content`: served from 001's Blob's cache
   entry (the same S3 name), logged with the `/media/…` path. The same with a made-up Media CSID: `not_listed`.
-- [ ] **11. URLs Serena doesn't accept.** *Automated:* T119. 001 with derivative `Large`, and `medium`: `derivative_not_served`. A CSID
+- [x] **11. URLs Serena doesn't accept.** *Automated:* T119. 001 with derivative `Large`, and `medium`: `derivative_not_served`. A CSID
   with `_`: `bad_csid`. `…/derivatives/Medium/content/extra` and `media/<001 media>/content`: `unknown_path`. An
   unknown museum: the default unavailable image, `unknown_museum`. A query string on 001's Medium: served, and not
   logged.
-- [ ] **12. Two first requests at once.** *Automated:* T120, on the first size of 006, 002, 010 or 020 that step 2
+- [x] **12. Two first requests at once.** *Automated:* T120, on the first size of 006, 002, 010 or 020 that step 2
   doesn't ask for and isn't cached yet, so it holds on every run. 006's FullHD, not yet cached, from six terminals at the same moment: all
   served, to the same S3 name. Expect at most one fetch per web task (two web tasks, two fetches), and one version of
   the object in the bucket, or one per fetch (`aws s3api list-object-versions`): Serena stores a file only if it isn't
@@ -2889,7 +3121,7 @@ listing; steps 23-24 after the next ETL run.
 
 ### The placeholder image (10 minutes)
 
-- [ ] **14. Not set, then 033.** *Automated:* T122, T132 (the alert); a run that finds 033 named sets the placeholder
+- [x] **14. Not set, then 033.** *Automated:* T122, T132 (the alert); a run that finds 033 named sets the placeholder
   back to not set first, and leaves 033 named. `req blobs/59a733dd-d641-4e1a-8552/derivatives/Medium/content` and `…/Thumbnail/…`:
   `placeholder.svg`, `placeholder_not_set`. Settings › Placeholder image (Media CSID): 033's Media CSID, with a reason.
   Expect the save to fetch every size and warn that 033's Blob isn't the configured placeholder Blob, then save;
@@ -2901,9 +3133,9 @@ listing; steps 23-24 after the next ETL run.
 Each of 021-032 can be used once. To run these again, renew them first (a fresh copy named `021B`, then `C`…, which
 the next ETL run lists), and use the copies' numbers below.
 
-- [ ] **15. Before the changes.** *Automated:* T123. Each of 021-032 is listed as image (Media look up). Cache Medium of 022, 024 and
+- [x] **15. Before the changes.** *Automated:* T123. Each of 021-032 is listed as image (Media look up). Cache Medium of 022, 024 and
   026 (`req` each, a miss), and 029's Medium. **Don't** request 021, 023, 025, 027, 028, 030, 031 or 032.
-- [ ] **16. The changes** (*Automated:* T124), in PAHMA QA, noting the time: 021, 022, 023 image replaced (a new Blob, labelled "v2");
+- [x] **16. The changes** (*Automated:* T124), in PAHMA QA, noting the time: 021, 022, 023 image replaced (a new Blob, labelled "v2");
   023 and 024 approvedForWeb false; 025 and 026 Media soft-deleted; 027 Media deleted for good (only if the account
   may; otherwise skip 027); 028 its image removed (the record stays); 030 the Object soft-deleted; 031 both relations
   soft-deleted; 032's Object gets the status "culturally affiliated". Read each one back in CollectionSpace.
@@ -2912,25 +3144,25 @@ the next ETL run lists), and use the copies' numbers below.
     `media/<csid>/blob/derivatives/Medium/content`, nothing by the old Blob CSID (section 1).
   - 022 (cached): served, the **v1** picture, from the cache.
   - 023 (not cached, now unapproved): served, the **v2** picture: the accepted window until the next ETL list.
-- [ ] **18. Unapproved after the run.** *Automated:* T126. 024's Medium (cached) and Small (not): both served; the light check doesn't
+- [x] **18. Unapproved after the run.** *Automated:* T126. 024's Medium (cached) and Small (not): both served; the light check doesn't
   read approval.
-- [ ] **19. Deleted.** *Automated:* T127. 025's Medium: the unavailable image, `media_deleted`, nothing stored; again within 10 minutes:
+- [x] **19. Deleted.** *Automated:* T127. 025's Medium: the unavailable image, `media_deleted`, nothing stored; again within 10 minutes:
   no light check (section 2). 026's Medium (cached): served, from the cache. 027's Medium: `media_gone` (404 on the
   light check).
-- [ ] **20. No file.** *Automated:* T128. 028's Medium: the unavailable image, not an error page, `cspace_error`: PAHMA QA
+- [x] **20. No file.** *Automated:* T128. 028's Medium: the unavailable image, not an error page, `cspace_error`: PAHMA QA
   answers with an error other than 404 (which would be `no_file`), and Serena's log has the status beside it (first run,
   November 7, 2026; section 3).
-- [ ] **21. Only the Media record is checked.** *Automated:* T129. 030 (Object deleted), 031 (relations deleted), 032 ("culturally
+- [x] **21. Only the Media record is checked.** *Automated:* T129. 030 (Object deleted), 031 (relations deleted), 032 ("culturally
   affiliated"), each Medium: served.
-- [ ] **22. A recall.** *Automated:* T130. Recalls: recall 029's Media record with a reason. Its Medium (cached) and Small (not): the
+- [x] **22. A recall.** *Automated:* T130. Recalls: recall 029's Media record with a reason. Its Medium (cached) and Small (not): the
   unavailable image, `recalled`, nothing fetched. Cancel the recall with a reason; within a minute, Medium served from
   the cache and Small fetched.
 
 ### After the next ETL run (15 minutes, the next morning)
 
-- [ ] **23. What the ETL dropped.** *Automated:* T131. The new refresh is Updated. Each request below gets the unavailable image,
+- [x] **23. What the ETL dropped.** *Automated:* T131. The new refresh is Updated. Each request below gets the unavailable image,
   `not_listed`: the old Blobs of 021, 022, 023; 024's Medium and Small; 025, 026, 027, 028, 030 and 031; 032.
-- [ ] **24. What it added.** *Automated:* T132. The new Blobs of 021 and 022 are listed as image and served, the v2 picture. 023's new
+- [x] **24. What it added.** *Automated:* T132. The new Blobs of 021 and 022 are listed as image and served, the v2 picture. 023's new
   Blob isn't listed (unapproved), and its Object brings the placeholder. Everything in steps 2-12 is unchanged.
 - [ ] **25. Clean up, when the records are no longer needed.** Settings › Placeholder image back to its default, with
   a reason. Soft-delete every SERENA-TEST Media and Object record; after the next ETL run, none is listed.
@@ -3098,6 +3330,9 @@ Run the commands from your clone of this repository, on `main`, after the pull r
 
 ## 68. SSM is the settings' one copy: settings set and pull, on ucb-stage2 (not run: replaced by section 71)
 
+**Audit of December 7, 2026.** Superseded by section 71: ucb-stage2's settings became one SSM document, so these steps
+can't run.
+
 Not run, and it can't be once section 71 has moved `ucb-stage2` to the settings document: its settings are then no
 longer one parameter each, and step 3's push now adds what SSM doesn't have instead of refusing. Section 71 checks
 show, pull and set against `ucb-stage2`'s document. Kept as written, for the record.
@@ -3119,7 +3354,7 @@ write Serena's settings. Sign in first:
 cd <your clone> && git switch deploy/settings-pull-set && git pull && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Show the settings.**
+- **1. Show the settings.**
 
   ```bash
   cd <your clone> && ./serena aws settings show --env ucb-stage2
@@ -3128,7 +3363,7 @@ cd <your clone> && git switch deploy/settings-pull-set && git pull && aws sso lo
   Expected: `'ucb-stage2' in SSM, account …, /serena-stage2/settings/:` and one line per setting. Note `ENV_LABEL`'s
   value: step 5 puts it back. If any line ends `(the files here: …)`, the last line says `To bring the files here up to
   date: ./serena aws settings pull --env ucb-stage2`; run step 4 first, then come back.
-- [ ] **2. Change a setting as Ops would,** straight in SSM: in the AWS console (us-west-2, Systems Manager › Parameter
+- **2. Change a setting as Ops would,** straight in SSM: in the AWS console (us-west-2, Systems Manager › Parameter
   Store › `/serena-stage2/settings/ENV_LABEL` › Edit, adding ` (test)` at the end and saving), or:
 
   ```bash
@@ -3136,7 +3371,7 @@ cd <your clone> && git switch deploy/settings-pull-set && git pull && aws sso lo
   ```
 
   Expected: `{"Version": …, "Tier": "Standard"}`.
-- [ ] **3. A push from your files is refused.**
+- **3. A push from your files is refused.**
 
   ```bash
   cd <your clone> && ./serena aws settings push --env ucb-stage2
@@ -3144,7 +3379,7 @@ cd <your clone> && git switch deploy/settings-pull-set && git pull && aws sso lo
 
   Expected: `SSM already has the settings of 'ucb-stage2' …`, naming `./serena aws settings set --env ucb-stage2
   SETTING VALUE` and `./serena aws settings pull --env ucb-stage2`. `settings show` still has the ` (test)` label.
-- [ ] **4. Pull brings your file up to date.** Run it twice:
+- **4. Pull brings your file up to date.** Run it twice:
 
   ```bash
   cd <your clone> && ./serena aws settings pull --env ucb-stage2 && ./serena aws settings pull --env ucb-stage2
@@ -3153,7 +3388,7 @@ cd <your clone> && git switch deploy/settings-pull-set && git pull && aws sso lo
   Expected: the first lists `  ENV_LABEL=<the value from step 1> (test)   (was <the value from step 1>)` and
   `Updated 1 setting(s) in …/ucb-stage2.local.conf from SSM`; the second says `The files here already match SSM
   (/serena-stage2/settings/).` Your `.local.conf` now has that `ENV_LABEL` line; its other lines are unchanged.
-- [ ] **5. Set puts it back, and changes only that setting.**
+- **5. Set puts it back, and changes only that setting.**
 
   ```bash
   cd <your clone> && ./serena aws settings set --env ucb-stage2 ENV_LABEL "<the value from step 1>"
@@ -3196,14 +3431,17 @@ the plan; this checks the real load balancer and a real deploy.
 
   Expected: the plan job's summary says no changes, and the `apply` job is skipped, with nothing to approve.
 
-## 70. Media look up says why audio and video aren't served, on ucb-stage2 (5 minutes; after merging the pull request)
+## 70. Media look up says why audio and video aren't served, on ucb-stage2 (5 minutes; after merging the pull request; step 1 done November 23, 2026; steps 2 and 3 superseded by section 78)
+
+**Audit of December 7, 2026.** Pull request 234 was applied on ucb-stage2 on November 23, 2026, with section 71's
+deploy. Step 4 has no record; do it with section 78, step 2.
 
 What it checks: for a refusal without a verdict of its own, Media look up's verdict says why in its second line,
 instead of repeating "not served" (issue #208). Found on stage 2 with SERENA-TEST-046, a listed public MP4 (section
 63's records: 045 is a public WAV, 046 the MP4). The tests check every reason's sentence; this checks the page on a
 deployed environment.
 
-- [ ] **1. Deploy.** Start the Deploy workflow for `ucb-stage2`, from `main`:
+- [x] **1. Deploy.** Start the Deploy workflow for `ucb-stage2`, from `main`:
 
   ```bash
   cd <your clone> && git switch main && git pull && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
@@ -3211,13 +3449,16 @@ deployed environment.
 
   Expected: `Created workflow_dispatch event for deploy.yml at main`. In the plan build's log, only the task
   definitions replaced for the new image and the services updated. Approve the apply.
-- [ ] **2. The video.** In the admin app, signed in to PAHMA: Media look up for SERENA-TEST-046. Expected, in the
+- **2. The video.** In the admin app, signed in to PAHMA: Media look up for SERENA-TEST-046. Expected, in the
   verdict box: **Not served: kind not served**, then "Serena doesn't serve videos yet: a request gets the unavailable
   image." (before, the second line was "not served"). In the "In Serena" panel's Details, the Kind check is marked as
   failing, "video: not served".
-- [ ] **3. The audio file.** Media look up for SERENA-TEST-045. Expected: **Not served: kind not served**, then
+  (Audit of December 7, 2026: Superseded by section 78, step 2, which checks the same verdict for 046.)
+- **3. The audio file.** Media look up for SERENA-TEST-045. Expected: **Not served: kind not served**, then
   "Serena doesn't serve audio files yet: a request gets the unavailable image." (once "audio files", never "audio
   file files"). Only before MON-60 is deployed: Serena serves audio since then, and section 78 checks 045 instead.
+  (Audit of December 7, 2026: Superseded by MON-60 (pull request 275): audio is served now. Section 78, step 2 checks
+  045.)
 - [ ] **4. Nothing else changed.** Media look up for SERENA-TEST-001, a public image. Expected: the same verdict as
   before this pull request (**Served**, or **Served (cached sizes only)**), with its second line unchanged.
 
