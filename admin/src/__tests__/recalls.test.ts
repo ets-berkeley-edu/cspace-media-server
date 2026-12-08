@@ -194,6 +194,31 @@ describe('Media look up', () => {
     wrapper.unmount()
   })
 
+  it('says a remembered fetch failure holds a size back, and until when (MON-64)', async () => {
+    const failure = {failed_at: '2026-12-07T19:12:57Z', until: '2026-12-07T19:22:57Z'}
+    const failed = {size: 'original', served: false, reason: 'cspace_error', verdict: 'not served: the last fetch failed',
+      stored: null, fetch_failure: failure}
+    const listed = {...ITEM, kind: 'audio', steps: ITEM.steps.slice(0, 1), cspace: {...CS, changed_since_refresh: false}}
+    fakeApi({[`GET /museums/pahma/lookup?q=${BLOB}`]: {body: {...RESULT, input: BLOB, items: [{...listed, sizes: [failed]}]}}})
+    const wrapper = await at(`/pahma/lookup?q=${BLOB}`, LookUp)
+    expect(wrapper.find('#lookup-verdict').text()).toContain('Not served: cspace error')
+    expect(wrapper.find('#lookup-verdict').text()).toContain('Serena\'s last fetch of the original size failed at 2026-12-07 19:12:57 UTC')
+    expect(wrapper.find('#lookup-next').text()).toBe('Serena asks CollectionSpace again for a request after 2026-12-07 19:22:57 UTC. Past requests shows the failed request.')
+    expect(wrapper.find('#lookup-sizes').text()).toContain('cspace error, until 2026-12-07 19:22:57 UTC')
+    expect(wrapper.text()).not.toContain('Serena has no copy yet')
+    wrapper.unmount()
+
+    // One size failed, the others served: served, with the size that isn't.
+    fakeApi({[`GET /museums/pahma/lookup?q=${BLOB}`]: {body: {...RESULT, input: BLOB, items: [{...listed, kind: 'image',
+      sizes: [{size: 'Thumbnail', served: true, reason: null, verdict: 'served: would be fetched on the next request', stored: null},
+        {...failed, size: 'Medium', reason: 'wrong_content_type'}]}]}}})
+    const mixed = await at(`/pahma/lookup?q=${BLOB}`, LookUp)
+    expect(mixed.find('#lookup-verdict').text()).toContain('Served, but a fetch failed')
+    expect(mixed.find('#lookup-verdict').text()).toContain('Serena\'s last fetch of Medium failed (wrong content type)')
+    expect(mixed.find('#lookup-next').text()).toBe('Serena asks CollectionSpace again for a request after 2026-12-07 19:22:57 UTC.')
+    mixed.unmount()
+  })
+
   it('looks up its ?q=, and says when CollectionSpace can\'t be reached', async () => {
     fakeApi({[`GET /museums/pahma/lookup?q=${BLOB}`]: {body: {...RESULT, input: BLOB,
       items: [{...ITEM, steps: ITEM.steps.slice(0, 1), sizes: [{...ITEM.sizes[0], served: true, reason: null}],

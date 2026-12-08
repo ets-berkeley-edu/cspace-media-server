@@ -56,8 +56,8 @@ run "names_and_sizes" {
   }
 
   assert {
-    condition     = length(module.core.test.tables) == 9 && module.core.test.tables["servability"].name == "serena-dev-servability"
-    error_message = "The nine tables from tables.json, named <SERENA_TABLE_PREFIX>-<table>."
+    condition     = length(module.core.test.tables) == 10 && module.core.test.tables["servability"].name == "serena-dev-servability"
+    error_message = "The ten tables from tables.json, named <SERENA_TABLE_PREFIX>-<table>."
   }
 
   assert {

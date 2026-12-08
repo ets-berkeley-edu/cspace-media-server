@@ -22,7 +22,7 @@ import httpx
 import pyvips
 from botocore.exceptions import ClientError
 
-from . import cache_index
+from . import cache_index, fetch_failures
 from .cspace.client import CSpaceError, CSpaceUnavailable, MediaState
 from .cspace.clients import CSpaceClients
 from .museum import Museum
@@ -111,7 +111,8 @@ class Fetcher:
     def __init__(self, clients: CSpaceClients, s3: Any, buckets: dict[str, str], museum_settings: MuseumSettings,
                  store: Store, *, fetch_dir: str | None = None, free_margin_mb: int = 1024,
                  failure_seconds: float = 600.0, clock: Callable[[], float] = time.monotonic,
-                 disk_free: Callable[[str], int] | None = None):
+                 disk_free: Callable[[str], int] | None = None,
+                 now: Callable[[], datetime] = lambda: datetime.now(UTC)):
         self.clients = clients
         self.s3 = s3
         self.buckets = buckets
@@ -122,6 +123,7 @@ class Fetcher:
         self.failure_seconds = failure_seconds
         self.clock = clock
         self.disk_free = disk_free or (lambda path: shutil.disk_usage(path).free)
+        self.now = now  # the time a remembered failure is written with, for Media look up (MON-64)
         self._locks = _KeyedLocks()
         self._failures: dict[str, tuple[Reason, float]] = {}
         self._failures_guard = threading.Lock()
@@ -141,6 +143,8 @@ class Fetcher:
             if isinstance(result, Reason) and result in REMEMBERED:
                 with self._failures_guard:
                     self._failures[index_key] = (result, self.clock() + self.failure_seconds)
+                fetch_failures.record(self.store, museum.key, record.blob_csid, derivative, result, self.now(),
+                                      self.failure_seconds)
             return result
 
     def fetch_all(self, museum: Museum, record: ServabilityRecord,

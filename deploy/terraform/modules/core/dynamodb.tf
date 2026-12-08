@@ -1,7 +1,8 @@
 # Serena's tables (design: Records), from tables.json, which backend/serena/tables.py generates and a test keeps in
 # step: every partition key is the string "pk", a sort key is "sk", each index's key is a string attribute. On-demand,
-# encrypted with Serena's key; point-in-time recovery on every table but the admin sessions (D192); a table that
-# matters can't be deleted where data is protected.
+# encrypted with Serena's key; point-in-time recovery on every table but the admin sessions (D192) and the fetch
+# failures Media look up reads (MON-64), which last minutes; a table that matters can't be deleted where data is
+# protected.
 
 locals {
   tables = jsondecode(file("${path.module}/tables.json"))
@@ -68,6 +69,6 @@ resource "aws_dynamodb_table" "main" {
   }
 
   point_in_time_recovery {
-    enabled = each.key != "admin-sessions"
+    enabled = !contains(["admin-sessions", "fetch-failures"], each.key)
   }
 }

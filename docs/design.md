@@ -669,6 +669,7 @@ where the table is read as a list, a sort key:
 | Cache index | see Storage | | |
 | Audit log | `<tenant>` | `<time>#<admin>#<random>` (the random part keeps two actions in the same microsecond apart) | the admin action, its target, details (before and after, for a setting); kept for the museum's audit retention (90 days to start; an admin's setting: 90 days, or 6, 12, 18, 24 or 36 months), the worker removing older entries once a day by the setting then in force (decided October 12, 2026, D97, D98) |
 | Admin sessions | SHA-256 of the session's token | | museum, admin, started, last seen; expire by TTL after 8 hours |
+| Fetch failures | `<tenant>#<blob CSID>#<derivative>`, as the cache index | | the reason, when the fetch failed, and until when the task that tried won't ask CollectionSpace again; written by the fetcher, read by Media look up; expire by TTL (MON-64) |
 | Request counts | `<tenant>` | `<YYYY-MM-DD>` (a UTC day) | the day's served requests that were cache hits and misses, its unserved requests by reason, and when the worker counted them; kept for good (see The Past requests page, Daily request counts; issue #96) |
 
 A Blob is servable when its servability record exists, its kind is served, its access is public (or restricted, with a
@@ -1309,7 +1310,9 @@ October 14, 2026, D166 to D173, Richard's idea; they replace the upload decided 
 - **Remembering a failure.** A failure that would repeat (every reason above but `cspace_unavailable` and
   `fetch_busy`) is remembered by the task for 10 minutes (`SERENA_FETCH_FAILURE_MEMORY_SECONDS`), so a crawler asking
   again and again doesn't call CollectionSpace each time. Step 2 runs first, so a recall still applies (decided
-  October 10, 2026).
+  October 10, 2026). Serving reads only the task's own memory. The task also writes each failure it remembers to
+  the fetch failures table, for Media look up, which may run in the other task (decided December 8, 2026, MON-64); a
+  write that fails is logged and the request is answered as before.
 - **HEAD.** A HEAD request is answered like a GET, so a miss fetches and stores the file (decided October 10, 2026).
 - **Local disk, then S3.** The hash, and so the S3 key, is known only after the whole file is read, and an image must
   be read whole to check that it decodes. So each fetched file is written to the task's local disk (Fargate ephemeral
@@ -1596,6 +1599,14 @@ their hashed names, with no CDN (D296).
     when it first cached it. Each step of the servability check, in order, is in the "In Serena" panel's Details: in
     the ETL list (and the refresh it came from), kind, access and signed access, recall, derivative allowed,
     watermarked size.
+  - **A fetch that failed** (decided December 8, 2026, MON-64). A size without a cached copy whose last fetch failed
+    in a way a web task remembers (see Image fetch, Remembering a failure) is shown as refused, with that reason, when
+    the fetch failed and when Serena asks CollectionSpace again ("Not served: cspace error", or "Served, but a fetch
+    failed" when other sizes are served). Each task's memory is its own, and look up runs in whichever task answers
+    it, so the fetcher also writes each failure it remembers to the fetch failures table, which look up reads. The
+    other task may ask CollectionSpace sooner; if its fetch works, the size is cached and shown as served. Before
+    this, look up said "Serena has no copy yet: the next request fetches it" while every request got the unavailable
+    image (found on ucb-stage2, December 7, 2026, when PAHMA QA's storage had lost the test records' files).
   - **First cached and last served** (D142, D143). First cached is the cache index's fetched-at. Last served is the
     cache index's `last_served`, to the day: written when a copy is fetched, then on a request that finds it only if
     the time recorded is more than a day old (a conditional update, so tasks don't race; a failure is logged and never
@@ -2040,7 +2051,8 @@ their hashed names, with no CDN (D296).
     `./serena aws rehearsal-vpc`; decided November 1, 2026).
 - **Protecting data (D192).** Where the data matters (QA, production), tables can't be deleted, a destroy won't
   empty the buckets, and deleted secrets and the key wait 30 days; personal-dev can be thrown away. Everywhere:
-  point-in-time recovery on every table but the admin sessions, bucket versioning, no lifecycle rule that deletes,
+  point-in-time recovery on every table but the admin sessions and the fetch failures, bucket versioning, no
+  lifecycle rule that deletes,
   and key rotation.
 - **The simulator in AWS (D189).** An environment can run the CollectionSpace simulator instead of a real one
   (never where data matters): every museum's server is the simulator under the museum's name, and
@@ -2051,7 +2063,7 @@ their hashed names, with no CDN (D296).
   hash. The simulator's task has half a vCPU and 2 GB for them.
 - **Least privilege.** The app's task role can read the servability table; read and write the recall and settings
   tables (the admin app's recalls and settings are served by the app), the cache index (its `last_served` too, D142),
-  refreshes, alerts,
+  the fetch failures (MON-64), refreshes, alerts,
   audit log and admin sessions; read and put objects (reading is needed to make watermarked copies) and the
   uploaded ETL lists (put by the ETL API; read by Manual refresh's dry run, which compares with the last updated
   refresh's list; fixed November 5, 2026, when the first dry run in AWS was refused); use the KMS key; read its own secrets (the CollectionSpace accounts included, for the light

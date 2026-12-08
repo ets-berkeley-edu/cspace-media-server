@@ -4131,3 +4131,83 @@ up**:
   `SERENA-TEST-045`, as in step 1. Then for `<046>` (record 046's Blob CSID, section 63): **Not served: kind not
   served**, then "Serena doesn't serve videos yet: a request gets the unavailable image.", with no line under the
   verdict box, and "What the next refresh will do: …" once, under the comparison table.
+
+## 80. Media look up says when a failed fetch holds a size back, locally, then on ucb-stage2 (20 minutes in each, and a 10-minute wait; before merging the pull request, then with the next ucb-stage2 deploy, with Ops as reviewers; steps 1 to 5 done locally December 8, 2026)
+
+What it checks: when a fetch fails in a way that would repeat (cspace error, no file, wrong content type, too large,
+not decodable, Media record gone or soft-deleted), the web task that tried remembers it for 10 minutes and answers
+with the unavailable image without asking CollectionSpace again. Media look up said "Served… the next request fetches
+it" all that time. Now each remembered failure is also written to a new table, fetch failures, and Media look up
+reads it, whichever web task answers it: "Not served: <reason>", when the fetch failed, and when Serena asks
+CollectionSpace again (design: Image fetch, Remembering a failure; Admin web app, Media look up; MON-64). Found on
+ucb-stage2 on December 7, 2026 (section 78, step 3). The unit tests check the table, the look up and the page; only
+the local stack and a deployed environment show the table created and the two working together across tasks.
+
+On the local stack, from this pull request's branch (see "Testing a pull request locally" above), after
+`./serena etl pahma`, signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/:
+
+- [x] **1. A file CollectionSpace can't return.** In **Media look up**, look up the image's Medium URL that
+  `./serena etl pahma` printed, and note its Blob CSID (`<blob>`) and Media CSID (`<media>`) from the "In Serena"
+  panel's Details. Expected: **Served**, "Serena has no copy yet…" (if it says it has a cached copy, pick another
+  image from the ETL list). Then leave its Media record with no file in the simulator, and ask for a size Serena hasn't
+  cached:
+
+  ```bash
+  curl -s -X POST http://localhost:8380/_fake/remove-file/<media>
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Small/content
+  ```
+
+  Expected: `302` to `/unavailable/pahma.svg` (locally, Serena serves the unavailable image itself). (December 8,
+  2026: as expected.)
+- [x] **2. Media look up, one size.** Look up `/pahma/imageserver/blobs/<blob>/derivatives/Small/content`. Expected:
+  **Not served: no file**; "Serena's last fetch of the Small size failed at <time> UTC: a request gets the unavailable
+  image without asking CollectionSpace again."; under it, "Serena asks CollectionSpace again for a request after
+  <time 10 minutes later> UTC. Past requests shows the failed request."; in the sizes table, Small's Why not is "no
+  file, until <that time>". Past requests shows the request Unserved, "no file". (December 8, 2026: as expected,
+  failed at 18:43:35 UTC, asked again after 18:53:35 UTC; Past requests had the request, Unserved, no file, Small,
+  image.)
+- [x] **3. Media look up, every size.** Look up `<blob>`. Expected: **Served, but a fetch failed**, "Serena's last fetch
+  of Small failed (no file): a request for it gets the unavailable image. The other sizes are served.", and when
+  Serena asks again. Sizes: Small "No", "no file, until …"; the others "Yes". (December 8, 2026: as expected, 5 of
+  6 sizes served.)
+- [x] **4. After 10 minutes.** Look up the Small path again. Expected: **Served**, "Serena has no copy yet: the next
+  request fetches it…" (the memory has expired; the record still has no file, so a request would fail and be
+  remembered again). (December 8, 2026: as expected, with no "until".)
+- [x] **5. The table.** The app's log has nothing that says "fetch failure not recorded" or "not read":
+
+  ```bash
+  ./serena logs web 2>&1 | grep -E 'fetch failure not (recorded|read)'
+  ```
+
+  Expected: no lines (press Ctrl-C). (December 8, 2026: none.)
+
+On ucb-stage2, after the deploy:
+
+- [ ] **6. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+
+  ```bash
+  cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
+  ```
+
+  Expected, in the plan the reviewer reads: a new DynamoDB table, `<name>-fetch-failures`, with TTL on `expires_at`,
+  encrypted with Serena's key and without point-in-time recovery; the web task's policy changed to add the table to
+  `TablesReadWrite`; the web and worker task definitions replaced for the new image, and their services updated.
+  Nothing else. A reviewer from Ops approves it, and it's applied.
+- [ ] **7. A refused fetch, remembered.** Record 040 (section 63: a JPEG 2000 listed as a catalog card) has an original
+  Serena always refuses, wrong content type. With its Blob CSID (`<040>`, from section 63's CSV) and Serena QA's
+  campus name:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://<Serena QA's campus name>/pahma/imageserver/blobs/<040>/content | sed -E 's/\?.*/?(signature removed)/'
+  ```
+
+  Expected: `302` to `…/pahma/unavailable.svg`. Then, in the admin app signed in to PAHMA, Media look up for
+  `/pahma/imageserver/blobs/<040>/content`. Expected: **Not served: wrong content type**, when the fetch failed (the
+  time of your `curl`), and "Serena asks CollectionSpace again for a request after <10 minutes later> UTC." Look it
+  up two or three more times: the answer stays the same, whichever of the two web tasks answers it.
+- [ ] **8. After 10 minutes.** Look it up again. Expected: no remembered failure; for 040's original, Media look up
+  says it's served and the next request fetches it, which then fails again (the code can't tell a wrong content type
+  before it asks). Note what it said.

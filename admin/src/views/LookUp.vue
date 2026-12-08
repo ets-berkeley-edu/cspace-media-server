@@ -183,7 +183,8 @@
               <SizesTable v-else :sizes="item.sizes" @open="openSize" />
               <p class="text-caption text-medium-emphasis mb-4">
                 Last served: the day Serena last answered a request with its cached copy (recorded at most once a day).
-                First cached: when Serena fetched that size and cached it.
+                First cached: when Serena fetched that size and cached it. "Until": Serena's last fetch of that size failed,
+                and it asks CollectionSpace again after that time.
               </p>
             </template>
 
@@ -471,12 +472,28 @@ const verdict = computed<Verdict>(() => {
               ? (one.stored ? 'Serena has a cached copy, so it\'s served without asking CollectionSpace.' : 'Serena has no copy yet: the next request fetches it from CollectionSpace and caches it.')
               : 'A size with a cached copy is served from it; any other size is fetched from CollectionSpace on its first request, then cached.'}
   }
+  const failed = it.sizes.filter(s => s.fetch_failure)
+  if (served.length && failed.length) {
+    // Some sizes' last fetch failed and is remembered; the others are served (MON-64).
+    const names = failed.map(s => s.size).join(', ')
+    const last = failed.map(s => s.fetch_failure!.until).sort().reverse()[0]
+    return {tone: 'served', head: 'Served, but a fetch failed',
+            why: `Serena's last fetch of ${names} failed (${reasonOf(failed[0].reason!)}): a request for ${failed.length === 1 ? 'it' : 'them'} gets the unavailable image. The other sizes are served.`,
+            next: `Serena asks CollectionSpace again for a request after ${when(last)}.`}
+  }
   if (served.length) {
     return {tone: 'served', head: 'Served (cached sizes only)',
             why: 'Serena lists it, so its cached sizes are served; a size without a cached copy would be refused by the fetch.',
             next: 'To stop serving it now, recall it.', recalls: true}
   }
   const first = it.sizes.find(s => s.reason)
+  if (first?.fetch_failure) {
+    // The last fetch failed, and the web task that tried remembers it (MON-64).
+    const ff = first.fetch_failure
+    return {tone: 'not', head: `Not served: ${reasonOf(first.reason!)}`,
+            why: `Serena's last fetch${one ? ` of the ${one.size} size` : ''} failed at ${when(ff.failed_at)}: a request gets the unavailable image without asking CollectionSpace again.`,
+            next: `Serena asks CollectionSpace again for a request after ${when(ff.until)}. Past requests shows the failed request.`}
+  }
   if (first?.reason === 'media_deleted' || first?.reason === 'media_gone') {
     const how = first.reason === 'media_deleted' ? 'soft-deleted' : 'gone'
     return {tone: 'not', head: `Not served: the Media record is ${how} in CollectionSpace`,

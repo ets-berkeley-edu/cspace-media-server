@@ -19,6 +19,11 @@
     "sort_key": null,
     "ttl_attribute": null
   },
+  "fetch-failures": {
+    "indexes": {},
+    "sort_key": null,
+    "ttl_attribute": "expires_at"
+  },
   "recalls": {
     "indexes": {
       "by_tenant": "tenant"

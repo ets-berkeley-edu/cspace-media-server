@@ -6,6 +6,7 @@ import time
 import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,7 @@ from fakecspace.app import app as fake_app
 from fakecspace.app import store as fake
 from fastapi.testclient import TestClient
 
-from serena import cache_index, fetch
+from serena import cache_index, fetch, fetch_failures, tables
 from serena.app import create_app
 from serena.config import Settings
 from serena.cspace.client import CSpaceClient
@@ -457,6 +458,51 @@ def test_a_failure_is_remembered_for_ten_minutes(app: Any, client: TestClient, s
     fake.add(MEDIA)  # fixed in CollectionSpace
     app.state.fetcher.clock.now += 1
     assert client.get(path()).headers["location"].startswith("/local-cdn/")
+
+
+def test_a_remembered_failure_is_written_for_media_look_up(app: Any, client: TestClient, store: Store,
+                                                           recorder: MemoryRecorder) -> None:
+    """Each web task remembers a failure in its own memory; Media look up, in whichever task answers it, reads the
+    copy written to the fetch failures table (MON-64)."""
+    app.state.fetcher.now = lambda: datetime(2026, 12, 7, 19, 12, 57, tzinfo=UTC)
+    add_blob(store, "pahma", BLOB, MEDIA)
+    fake.add(MEDIA)
+    fake.fail("/content", 500, times=1)
+    assert unavailable(client, recorder, path()) == Reason.CSPACE_ERROR
+    at = datetime(2026, 12, 7, 19, 15, tzinfo=UTC)
+    found = fetch_failures.lookup(store, "pahma", BLOB, "Medium", at)
+    assert found == fetch_failures.Failure(Reason.CSPACE_ERROR, "2026-12-07T19:12:57Z", "2026-12-07T19:22:57Z")
+    assert fetch_failures.lookup(store, "pahma", BLOB, "Thumbnail", at) is None  # by size, as the cache index
+    assert fetch_failures.lookup(store, "pahma", BLOB, "Medium", datetime(2026, 12, 7, 19, 22, 57, tzinfo=UTC)) is None
+    item = store.client.get_item(TableName=store.table(tables.FETCH_FAILURES),
+                                 Key={"pk": {"S": cache_index.key("pahma", BLOB, "Medium")}})["Item"]
+    assert item["expires_at"]["N"] == str(int(datetime(2026, 12, 7, 19, 22, 57, tzinfo=UTC).timestamp()))  # its TTL
+
+
+def test_a_failure_not_recorded_still_gets_its_answer(app: Any, client: TestClient, store: Store,
+                                                      recorder: MemoryRecorder, monkeypatch: pytest.MonkeyPatch,
+                                                      caplog: pytest.LogCaptureFixture) -> None:
+    add_blob(store, "pahma", BLOB, MEDIA)
+    real_put = store.client.put_item
+
+    def put_item(**kwargs: Any) -> Any:
+        if kwargs["TableName"] == store.table(tables.FETCH_FAILURES):
+            raise RuntimeError("DynamoDB is down")
+        return real_put(**kwargs)
+
+    monkeypatch.setattr(store.client, "put_item", put_item)
+    with caplog.at_level(logging.WARNING, logger="serena.fetch_failures"):
+        assert unavailable(client, recorder, path()) == Reason.MEDIA_GONE
+    assert "fetch failure not recorded for Media look up" in caplog.text
+    assert unavailable(client, recorder, path()) == Reason.MEDIA_GONE  # still remembered by the task
+
+
+def test_a_failure_that_isnt_remembered_isnt_written(client: TestClient, store: Store, app: Any) -> None:
+    add_blob(store, "pahma", BLOB, MEDIA)
+    fake.add(MEDIA)
+    app.state.fetcher.disk_free = lambda path: 10 * fetch.MB  # not enough local disk: fetch_busy, not remembered
+    client.get(path())
+    assert store.client.scan(TableName=store.table(tables.FETCH_FAILURES))["Items"] == []
 
 
 def test_a_recall_still_comes_first(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:

@@ -20,3 +20,9 @@ def test_admin_sessions_expire(dynamodb: Any) -> None:
     ttl = dynamodb.describe_time_to_live(TableName="t-admin-sessions")["TimeToLiveDescription"]
     assert ttl["TimeToLiveStatus"] == "ENABLED"
     assert ttl["AttributeName"] == "expires_at"
+
+
+def test_fetch_failures_expire(dynamodb: Any) -> None:
+    ttl = dynamodb.describe_time_to_live(TableName="t-fetch-failures")["TimeToLiveDescription"]
+    assert ttl["TimeToLiveStatus"] == "ENABLED"
+    assert ttl["AttributeName"] == "expires_at"

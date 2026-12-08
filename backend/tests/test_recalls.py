@@ -331,7 +331,7 @@ def test_look_up_a_file(client: TestClient, store: Store) -> None:
     (item,) = body["items"]
     assert [s["ok"] for s in item["steps"]] == [True, True, True, True]
     assert item["sizes"] == [{"size": "Medium", "served": True, "reason": None, "stored": None,
-                              "verdict": "served: would be fetched on the next request"}]
+                              "verdict": "served: would be fetched on the next request", "fetch_failure": None}]
     made(store, MEDIA, BLOB)
     (item,) = client.get(lookup, params={"q": MEDIA}).json()["items"]  # a Media CSID: every size
     assert item["steps"][-1]["ok"] is False and "a complaint" in item["steps"][-1]["outcome"]
@@ -363,6 +363,35 @@ def test_look_up_a_file(client: TestClient, store: Store) -> None:
     # A /media/ URL (pull request 15, D180): looked up through its listed Blob, as it's served.
     media = client.get(lookup, params={"q": f"/pahma/imageserver/media/{MEDIA}/blob/content"}).json()
     assert media["refused"] is None and [i["blob_csid"] for i in media["items"]] == [BLOB]
+
+
+@pytest.mark.usefixtures("listed")
+def test_media_look_up_says_a_remembered_fetch_failure(app: Any, client: TestClient, store: Store) -> None:
+    """A size whose last fetch failed in a way a web task remembers isn't served until the task asks CollectionSpace
+    again; Media look up reads the failure, whichever task answers it (MON-64)."""
+    lookup = "/admin/v1/museums/pahma/lookup"
+    fake.add(MEDIA, blob=BLOB)
+    fake.fail("/content", 500, times=1)  # the file is missing from CollectionSpace's storage
+    app.state.fetcher.now = lambda: datetime(2026, 12, 7, 19, 12, 57, tzinfo=UTC)
+    app.state.admin_recalls.clock = lambda: datetime(2026, 12, 7, 19, 15, tzinfo=UTC)
+    medium_path = f"/pahma/imageserver/blobs/{BLOB}/derivatives/Medium/content"
+    assert "unavailable" in client.get(medium_path).headers["location"]
+    sign_in(client)
+    (item,) = client.get(lookup, params={"q": BLOB}).json()["items"]
+    sizes = {s["size"]: s for s in item["sizes"]}
+    assert sizes["Medium"] == {"size": "Medium", "served": False, "reason": "cspace_error", "stored": None,
+                               "verdict": "not served: the last fetch failed",
+                               "fetch_failure": {"failed_at": "2026-12-07T19:12:57Z", "until": "2026-12-07T19:22:57Z"}}
+    assert sizes["Thumbnail"]["served"] is True and sizes["Thumbnail"]["fetch_failure"] is None  # never asked for
+    app.state.admin_recalls.clock = lambda: datetime(2026, 12, 7, 19, 22, 57, tzinfo=UTC)  # the task asks again now
+    (item,) = client.get(lookup, params={"q": BLOB}).json()["items"]
+    medium = item["sizes"][PAHMA.derivatives.index("Medium") + 1]
+    assert medium["verdict"] == "served: would be fetched on the next request"
+    app.state.admin_recalls.clock = lambda: datetime(2026, 12, 7, 19, 15, tzinfo=UTC)
+    stored(store, BLOB, "Medium")  # another task's fetch worked: its cached copy is served
+    (item,) = client.get(lookup, params={"q": BLOB}).json()["items"]
+    medium = item["sizes"][PAHMA.derivatives.index("Medium") + 1]
+    assert medium["verdict"] == "served from the cached copy" and medium["fetch_failure"] is None
 
 
 # --- Media look up beside CollectionSpace (D139 to D143)
