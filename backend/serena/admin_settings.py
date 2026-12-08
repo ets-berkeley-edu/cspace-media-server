@@ -26,6 +26,7 @@ from .cspace.client import CSpaceError, MediaState
 from .fetch import Fetcher
 from .museum import AUDIT_RETENTION_DAYS, SERVED_KINDS, SIZE_LIMIT_MB, Museum, StartingSettings
 from .museum_settings import MuseumSettings
+from .museum_settings import merged as merge_settings
 from .refreshes import PACIFIC
 from .store import ServabilityRecord, Store
 
@@ -33,7 +34,8 @@ log = logging.getLogger("serena.admin")
 
 
 # How people read each kind (D151; the admin app's KIND_WORDS): a label names "catalog card", never the raw "card".
-KIND_WORDS = {"image": "image", "card": "catalog card", "3D": "3D model", "pdf": "PDF"}
+# "audio", not the app's "audio file": the label goes on with "file".
+KIND_WORDS = {"image": "image", "card": "catalog card", "3D": "3D model", "pdf": "PDF", "audio": "audio"}
 
 
 @dataclass(frozen=True)
@@ -136,7 +138,7 @@ def value_of(settings: StartingSettings, name: str) -> Any:
 
 
 def merged(museum: Museum, overrides: dict[str, Any]) -> StartingSettings:
-    return StartingSettings.model_validate({**museum.settings.model_dump(), **overrides})
+    return merge_settings(museum.settings, overrides)
 
 
 def with_value(museum: Museum, overrides: dict[str, Any], name: str, value: Any) -> dict[str, Any]:
@@ -145,7 +147,7 @@ def with_value(museum: Museum, overrides: dict[str, Any], name: str, value: Any)
     starting = museum.settings
     if name.startswith("size_limit_mb."):
         kind = name.split(".", 1)[1]
-        limits = dict(updated.get("size_limit_mb") or starting.size_limit_mb)
+        limits = {**starting.size_limit_mb, **(updated.get("size_limit_mb") or {})}
         limits[kind] = value
         if limits == dict(starting.size_limit_mb):
             updated.pop("size_limit_mb", None)

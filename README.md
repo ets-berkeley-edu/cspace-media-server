@@ -20,7 +20,7 @@ required) lists what runs today on the hosts of the legacy webapps, Solr, the ET
 
 ## What it will do
 
-- Serve the images, 3D files and documents that the museums' public portals
+- Serve the images, 3D files, audio files and documents that the museums' public portals
   ([Glimmer](https://github.com/cspace-deployment/glimmer)) and other clients link to, at the same addresses the
   legacy imageserver uses, so they keep working unchanged.
 - Serve only what the daily Solr ETL ([cspace-solr-ucb](https://github.com/cspace-deployment/cspace-solr-ucb))

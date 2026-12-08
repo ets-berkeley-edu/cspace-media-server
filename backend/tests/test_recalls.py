@@ -310,6 +310,12 @@ def test_previews_from_the_stored_copy_or_collectionspace(client: TestClient, st
     assert client.get(f"{preview}?size=huge").status_code == 422
     add_blob(store, "pahma", "3d-blob", "3d-media", kind="3D")
     assert client.get("/admin/v1/museums/pahma/media/3d-media/preview").status_code == 404
+    add_blob(store, "pahma", "audio-blob", "audio-media", kind="audio")
+    calls = len(fake.calls)
+    for url in ("media/audio-media/preview", "blobs/audio-blob/preview"):
+        answer = client.get(f"/admin/v1/museums/pahma/{url}")
+        assert answer.status_code == 404 and answer.json()["detail"] == "An audio file: no preview."
+    assert len(fake.calls) == calls  # CollectionSpace isn't asked
 
 
 # --- Media look up (D121 to D123)

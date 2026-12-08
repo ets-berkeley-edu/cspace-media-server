@@ -41,7 +41,7 @@ def test_starting_settings(key: str) -> None:
     assert settings.watchdog_deadline == "08:00"
     assert (settings.etl_poll_interval_seconds, settings.etl_step_timeout_seconds) == (15, 1800)
     assert settings.delta_threshold_percent == 5
-    assert settings.size_limit_mb == {"image": 500, "card": 500, "3D": 1024, "pdf": 200}
+    assert settings.size_limit_mb == {"image": 500, "card": 500, "3D": 1024, "pdf": 200, "audio": 500}
 
 
 def test_load_all_takes_the_deployments_museums() -> None:
@@ -58,7 +58,8 @@ def _config(**changes: Any) -> dict[str, Any]:
     config: dict[str, Any] = {
         "key": "test", "name": "Test", "derivatives": ["Thumbnail"], "original": False,
         "settings": {"watchdog_deadline": "08:00", "etl_poll_interval_seconds": 15, "etl_step_timeout_seconds": 1800,
-                     "delta_threshold_percent": 5, "size_limit_mb": {"image": 1, "card": 1, "3D": 1, "pdf": 1}},
+                     "delta_threshold_percent": 5, "size_limit_mb": {"image": 1, "card": 1, "3D": 1, "pdf": 1,
+                                                                                          "audio": 1}},
     }
     config.update(changes)
     return config
@@ -89,9 +90,10 @@ def test_bad_configuration_fails(changes: dict[str, Any], message: str) -> None:
         ({"delta_threshold_percent": 101}, "less than or equal to 100"),
         ({"etl_poll_interval_seconds": 4}, "greater than or equal to 5"),
         ({"etl_step_timeout_seconds": 7201}, "less than or equal to 7200"),
-        ({"size_limit_mb": {"image": 1, "card": 1, "3D": 1}}, "pdf"),
-        ({"size_limit_mb": {"image": 0, "card": 1, "3D": 1, "pdf": 1}}, "1 to 2,048 MB"),
-        ({"size_limit_mb": {"image": 2049, "card": 1, "3D": 1, "pdf": 1}}, "1 to 2,048 MB"),
+        ({"size_limit_mb": {"image": 1, "card": 1, "3D": 1, "audio": 1}}, "pdf"),
+        ({"size_limit_mb": {"image": 1, "card": 1, "3D": 1, "pdf": 1}}, "audio"),
+        ({"size_limit_mb": {"image": 0, "card": 1, "3D": 1, "pdf": 1, "audio": 1}}, "1 to 2,048 MB"),
+        ({"size_limit_mb": {"image": 2049, "card": 1, "3D": 1, "pdf": 1, "audio": 1}}, "1 to 2,048 MB"),
         ({"audit_retention_days": 30}, "must be one of 90, 183"),
     ],
 )

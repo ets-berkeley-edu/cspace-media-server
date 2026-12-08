@@ -24,12 +24,12 @@ class Reason(StrEnum):
     DERIVATIVE_NOT_SERVED = "derivative_not_served"
     # Servability (design: The steps, step 2)
     NOT_LISTED = "not_listed"  # not in the servable list of the last servability update
-    KIND_NOT_SERVED = "kind_not_served"  # audio or video, for now
+    KIND_NOT_SERVED = "kind_not_served"  # video, for now
     RESTRICTED = "restricted"  # access restricted, without a signed link or of a kind without signed access
     SIGNATURE_INVALID = "signature_invalid"  # a signed link that is malformed, has an unknown key ID or doesn't match
     SIGNATURE_EXPIRED = "signature_expired"  # a signed link that has expired, or expires too far ahead
     RECALLED = "recalled"
-    NO_DERIVATIVES_FOR_KIND = "no_derivatives_for_kind"  # a derivative of a 3D or PDF Blob
+    NO_DERIVATIVES_FOR_KIND = "no_derivatives_for_kind"  # a derivative of a 3D, PDF or audio Blob
     ORIGINAL_NOT_SERVED = "original_not_served"  # an image's original where the museum doesn't serve it
     # The museum's placeholder image while no Media record is named for it: the generic picture (D168)
     PLACEHOLDER_NOT_SET = "placeholder_not_set"

@@ -53,9 +53,13 @@ def original(tenant: str, blob: str = BLOB) -> str:
         ("bampfa", "3D", "public", original("bampfa"), SERVABLE),
         ("cinefiles", "pdf", "public", original("cinefiles"), SERVABLE),
         ("cinefiles", "pdf", "public", original("cinefiles") + "/linked_pdf:x", SERVABLE),
+        ("pahma", "audio", "public", original("pahma"), SERVABLE),  # since MON-60
+        ("bampfa", "audio", "public", original("bampfa"), SERVABLE),  # at a museum that doesn't serve images' originals
         # not
-        ("pahma", "audio", "public", original("pahma"), Reason.KIND_NOT_SERVED),
         ("pahma", "video", "public", original("pahma"), Reason.KIND_NOT_SERVED),
+        ("pahma", "audio", "public", derivative("pahma"), Reason.NO_DERIVATIVES_FOR_KIND),
+        ("pahma", "audio", "restricted", original("pahma"), Reason.RESTRICTED),
+        ("cinefiles", "audio", "restricted", original("cinefiles"), Reason.RESTRICTED),  # signed links: PDFs only
         ("cinefiles", "pdf", "restricted", original("cinefiles"), Reason.RESTRICTED),
         ("cinefiles", "pdf", "public", derivative("cinefiles"), Reason.NO_DERIVATIVES_FOR_KIND),
         ("pahma", "3D", "public", derivative("pahma", "Thumbnail"), Reason.NO_DERIVATIVES_FOR_KIND),

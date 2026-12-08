@@ -271,7 +271,7 @@ export function refusalWhy(reason: string, kind: string | null, access: string |
   const theSize = size ? `the ${size} size` : 'these sizes'
   switch (reason) {
     case 'kind_not_served':
-      return kind === 'audio' || kind === 'video'
+      return kind === 'video' // audio is served since MON-60
         ? `Serena doesn't serve ${kindPlural(kind)} yet: ${gets}`
         : `Serena doesn't serve files of this kind (${kind || 'not known'}): ${gets}`
     case 'restricted':
@@ -281,9 +281,11 @@ export function refusalWhy(reason: string, kind: string | null, access: string |
     case 'original_not_served':
       return `The museum doesn't serve the original files of ${kindPlural(kind)}, only their derivatives: a request for `
         + 'the original gets the unavailable image.'
-    case 'no_derivatives_for_kind':
-      return `A ${kindWord(kind)} is served only as its original file: a request for a derivative gets the unavailable `
-        + 'image.'
+    case 'no_derivatives_for_kind': {
+      const word = kindWord(kind)
+      return `${/^[aeiou]/i.test(word) ? 'An' : 'A'} ${word} is served only as its original file: a request for a `
+        + 'derivative gets the unavailable image.'
+    }
     case 'watermark_not_built':
       return `The museum watermarks ${theSize}, and Serena doesn't watermark files yet: ${gets}`
     case 'derivative_not_served':

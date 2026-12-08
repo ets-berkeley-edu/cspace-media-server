@@ -399,6 +399,7 @@
   <div class="notes">
     <h2>Notes for reviewers</h2>
     <ul>
+      <li><strong>Version 62 (December 7, 2026, MON-60; in the app's pull request):</strong> <strong>Serena serves audio files,</strong> as their original file only, like 3D models and PDFs. Try "An audio file (served as its original only)" in Media look up: the Kind check passes, only the original size is listed, and a derivative gets "no derivatives for kind" ("An audio file is served only as its original file…" in the app). Its file dialog says "An audio file: no preview." Video is still refused: "A video (a kind Serena doesn't serve)" now says only "Serena doesn't serve videos yet". <strong>Settings</strong> shows the size limits (the app always had them; the mockup now shows them too), with the new "Largest audio file fetched", 500 MB at every museum to start.</li>
       <li><strong>Version 61 (November 22, 2026, issue #208; in the app's pull request):</strong> <strong>Media look up says why a refusal refuses.</strong> Try "A video (a kind Serena doesn't serve)": the verdict is "Not served: kind not served", then "Serena doesn't serve videos yet: a request gets the unavailable image.", and the Kind check is marked as failing. Before, the app's second line repeated "not served" for every refusal without a verdict of its own. In the app, each of those reasons has its own sentence, from the Blob's kind and access and the size looked up: kind not served (audio and video, "yet"; any other kind named), restricted (a kind the museum doesn't allow signed links for, or an access that isn't public), original not served, no derivatives for kind, watermark not built and derivative not served. A reason without one shows the failing check's outcome. The mockup shows only the video; its other samples don't reach those reasons.</li>
       <li><strong>Version 60 (November 10, 2026; in the app's pull request):</strong> <strong>An evening refresh is due the next morning.</strong> The ETL job starts at 21:01 Pacific, so its refresh has that evening's refresh date. A refresh is now due by the first watchdog deadline at or after it started, so the ETL job's refresh is due the next morning. "Past the 08:00 Pacific deadline" beside a refresh still waiting or working, and the deadline alert, follow that. Before, the watchdog looked for a refresh dated the deadline's own day, which an evening refresh never is, so "Today's refresh isn't finished by the deadline" came every morning. The alert's title stays; its message says which refresh was due ("By 08:00 Pacific, the refresh due then isn't updated or abandoned: no refresh started since 08:00 Pacific on 2026-10-12." or "… : pahma-2026-10-12-1 is received.").</li>
       <li><strong>Version 59 (November 5, 2026; in the app's pull request):</strong> <strong>How far an update has got.</strong> While Serena applies an ETL list, the line beside the state says how many rows it has applied and how many there are, as of the worker's last heartbeat (every 30 seconds), in place of "usually a few minutes" ("Applying since 16:57 UTC (12 min): 120,000 of 969,351 rows applied."); until the worker has counted them, the line is as before. A first load of some 970,000 rows takes much longer than a few minutes. Try "being applied" in the dashed bar's Pending refresh.</li>
@@ -487,7 +488,8 @@
   // How the admin app names each kind (D151): "file" only when the kind isn't known.
   const KIND_WORDS = {image: "image", card: "catalog card", pdf: "PDF", "3D": "3D model", audio: "audio file", video: "video"};
   const kindWord = kind => KIND_WORDS[kind] || "file";
-  const SERVED_KINDS = ["image", "card", "pdf", "3D"];  // audio and video, not yet (#157)
+  const SERVED_KINDS = ["image", "card", "pdf", "3D", "audio"];  // video, not yet (#157); audio since version 62 (MON-60)
+  const ORIGINAL_ONLY = ["pdf", "3D", "audio"];  // served only as their original file
   const short = csid => csid.length > 20 ? csid.slice(0, 8) + "…" + csid.slice(-6) : csid;
   // A CSID (or path) shortened with an ellipsis always has a copy button that copies the whole of it (Richard, Oct 13).
   const copyBtn = full => `<button type="button" class="copy icon" data-copy="${esc(full)}" title="Copy ${esc(full)}" aria-label="Copy ${esc(full)}">⧉</button>`;
@@ -575,6 +577,7 @@
 
   function thumbSvg(seed, kind) {
     if (kind === "pdf") return `<svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" fill="var(--surface-1)"/><rect x="14" y="8" width="28" height="38" rx="2" fill="var(--surface-2)" stroke="var(--border-strong)"/><text x="28" y="31" text-anchor="middle" font-size="9" font-weight="700" fill="var(--text-danger)">PDF</text></svg>`;
+    if (kind === "audio") return `<svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" fill="var(--surface-1)"/><path d="M22 38V16l16-4v22" fill="none" stroke="var(--text-secondary)" stroke-width="2"/><circle cx="19" cy="38" r="4" fill="var(--text-secondary)"/><circle cx="35" cy="34" r="4" fill="var(--text-secondary)"/></svg>`;
     if (kind === "3D") return `<svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" fill="var(--surface-1)"/><path d="M28 12 44 21v18L28 48 12 39V21z" fill="none" stroke="var(--text-secondary)" stroke-width="2"/><path d="M12 21l16 9 16-9M28 30v18" stroke="var(--text-secondary)" stroke-width="2" fill="none"/></svg>`;
     const hue = (seed * 47) % 360;
     return `<svg viewBox="0 0 56 56" aria-hidden="true"><rect width="56" height="56" fill="hsl(${hue} 25% 70%)"/><circle cx="${18 + seed % 20}" cy="20" r="7" fill="hsl(${hue} 30% 88%)"/><path d="M0 46 18 30l12 10 10-8 16 14v10H0z" fill="hsl(${hue} 25% 42%)"/></svg>`;
@@ -594,7 +597,7 @@
     BN = "3e9a1b77-52d0-4c8f-a1e6-9f0b2d4c6e81", BX = "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c", BD = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091",
     BT = "aa11bb22-cc33-4d44-9e55-ff6677889900", BO = "aa11bb22-cc33-4d44-9e55-ff6677880001", BE = "c4d5e6f7-8a9b-4c0d-9e1f-2a3b4c5d6e7f",
     BL = "d9e8f7a6-5b4c-4d3e-8f2a-1b0c9d8e7f6a", BF = "f0e1d2c3-b4a5-4968-8776-655443322110", BP = "7d4c2a10-9b8e-4f6d-a3c2-1e0f9d8c7b6a",
-    BV = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5c";
+    BV = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5c", BA = "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d";
   const BLOB = BR, MEDIA = "20349bfa-cad6-5f47-9acd-dcd34e3f0b98";
 
   // The Media records. `blobs`: the Blobs the ETL list has for the record (`until`: when a refresh dropped it).
@@ -636,6 +639,8 @@
     {ex: "A restricted PDF", input: `/cinefiles/imageserver/blobs/${BP}/content`, museum: "cinefiles", media: "c2b1a0f9-8e7d-4c6b-9a5f-4e3d2c1b0a99",
       blobs: [{blob: BP, kind: "pdf", access: "restricted"}],
       cs: {blob: BP, fields: [["Access code override (document)", "Glimmer readers only"]], updated: "2026-10-01T16:00:00Z"}},
+    {ex: "An audio file (served as its original only)", input: BA, museum: "pahma", media: "c8d9e0f1-a2b3-4c4d-9e5f-6a7b8c9d0e1f",
+      blobs: [{blob: BA, kind: "audio", access: "public"}], cs: {blob: BA, publish: "All", updated: "2026-09-20T18:40:00Z"}},
     {ex: "A video (a kind Serena doesn't serve)", input: BV, museum: "pahma", media: "b5c6d7e8-f9a0-4b1c-8d2e-3f4a5b6c7d8e",
       blobs: [{blob: BV, kind: "video", access: "public"}], cs: {blob: BV, publish: "All", updated: "2026-09-18T20:10:00Z"}},
   ];
@@ -690,7 +695,7 @@
     if (!b || !listedAt(b, t)) return {reason: "not_listed"};
     if (!SERVED_KINDS.includes(b.kind)) return {reason: "kind_not_served", r, b};
     if (b.access !== "public" && !signed) return {reason: "restricted", r, b};
-    if (size !== "original" && b.kind === "pdf") return {reason: "no_derivatives", r, b};
+    if (size !== "original" && ORIGINAL_ONLY.includes(b.kind)) return {reason: "no_derivatives", r, b};
     if (recallAt(r, t)) return {reason: "recalled", r, b};
     if (csid === PLACEHOLDER && !S.placeholderMedia) return {reason: "placeholder", r, b}; // the generic picture (D168)
     if (storedAt(csid, size, t)) return {r, b, cache: "hit"};
@@ -701,7 +706,7 @@
   const pathOf = (museum, csid, size) => `/${museum}/imageserver/${csid.startsWith("media:") ? `media/${csid.slice(6)}/blob` : `blobs/${csid}`}/${size === "original" ? "" : `derivatives/${size}/`}content`;
   const LOG = EVENTS.slice().sort((x, y) => ms(x[0]) - ms(y[0])).map(([at, museum, csid, size, signed]) => {
     const d = decide(museum, csid, size, at, signed);
-    if (!d.reason && d.cache === "miss") (STORE[d.b.blob] ||= {})[size] = {at, type: d.b.kind === "pdf" ? "PDF" : COPY[size][0], bytes: d.b.kind === "pdf" ? "2.4 MB" : COPY[size][1]};
+    if (!d.reason && d.cache === "miss") (STORE[d.b.blob] ||= {})[size] = {at, type: d.b.kind === "pdf" ? "PDF" : d.b.kind === "audio" ? "WAV" : COPY[size][0], bytes: d.b.kind === "pdf" ? "2.4 MB" : d.b.kind === "audio" ? "8.6 MB" : COPY[size][1]};
     return {at, museum, csid, blob: d.b ? d.b.blob : csid, size, signed: !!signed, path: pathOf(museum, csid, size), outcome: d.reason ? "unserved" : "served",
       reason: d.reason ? REASON[d.reason] : "", kind: d.b ? d.b.kind : "", cache: d.cache || ""};
   });
@@ -772,7 +777,7 @@
   function explain(r, b, size) {
     const rc = r && r.recall, now = recallAt(r, NOW);
     const ended = rc && rc.ended ? `${rc.ended.how === "Released" || rc.ended.how === "Cancelled" ? rc.ended.how : "Ended"} ${plain(rc.ended.at)}` : "";
-    const sizes = (b.kind === "pdf" ? ["original"] : SIZES).map(sz => {
+    const sizes = (ORIGINAL_ONLY.includes(b.kind) ? ["original"] : SIZES).map(sz => {
       const d = b.unlisted ? {reason: "not_listed"} : decide(S.museum, b.blob, sz, NOW, false);
       const copy = (STORE[b.blob] || {})[sz];
       return {size: sz, served: !d.reason, reason: d.reason === "restricted" ? "restricted (without a signed link)" : d.reason ? REASON[d.reason] : "",
@@ -796,7 +801,7 @@
       if (rc && rc.ended) v.next += ` Its recall ended ${plain(rc.ended.at)} (${rc.ended.by}: ${rc.ended.why.toLowerCase()}).`;
     } else if (!SERVED_KINDS.includes(b.kind)) {
       // Version 61 (issue #208): the reason's own sentence, not the size's "not served" again.
-      v = {tone: "not", head: "Not served: kind not served", why: `Serena doesn't serve ${b.kind === "audio" ? "audio files" : "videos"} yet: a request gets the unavailable image.`,
+      v = {tone: "not", head: "Not served: kind not served", why: "Serena doesn't serve videos yet: a request gets the unavailable image.",
         next: "Nothing has changed in CollectionSpace since the last refresh."};
     } else if (b.access !== "public") {
       v = {tone: "depends", head: "Served only on a signed link", why: "This PDF is restricted: Serena serves it only to Glimmer readers, through a portal's valid signed link.",
@@ -827,7 +832,7 @@
         fieldsChanged: after && !!b.unlisted === pub, next: nextRefresh(r, b, after, pub, now)};
     } else if (!r) cs = {state: "gone"};
     return {blob: b.blob, media: b.unlisted ? null : r.media, kind: b.unlisted ? null : b.kind, access: b.unlisted ? null : b.access, label: b.label,
-      verdict: v, checks, sizes, cs, note: b.kind === "pdf" ? "Derivatives of a PDF are never served." : ""};
+      verdict: v, checks, sizes, cs, note: ORIGINAL_ONLY.includes(b.kind) ? `Derivatives of ${b.kind === "pdf" ? "a PDF" : b.kind === "audio" ? "an audio file" : "a 3D model"} are never served.` : ""};
   }
 
   function nextRefresh(r, b, after, pub, recall) {
@@ -1090,7 +1095,7 @@
   }
 
   function signIn() {
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 61</span></div>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 62</span></div>
     <form class="login" id="loginForm">
       <h2>Sign in</h2>${S.timedOut ? `<div class="timeout">Your session timed out after 30 minutes without activity. Sign in again: you'll return to ${esc(S.page === "lookup" ? "Media look up" : S.page)}.</div>` : ""}<p class="secondary" style="margin:0 0 14px">With your own CollectionSpace account. You need the Serena admin role in the museum.</p>
       <div id="loginErr"></div>
@@ -1108,7 +1113,7 @@
 
   function frame() {
     const open = here(ALERTS).filter(a => !a.ack).length;
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 61</span><span class="spacer"></span>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 62</span><span class="spacer"></span>
       <button type="button" class="icon-btn bell" id="alertsBtn" data-go="alerts" ${open ? 'data-show="waiting"' : ""} aria-label="${open ? `Alerts: ${open} unacknowledged` : "Alerts"}" title="${open ? `${open} unacknowledged alert${open > 1 ? "s" : ""}` : "Alerts"}" ${S.page === "alerts" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>${open ? `<span class="badge" aria-hidden="true">${open > 99 ? "99+" : open}</span>` : ""}</button>
       <button type="button" class="icon-btn" id="settingsBtn" data-go="settings" aria-label="${esc(name())} settings" title="${esc(name())} settings" ${S.page === "settings" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.9 2h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.48a.49.49 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
       <div class="menu-wrap"><button type="button" id="museumBtn" aria-haspopup="menu" aria-expanded="${S.menu}">${esc(name())} · ${esc(S.user)} ▾</button>
@@ -1278,7 +1283,7 @@
     recalls: recallsPage,
 
     settings: () => `${title(`${esc(name())} Settings`)}<p class="lead">Each setting starts at its default value. A change needs a reason and is in the audit log; changes to the delta threshold and the audit retention also raise an alert.</p>
-      <div class="cards">${[["Watchdog", [["Deadline for today's refresh", "08:00 Pacific", false]]], ["The ETL job", [["Poll interval", "15 seconds", false], ["Step timeout", "900 seconds", true]]], ["ETL list check", [["Delta threshold", "5%", false]]], ["Audit log", [["Kept for", "90 days", false]]], ["Placeholder image", [["Placeholder image (Media CSID)", S.placeholderMedia ? `${S.placeholderMedia} · Media Placeholder` : "none: the generic picture", !!S.placeholderMedia]]]].map(([g, rows]) => `<div class="card"><div class="label">${g}</div>${rows.map(([k, v, c]) => `<div style="margin-top:8px"><strong>${k}</strong><div class="num">${v} <span class="muted">${c ? `· changed; default value ${k.startsWith("Placeholder") ? "none: the generic picture" : "1800"}` : "· default value"}</span></div><div style="display:flex;gap:6px;margin-top:4px"><button type="button" data-setting="${esc(k)}" data-setting-value="${esc(v)}">Change</button>${c ? `<button type="button" data-setting="${esc(k)}" data-setting-default="${k.startsWith("Placeholder") ? "none: the generic picture" : "1800 seconds"}">Use default</button>` : ""}</div></div>`).join("")}</div>`).join("")}</div><p class="secondary" id="placeholderHelp" style="max-width:760px">Placeholder image: the Media record whose picture the public sees in place of an image the museum restricts. Serena checks it with CollectionSpace and fetches every size when it's saved; save it again after staff change its picture. Without one, Serena's generic "Image restricted" picture.</p>`,
+      <div class="cards">${[["Watchdog", [["Deadline for today's refresh", "08:00 Pacific", false]]], ["The ETL job", [["Poll interval", "15 seconds", false], ["Step timeout", "900 seconds", true]]], ["ETL list check", [["Delta threshold", "5%", false]]], ["Size limits", [["Largest image file fetched", "500 MB", false], ["Largest catalog card file fetched", "500 MB", false], ["Largest 3D model file fetched", "1024 MB", false], ["Largest PDF file fetched", "200 MB", false], ["Largest audio file fetched", "500 MB", false]]], ["Audit log", [["Kept for", "90 days", false]]], ["Placeholder image", [["Placeholder image (Media CSID)", S.placeholderMedia ? `${S.placeholderMedia} · Media Placeholder` : "none: the generic picture", !!S.placeholderMedia]]]].map(([g, rows]) => `<div class="card"><div class="label">${g}</div>${rows.map(([k, v, c]) => `<div style="margin-top:8px"><strong>${k}</strong><div class="num">${v} <span class="muted">${c ? `· changed; default value ${k.startsWith("Placeholder") ? "none: the generic picture" : "1800"}` : "· default value"}</span></div><div style="display:flex;gap:6px;margin-top:4px"><button type="button" data-setting="${esc(k)}" data-setting-value="${esc(v)}">Change</button>${c ? `<button type="button" data-setting="${esc(k)}" data-setting-default="${k.startsWith("Placeholder") ? "none: the generic picture" : "1800 seconds"}">Use default</button>` : ""}</div></div>`).join("")}</div>`).join("")}</div><p class="secondary" id="placeholderHelp" style="max-width:760px">Placeholder image: the Media record whose picture the public sees in place of an image the museum restricts. Serena checks it with CollectionSpace and fetches every size when it's saved; save it again after staff change its picture. Without one, Serena's generic "Image restricted" picture.</p>`,
 
     audit: () => `${title(`${esc(name())} Audit log`)}<div class="toolbar"><span class="lead" style="margin:0">Every admin action, the ETL's calls that change something and each refresh's outcome, of the last 30 days, newest first. Click a column's name to sort by it (Details doesn't sort).</span><span class="spacer"></span><button>Export CSV</button></div>
       ${table("audit", [
@@ -2129,6 +2134,7 @@
         ? `<div class="cs-down">Nothing to show: Serena has no cached copy of this size, and CollectionSpace can't be reached right now.</div>`
         : kind === "pdf" ? `<div class="cs-down">A PDF: this page doesn't show it. <button class="link">Open it in a new tab</button>.</div>`
         : kind === "3D" ? `<div class="cs-down">A 3D model: no preview.</div>`
+        : kind === "audio" ? `<div class="cs-down">An audio file: no preview.</div>`
         : bigPicture(imageSeed(S.museum, csid, size), kind);
     dialog(esc(size === "original" ? `Original ${kindWord(kind)}` : size), `<p class="mono" style="margin-top:0;overflow-wrap:anywhere">${esc(path)}${copyBtn(path)}</p>
       ${picture}

@@ -52,7 +52,7 @@ def test_the_settings_and_their_default_values(client: TestClient) -> None:
     settings = settings_of(body)
     assert list(settings) == ["watchdog_deadline", "etl_poll_interval_seconds", "etl_step_timeout_seconds",
                               "delta_threshold_percent", "size_limit_mb.image", "size_limit_mb.card",
-                              "size_limit_mb.3D", "size_limit_mb.pdf", "audit_retention_days",
+                              "size_limit_mb.3D", "size_limit_mb.pdf", "size_limit_mb.audio", "audit_retention_days",
                               "placeholder_media_csid"]
     assert settings["watchdog_deadline"] == {"name": "watchdog_deadline", "group": "watchdog",
                                              "label": "Deadline for today's refresh (HH:MM, Pacific)",
@@ -66,9 +66,9 @@ def test_the_settings_and_their_default_values(client: TestClient) -> None:
         ("csid", None, None)]
     assert [c["days"] for c in body["audit_retention_choices"]] == [90, 183, 365, 548, 730, 1095]
     # The size limits name each kind as people read it: "catalog card", not the raw "card" (D151).
-    assert [settings[f"size_limit_mb.{kind}"]["label"] for kind in ("image", "card", "3D", "pdf")] == [
+    assert [settings[f"size_limit_mb.{kind}"]["label"] for kind in ("image", "card", "3D", "pdf", "audio")] == [
         "Largest image file fetched (MB)", "Largest catalog card file fetched (MB)",
-        "Largest 3D model file fetched (MB)", "Largest PDF file fetched (MB)"]
+        "Largest 3D model file fetched (MB)", "Largest PDF file fetched (MB)", "Largest audio file fetched (MB)"]
 
 
 def test_change_a_setting(app: Any, client: TestClient, store: Store) -> None:
@@ -219,3 +219,15 @@ def test_the_refreshes_page_shows_30_days(client: TestClient, store: Store) -> N
     sign_in(client)
     body = client.get("/admin/v1/museums/pahma/refreshes").json()
     assert body["days"] == 30 and len(body["refreshes"]) == 1
+
+
+def test_a_size_limit_saved_before_audio_was_served(client: TestClient, store: Store) -> None:
+    """An admin's size limits saved before audio was served lack its limit (MON-60): the page shows the starting
+    value, the admin's other limits still apply, and changing one keeps them."""
+    sign_in(client)
+    store.put_settings_overrides("pahma", {"size_limit_mb": {"image": 500, "card": 500, "3D": 1024, "pdf": 300}}, 0)
+    settings = settings_of(client.get(URL).json())
+    assert settings["size_limit_mb.pdf"]["value"] == 300 and settings["size_limit_mb.pdf"]["changed"]
+    assert settings["size_limit_mb.audio"]["value"] == 500 and not settings["size_limit_mb.audio"]["changed"]
+    settings = settings_of(put(client, "size_limit_mb.audio", 100).json())
+    assert settings["size_limit_mb.audio"]["value"] == 100 and settings["size_limit_mb.pdf"]["value"] == 300

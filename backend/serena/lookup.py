@@ -234,7 +234,7 @@ def _blob(museum: Museum, blob: str, sizes: list[str | None], store: Store,
                                "The museum's placeholder image: no Media record is named for it on the Settings page, "
                                "so a request gets Serena's generic picture.", placeholder_media is not None))
     if record is not None and record.kind in ORIGINAL_ONLY_KINDS:
-        sizes = [s for s in sizes if s is None] or sizes  # derivatives of a PDF or 3D file are never served
+        sizes = [s for s in sizes if s is None] or sizes  # derivatives of a PDF, 3D or audio file are never served
     return {"blob_csid": blob, "media_csid": record.media_csid if record else None,
             "kind": record.kind if record else None, "access": record.access if record else None,
             "steps": steps, "sizes": [_size(museum, blob, size, store, placeholder_media) for size in sizes]}
