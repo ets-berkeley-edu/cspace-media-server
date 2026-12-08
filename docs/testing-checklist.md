@@ -4213,7 +4213,7 @@ On ucb-stage2, after the deploy:
   says it's served and the next request fetches it, which then fails again (the code can't tell a wrong content type
   before it asks). Note what it said.
 
-## 81. Serena QA moves to its campus name under DevOps's wildcard, on ucb-stage2 (45 minutes, with Ops as reviewers and for the webapps-qa rule; after merging the pull request; steps 1 to 5, and step 6 but for the next morning's check, done December 8, 2026)
+## 81. Serena QA moves to its campus name under DevOps's wildcard, on ucb-stage2 (45 minutes, with Ops as reviewers and for the webapps-qa rule; after merging the pull request; steps 1 to 7 done December 8, 2026; step 8 held)
 
 What it checks: stage 2 moves from the name it was first given to a campus name under DevOps's wildcard certificate,
 the one production uses (D310): its load balancer takes the wildcard in place of Serena's own certificate, and the
@@ -4287,7 +4287,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   changed it with his own SSO profile: `aws elbv2 describe-rules` to save the rule's action to a file, `sed` on the
   host, then `aws elbv2 modify-rule --actions file://…`. Only the host changed; the protocol, port, path, query and
   `302` stayed. The saved action undoes it.)
-- [ ] **6. Checks.** From anywhere:
+- [x] **6. Checks.** From anywhere:
 
   ```bash
   cd <your clone> && curl -s https://<new name>/health; echo; curl -sS -o /dev/null https://<old name>/health
@@ -4310,10 +4310,21 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   is harmless), `302` to Serena QA's CloudFront address, `200` `image/jpeg`. PAHMA's QA Glimmer shows production
   records, whose Blobs aren't in Serena QA's ETL list: its image links name the new name, and get PAHMA's
   unavailable image (`302` to CloudFront's `unavailable.svg`, `200` `image/svg+xml`); the `200` through webapps-qa above shows a real
-  file served. The next morning's check: to come.)
-- [ ] **7. The old certificate.** Start the Deploy workflow for `ucb-stage2` again. Expected: the plan deletes only
+  file served. In place of the next morning's check, the night's ETL step was run by hand the same day, once the QA ETL
+  configuration named the new name: on the QA ETL server, as the ETL's user, the same script the nightly job runs
+  (`serena-refresh.sh pahma`, in the ETL's `common` folder). Its report said `updated`, with the list unchanged (a 0%
+  change), and the admin app's Refreshes page showed it as the current refresh.)
+- [x] **7. The old certificate.** Start the Deploy workflow for `ucb-stage2` again. Expected: the plan deletes only
   Serena's own certificate (the run that changes only the image repositories and certificate); approved and applied.
-  `./serena aws status --env ucb-stage2` still answers on the new name.
+  `./serena aws status --env ucb-stage2` still answers on the new name. (December 8, 2026: the run changed only the
+  registry, as expected: "Plan: 0 to add, 0 to change, 1 to destroy", the destroyed resource being
+  `aws_acm_certificate.app[0]`, the certificate for `<old name>`, which the registry no longer asks for; the image
+  repository and its lifecycle policy were unchanged. Approved and applied. The next run's registry plan said "No
+  changes". Its plan for Serena replaced only the web and worker task definitions, for the new commit's image (`main`
+  had gained this section's first results, a documentation change); approved and applied, and the run's closing
+  lines said the environment was deployed at that commit, on `https://<new name>`.)
 - [ ] **8. The old name's DNS record.** The new name is a CNAME to the old one. Ask DevOps to point it straight at the
   load balancer (the name ending in `elb.amazonaws.com` that `dig +short <old name>` shows) before the old record is
-  removed: removing the old one first would take the new name with it.
+  removed: removing the old one first would take the new name with it. (December 8, 2026: held. The environment is
+  to be rebuilt under a new name, with a new load balancer, so DevOps points the new name straight at that one, once,
+  at the rebuild's cutover.)
