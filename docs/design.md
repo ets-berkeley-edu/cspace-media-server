@@ -269,7 +269,7 @@ museum; the values for production are to be confirmed (see Open questions).
   listener seeks into a part not yet downloaded) gets CloudFront's `403` and stops; reloading the page gets a new URL.
   The access logs show audio is small (PAHMA's whole-file answers: 99% under 13 MB, at most 55 MB), so a browser
   usually has the whole file within seconds. A longer life for audio alone was set aside: a recall would then take
-  longer than the 1 to 2 hours it may (see Signed URLs). Testing checklist section 77 checks playback on ucb-stage2.
+  longer than the 1 to 2 hours it may (see Signed URLs). Testing checklist section 78 checks playback on ucb-stage2.
   CORS needs no change (D205): a plain `<audio>` element doesn't need it, and `<audio crossorigin>` gets it.
 - **An admin's size limits saved before audio was served (D315).** The Settings table keeps an admin's size limits
   as one set, by kind. A set saved before audio was served has no audio limit: the starting value fills it in, kind

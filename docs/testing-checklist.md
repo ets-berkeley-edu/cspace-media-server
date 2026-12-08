@@ -2867,7 +2867,7 @@ listing; steps 23-24 after the next ETL run.
 - [ ] **8. 3D.** *Automated:* T116. First check 042's kind in Media look up: if it isn't 3D, CollectionSpace stored another type; note
   it, expect `not_listed`, and skip the rest of this step. Otherwise 042's original: served; its Medium:
   `no_derivatives_for_kind`. 044's X3D original: served (its Object's unapproved JPEG doesn't bring the placeholder).
-- [ ] **9. Audio and video.** *Automated:* T117. 045's original twice (audio, served since MON-60, section 77):
+- [ ] **9. Audio and video.** *Automated:* T117. 045's original twice (audio, served since MON-60, section 78):
   fetched, then from the cache, its S3 name the SHA-256 of the generated WAV; 045's Medium: `no_derivatives_for_kind`,
   no call to CollectionSpace. 046's original: `kind_not_served`, no call to CollectionSpace. If either isn't listed
   (Media look up), note the type CollectionSpace stored.
@@ -3217,7 +3217,7 @@ deployed environment.
   failing, "video: not served".
 - [ ] **3. The audio file.** Media look up for SERENA-TEST-045. Expected: **Not served: kind not served**, then
   "Serena doesn't serve audio files yet: a request gets the unavailable image." (once "audio files", never "audio
-  file files"). Only before MON-60 is deployed: Serena serves audio since then, and section 77 checks 045 instead.
+  file files"). Only before MON-60 is deployed: Serena serves audio since then, and section 78 checks 045 instead.
 - [ ] **4. Nothing else changed.** Media look up for SERENA-TEST-001, a public image. Expected: the same verdict as
   before this pull request (**Served**, or **Served (cached sizes only)**), with its second line unchanged.
 
@@ -3695,7 +3695,47 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   record, if PAHMA has one listed; step 5 on PAHMA's production portal once it points at Serena; step 6 on webapps
   with Ops' production rule.
 
-## 77. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request)
+## 77. A line break in an image path gets the unavailable image, on ucb-stage2, then ucb-prod (10 minutes in each; after merging the pull request)
+
+What it checks: a path under `/<tenant>/imageserver/` with an encoded line break (`%0a`, alone or in `%0d%0a`) is
+refused like any other path Serena doesn't serve: a `302` to the museum's unavailable image, logged as `unknown_path`
+(or `bad_csid` when the line break is in the CSID). Before, it got Serena's plain-text `404 Not found.`, and a path
+ending in a line break was handled as the path without it (MON-61). The unit tests check every case; this checks a
+deployed environment, straight to Serena and through the webapps-qa redirect. Below, `<001>` is record 001's Blob CSID
+(section 63).
+
+- [ ] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+
+  ```bash
+  cd <your clone> && git switch main && git pull origin main && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
+  ```
+
+  Expected, in the plan the reviewer reads: only the web and worker task definitions replaced for the new image and
+  the two services updated. A reviewer approves it, and it's applied.
+- [ ] **2. Straight to Serena QA.** From anywhere, with Serena QA's campus name (`DOMAIN_NAME` in
+  `ucb-stage2.local.conf`):
+
+  ```bash
+  for p in 'content%0d%0aX:%201' 'content%0a' 'content'; do echo "== $p"; curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' "https://<Serena QA's campus name>/pahma/imageserver/blobs/<001>/$p" | sed -E 's/\?.*/?(signature removed)/'; done
+  ```
+
+  Expected: the first two, `302` to `…/pahma/unavailable.svg` on Serena QA's CloudFront address; the last, without a
+  line break, `302` to a signed address under `/pahma/objects/`. Before this change the first got `404` and the second
+  the signed address.
+- [ ] **3. Through webapps-qa.** With the redirect rule in place (section 75, step 7):
+
+  ```bash
+  curl -sIL 'https://<webapps-qa's address>/pahma/imageserver/blobs/<001>/content%0d%0aX:%201' | grep -iE '^HTTP|^location|^content-type|^x:'
+  ```
+
+  Expected: the webapps load balancer's `302` to Serena QA, with the line break still encoded (`%0d%0a`) in its
+  `location:`, Serena's `302` to `…/pahma/unavailable.svg`, then `200` with `content-type: image/svg+xml`. No line
+  starts with `X:`: no answer gained a header from the path.
+- [ ] **4. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
+  approved by a reviewer from Ops who didn't start the run): step 2 with production's campus name and one of PAHMA's
+  real public Blob CSIDs (Media look up shows one), and step 3 on webapps once Ops' production rule is in place.
+
+## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request)
 
 What it checks: Serena serves audio files, as their original file only (design: Kinds, Audio; D312 to D315; MON-60).
 Video is still refused. A browser's `<audio>` player fetches the file from the signed CloudFront address in Range

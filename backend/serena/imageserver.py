@@ -13,12 +13,29 @@ from importlib import resources
 from botocore.exceptions import ClientError
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
+from starlette.convertors import Convertor, register_url_convertor
 
 from . import cache_index, paths, servability, signed_links, signing
 from .museum import Museum
 from .unserved import Reason, Recorder, report
 
 log = logging.getLogger("serena.imageserver")
+class _AnyPath(Convertor[str]):
+    """Starlette's `path`, but matching line breaks too (MON-61). Its `.*` stops at one, so a path with an encoded
+    line break missed the image path route and got the plain 404, and one ending in a line break matched as the path
+    without it (a regular expression's `$` matches before a final line break)."""
+
+    regex = "(?s:.*)"
+
+    def convert(self, value: str) -> str:
+        return value
+
+    def to_string(self, value: str) -> str:
+        return value
+
+
+register_url_convertor("anypath", _AnyPath())
+
 router = APIRouter()
 
 DEFAULT = "default"  # the unavailable image for a museum Serena doesn't serve
@@ -104,7 +121,7 @@ def _recorder(request: Request) -> Recorder | None:
     return recorder
 
 
-@router.api_route("/{tenant}/imageserver/{rest:path}", methods=["GET", "HEAD"], include_in_schema=False)
+@router.api_route("/{tenant}/imageserver/{rest:anypath}", methods=["GET", "HEAD"], include_in_schema=False)
 def imageserver(request: Request, tenant: str, rest: str) -> Response:
     museums: dict[str, Museum] = request.app.state.museums
     museum = museums.get(tenant)
