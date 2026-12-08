@@ -283,8 +283,12 @@ museum; the values for production are to be confirmed (see Open questions).
   every one of the museum's settings would go back to its starting value).
 - **In the admin app.** Settings has "Largest audio file fetched (MB)". Media look up names the kind "audio file",
   shows only its original size, and a derivative's refusal reads "An audio file is served only as its original file".
-  The admin app shows no preview of an audio file (the admin API's 404 says "An audio file: no preview."), as for 3D,
-  so it never asks CollectionSpace for an audio file's derivative.
+  The admin app shows no preview of an audio file the ETL lists (the admin API's 404 says "An audio file: no
+  preview."), as for 3D, so it never asks CollectionSpace for such a file's derivative. A Blob the ETL doesn't list
+  has no kind in Serena, so for it, as for any file of unknown kind, Media look up's "In CollectionSpace now" panel
+  and file dialogs ask CollectionSpace for the record's largest size. The admin API passes the answer on only if it's
+  a picture or a PDF within the size limit, so an unlisted audio file shows no picture, and the cost is one request
+  to CollectionSpace per look up (decided December 8, 2026).
 
 ### Restricted files
 
