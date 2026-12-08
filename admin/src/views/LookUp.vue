@@ -157,33 +157,37 @@
               <div class="verdict-head">{{ verdict.head }}</div>
               <div>{{ verdict.why }}</div>
             </div>
-            <p id="lookup-next" class="mt-2 mb-2">
+            <p v-if="verdict.next || verdict.recalls" id="lookup-next" class="mt-2 mb-2">
               {{ verdict.next }}
               <router-link v-if="verdict.recalls" :to="{name: 'recalls', params: {museum}}">Open Recalls</router-link>
             </p>
-            <p class="stamps">
-              <span><span class="k">Last served</span> {{ lastServed ? when(lastServed) : 'never' }}</span>
-              <span><span class="k">First cached in Serena</span> {{ firstStored ? when(firstStored) : 'never' }}</span>
-            </p>
-            <!-- The sizes fold away under a line that says what their rows would (Richard, October 14, 2026): open to
-                 start only when the sizes differ, then as the admin leaves it. One size (a path's) has no box. -->
-            <details
-              v-if="item.sizes.length > 1"
-              id="lookup-sizes-box"
-              class="sizes-box"
-              :open="sizesOpen"
-              @toggle="sizesToggled(($event.target as HTMLDetailsElement).open)"
-            >
-              <summary>{{ sizesSummary }}</summary>
-              <SizesTable :sizes="item.sizes" @open="openSize" />
-            </details>
-            <SizesTable v-else :sizes="item.sizes" @open="openSize" />
-            <p class="text-caption text-medium-emphasis mb-4">
-              Last served: the day Serena last answered a request with its cached copy (recorded at most once a day).
-              First cached: when Serena fetched that size and cached it.
-            </p>
+            <!-- An unknown CSID (no listing, no cached copy, no record in CollectionSpace) has no sizes: every row
+                 would be "not listed", "never". -->
+            <template v-if="!unknown">
+              <p class="stamps">
+                <span><span class="k">Last served</span> {{ lastServed ? when(lastServed) : 'never' }}</span>
+                <span><span class="k">First cached in Serena</span> {{ firstStored ? when(firstStored) : 'never' }}</span>
+              </p>
+              <!-- The sizes fold away under a line that says what their rows would (Richard, October 14, 2026): open to
+                   start only when the sizes differ, then as the admin leaves it. One size (a path's) has no box. -->
+              <details
+                v-if="item.sizes.length > 1"
+                id="lookup-sizes-box"
+                class="sizes-box"
+                :open="sizesOpen"
+                @toggle="sizesToggled(($event.target as HTMLDetailsElement).open)"
+              >
+                <summary>{{ sizesSummary }}</summary>
+                <SizesTable :sizes="item.sizes" @open="openSize" />
+              </details>
+              <SizesTable v-else :sizes="item.sizes" @open="openSize" />
+              <p class="text-caption text-medium-emphasis mb-4">
+                Last served: the day Serena last answered a request with its cached copy (recorded at most once a day).
+                First cached: when Serena fetched that size and cached it.
+              </p>
+            </template>
 
-            <h2 id="lookup-compare-heading" class="text-h6 mb-2">
+            <h2 id="lookup-compare-heading" class="text-h6 mb-2" :class="{'mt-4': unknown}">
               Serena and CollectionSpace
               <span
                 v-if="sync"
@@ -240,8 +244,9 @@
                   </tr>
                 </tbody>
               </v-table>
-              <p id="lookup-next-refresh" class="mb-1"><strong>What the next refresh will do:</strong> {{ cs.next }}</p>
-              <p class="text-caption text-medium-emphasis">
+              <p v-if="nowhere" id="lookup-next-refresh" class="mb-1">{{ cs.next }}</p>
+              <p v-else id="lookup-next-refresh" class="mb-1"><strong>What the next refresh will do:</strong> {{ cs.next }}</p>
+              <p v-if="hasRecord" class="text-caption text-medium-emphasis">
                 The ETL decides what's public from its own rules, partly from the Object record (a sensitive Object, for
                 example), which isn't shown here. These are the Media record's fields only.
               </p>
@@ -350,6 +355,8 @@ function openSize(size: string) {
   }
 }
 const hasRecord = computed(() => cs.value.state === 'exists' || cs.value.state === 'deleted')
+// Neither in the ETL list nor in CollectionSpace: often an identification number given in place of a CSID.
+const nowhere = computed(() => !!item.value && !item.value.kind && cs.value.state === 'gone')
 const blobDiffers = computed(() => !!item.value?.kind && !!cs.value.blob_csid && cs.value.blob_csid !== item.value.blob_csid)
 const stored = computed(() => (item.value?.sizes || []).filter(s => s.stored))
 // How the page names this file: "image", "catalog card", "PDF", "3D model", or "file" when the kind isn't known (D151).
@@ -357,6 +364,8 @@ const noun = computed(() => kindWord(item.value?.kind))
 const largestStored = computed(() => stored.value.length ? stored.value[stored.value.length - 1] : null)
 const firstStored = computed(() => stored.value.map(s => s.stored!.fetched_at).sort()[0] || null)
 const lastServed = computed(() => stored.value.map(s => s.stored!.last_served).filter(Boolean).sort().reverse()[0] || null)
+// No sizes to show: nowhere, and no copy cached from when it was listed.
+const unknown = computed(() => nowhere.value && !stored.value.length)
 
 const cspaceCaption = computed(() => {
   switch (cs.value.state) {
@@ -415,6 +424,8 @@ const sync = computed<{text: string, differs: boolean} | null>(() => {
   return {text: `⚠ (${n} difference${n === 1 ? '' : 's'}: ${differing.join(', ')})`, differs: true}
 })
 
+// The line under the verdict says what to do. It never repeats "What the next refresh will do" (cs.next), which
+// "Serena and CollectionSpace" shows whenever CollectionSpace answered.
 interface Verdict {
   tone: 'served' | 'not' | 'depends'
   head: string
@@ -430,7 +441,9 @@ const verdict = computed<Verdict>(() => {
   if (!it.kind) {
     return {tone: 'not', head: 'Not served: not in the ETL list',
             why: `${refresh ? `Refresh ${refresh}'s` : 'The'} ETL list doesn't have this CSID, as a Blob or a Media record.`,
-            next: cs.value.next || 'Check the record in CollectionSpace: a change there shows here after the next refresh.'}
+            next: nowhere.value
+              ? 'Check what you looked up: Media look up takes a Blob CSID, a Media CSID, a URL or a path, not an identification number. A Media record\'s CSID is the last part of its address in CollectionSpace.'
+              : 'Check the record in CollectionSpace: a change there shows here after the next refresh.'}
   }
   const access = step('Access')
   if (access && access.ok === null) {
@@ -468,7 +481,7 @@ const verdict = computed<Verdict>(() => {
     const how = first.reason === 'media_deleted' ? 'soft-deleted' : 'gone'
     return {tone: 'not', head: `Not served: the Media record is ${how} in CollectionSpace`,
             why: `Serena has no cached copy${it.sizes.length === 1 ? ` of ${it.sizes[0].size}` : ''}, and a fetch would find the Media record ${how}.`,
-            next: cs.value.next || ''}
+            next: ''}
   }
   // The size's verdict is only "not served", which would repeat the heading (issue #208): a sentence for the reason,
   // else the failing check's outcome.
@@ -478,7 +491,7 @@ const verdict = computed<Verdict>(() => {
       || 'A request gets the unavailable image.'
     : ''
   return {tone: 'not', head: `Not served: ${first ? reasonOf(first.reason!) : 'see the sizes'}`,
-          why, next: cs.value.next || ''}
+          why, next: ''}
 })
 
 watch(museum, () => {
