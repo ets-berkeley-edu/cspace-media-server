@@ -3981,7 +3981,7 @@ deployed environment, straight to Serena and through the webapps-qa redirect. Be
   approved by a reviewer from Ops who didn't start the run): step 2 with production's campus name and one of PAHMA's
   real public Blob CSIDs (Media look up shows one), and step 3 on webapps once Ops' production rule is in place.
 
-## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request; steps 1 to 6 and 8 done on ucb-stage2 December 7 and 8, 2026)
+## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request; steps 1 to 8 done on ucb-stage2 December 7 and 8, 2026)
 
 What it checks: Serena serves audio files, as their original file only (design: Kinds, Audio; D312 to D315; MON-60).
 Video is still refused. A browser's `<audio>` player fetches the file from the signed CloudFront address in Range
@@ -4081,13 +4081,14 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Safari: a steady tone, 0:02 long, and seeking works; Chrome's Network tab showed Serena's `302`, then CloudFront's
   `206` for `Range: bytes=0-`; Chrome's own player played the address. The `about:blank` tab refused the player, as
   above, hence the local page.)
-- [ ] **7. After the signed address expires (optional, 35 minutes).** In the Chrome tab of step 6, pause the player,
+- [x] **7. After the signed address expires (optional, 35 minutes).** In the Chrome tab of step 6, pause the player,
   leave the tab open 35 minutes (a signed address lives 15 to 30 minutes), then drag the position back to the start
   and play. Expected: it plays; Chrome already has the whole file, which is small, so nothing is asked again. If the
   player shows an error instead, the Network tab shows CloudFront's `403` for a `206` asked after the address expired:
   that's the limit the design accepts for a large recording (D314); reloading the page plays it again. Note which
-  happened, and the WAV's size.
-- [ ] **8. Settings.** In the admin app, PAHMA's Settings. Expected: under Size limits, "Largest audio file fetched
+  happened, and the WAV's size. (December 8, 2026: it played, after more than 35 minutes paused, with no new request
+  in the Network tab: Chrome already had the whole WAV, 32,044 bytes. No `403`.)
+- [x] **8. Settings.** In the admin app, PAHMA's Settings. Expected: under Size limits, "Largest audio file fetched
   (MB)", 500, the default value. Any size limit an admin changed before this deploy still shows as changed, with its
   value (D315): if none was changed on ucb-stage2, say so here; the unit tests check it. (December 8, 2026: as
   expected. No size limit had been changed on ucb-stage2, only the placeholder image.)
