@@ -2961,7 +2961,8 @@ only a display problem: what Serena serves comes from the ETL's list, never from
 
 - [x] **1. Deploy.** Actions › Deploy › Run workflow, from `main`, with `ucb-stage2`. Expect the web and worker task
   definitions replaced for the new image tag, nothing else. Approve and deploy.
-- [ ] **2. Ticked.** In the admin app, signed in to PAHMA: Media look up for SERENA-TEST-020. In the "CollectionSpace
+- [ ] **2. Ticked.** In the admin app, signed in to PAHMA: Media look up for record SERENA-TEST-020's Media CSID
+  (`<020 media>`, from section 63's CSV: Media look up doesn't search by identification number). In the "CollectionSpace
   now" column, expect **Approved for web: Yes**, matching the ticked "Approved for public?" box on the Media record in
   PAHMA QA.
 - [ ] **3. Unticked.** In PAHMA QA, untick "Approved for public?" on that Media record and save. Look it up again in
@@ -3449,17 +3450,18 @@ deployed environment.
 
   Expected: `Created workflow_dispatch event for deploy.yml at main`. In the plan build's log, only the task
   definitions replaced for the new image and the services updated. Approve the apply.
-- **2. The video.** In the admin app, signed in to PAHMA: Media look up for SERENA-TEST-046. Expected, in the
+- **2. The video.** In the admin app, signed in to PAHMA: Media look up for `<046>` (record 046's Blob CSID, from
+  section 63's CSV: Media look up doesn't search by identification number). Expected, in the
   verdict box: **Not served: kind not served**, then "Serena doesn't serve videos yet: a request gets the unavailable
   image." (before, the second line was "not served"). In the "In Serena" panel's Details, the Kind check is marked as
   failing, "video: not served".
   (Audit of December 7, 2026: Superseded by section 78, step 2, which checks the same verdict for 046.)
-- **3. The audio file.** Media look up for SERENA-TEST-045. Expected: **Not served: kind not served**, then
+- **3. The audio file.** Media look up for `<045>`. Expected: **Not served: kind not served**, then
   "Serena doesn't serve audio files yet: a request gets the unavailable image." (once "audio files", never "audio
   file files"). Only before MON-60 is deployed: Serena serves audio since then, and section 78 checks 045 instead.
   (Audit of December 7, 2026: Superseded by MON-60 (pull request 275): audio is served now. Section 78, step 2 checks
   045.)
-- [ ] **4. Nothing else changed.** Media look up for SERENA-TEST-001, a public image. Expected: the same verdict as
+- [ ] **4. Nothing else changed.** Media look up for `<001>`, a public image. Expected: the same verdict as
   before this pull request (**Served**, or **Served (cached sizes only)**), with its second line unchanged.
 
 ## 71. The settings as one document, on ucb-stage2 (30 minutes, with Ops for step 3; after merging the pull request; done November 23, 2026, but for Ops' own edit in step 3)
@@ -3988,7 +3990,9 @@ answers them with `206` and the usual headers, and that the file plays. The unit
 content types, the size limit and the local stand-in for CloudFront; only a deployed environment shows CloudFront's
 answers and a real player. It uses section 63's records in PAHMA QA: `<045>` is record 045's Blob CSID (a public WAV,
 listed as audio), `<046>` record 046's (a public MP4, listed as video) and `<047>` record 047's (a WAV whose Media
-record isn't approved for web, so not listed). Media look up for SERENA-TEST-045 shows its Blob CSID, and so on.
+record isn't approved for web, so not listed). Take the CSIDs from section 63's CSV: Media look up doesn't search by
+identification number, and given `SERENA-TEST-045` it answers "Not served: not in the ETL list", since no record has
+that CSID.
 
 Run the commands from a checkout of `main` that has your `deploy/environments/ucb-stage2.local.conf`, signed in:
 
@@ -4006,14 +4010,14 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   worker task definitions replaced for the new image and their services updated: no Terraform change (the audio
   size limit is a starting value in each museum's configuration, in the image). A reviewer approves it, and it's
   applied.
-- [ ] **2. Media look up.** In the admin app, signed in to PAHMA, Media look up for SERENA-TEST-045. Expected: the
+- [ ] **2. Media look up.** In the admin app, signed in to PAHMA, Media look up for `<045>`. Expected: the
   Kind check passes, "audio file"; the sizes table has only the original; the verdict is **Served**, with "Serena
   has no copy yet: the next request fetches it from CollectionSpace and caches it." if no one has asked for it yet.
   The "In Serena" panel has no picture ("No cached copy in Serena" now, "Serena's copy can't be shown" once it's
   cached), and the original's link in the sizes table opens a dialog that says "An audio file: no preview." Then
-  SERENA-TEST-046: **Not served: kind not served**,
+  `<046>`: **Not served: kind not served**,
   "Serena doesn't serve videos yet: a request gets the unavailable image.", and the Kind check failing, "video: not
-  served". Then SERENA-TEST-047: **Not served: not in the ETL list**.
+  served". Then `<047>`: **Not served: not in the ETL list**.
 - [ ] **3. The audio file.** From anywhere (with `OPEN_IMAGES`, section 75, the image paths answer everyone), with
   Serena QA's campus name (`DOMAIN_NAME` in `ucb-stage2.local.conf`):
 
@@ -4084,3 +4088,32 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Then, a few days later, Past requests for PAHMA in production: any refusal of an audio file with "wrong content
   type" or "too large" names a type to add to the allowlist or a limit to raise; note it in MON-60.
+
+## 79. Media look up says an unknown CSID once, locally, then on ucb-stage2 (10 minutes; before merging the pull request, then with the next ucb-stage2 deploy)
+
+What it checks: Media look up, given a CSID that's neither in the ETL list nor in CollectionSpace, says so once and
+says that it takes a CSID, a URL or a path, not an identification number. Found on ucb-stage2 on December 8, 2026,
+looking up `SERENA-TEST-045` (an identification number, which Media look up reads as a CSID, since a CSID may be any
+1 to 64 letters, digits and hyphens): the page said "CollectionSpace has no Blob or Media record with this CSID
+either." twice, showed six sizes that all said "not listed" and "never", and a note about the Media record's fields
+for a record that doesn't exist. Also, for any look up, the line under the verdict no longer repeats "What the next
+refresh will do". serenade's T71 and the admin app's `recalls.test.ts` automate steps 1 and 2.
+
+On the local stack, from this pull request's branch (see "Testing a pull request locally" above), after
+`./serena etl pahma`, signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/, on **Media look
+up**:
+
+- [ ] **1. An identification number.** Look up `SERENA-TEST-045`. Expected: **Not served: not in the ETL list**;
+  under it, "Check what you looked up: Media look up takes a Blob CSID, a Media CSID, a URL or a path, not an
+  identification number. A Media record's CSID is the last part of its address in CollectionSpace."; no Last served or
+  First cached and no sizes; under **Serena and CollectionSpace**, only "CollectionSpace has no Blob or Media record
+  with this CSID either.", once on the page, with no "What the next refresh will do" and no note about the Media
+  record's fields; "Not in CollectionSpace" in the right-hand panel; and no heading under the field.
+- [ ] **2. A file Serena lists.** Look up the image's Medium URL that `./serena etl pahma` printed. Expected: as
+  before, **Served**, its sizes, the comparison table, "What the next refresh will do: Nothing has changed in
+  CollectionSpace since the last refresh." and the note on the Media record's fields. The sentence after "What the
+  next refresh will do" appears only once on the page.
+- [ ] **3. On ucb-stage2.** After the next deploy to ucb-stage2, in the admin app signed in to PAHMA: Media look up for
+  `SERENA-TEST-045`, as in step 1. Then for `<046>` (record 046's Blob CSID, section 63): **Not served: kind not
+  served**, then "Serena doesn't serve videos yet: a request gets the unavailable image.", with no line under the
+  verdict box, and "What the next refresh will do: …" once, under the comparison table.

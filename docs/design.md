@@ -1609,6 +1609,14 @@ their hashed names, with no CDN (D296).
     deleted or gone (the next refresh drops the Blob); it has another Blob (replaced since the last refresh: the next
     refresh lists the new one; otherwise the list still has both); it changed since the last refresh (the next refresh
     shows whether it's still public, and ends a recall if it isn't); or nothing changed (with what happens to a recall).
+    It's said once, under the comparison: the line under the verdict says what to do, and never repeats it (decided
+    December 8, 2026). The note that these are the Media record's fields only shows when there is a Media record.
+  - **An unknown CSID** (decided December 8, 2026). A CSID neither in the ETL list nor in CollectionSpace (often an
+    identification number, such as `SERENA-TEST-045`, which passes as a CSID: a CSID may be any 1 to 64 letters,
+    digits and hyphens) gets "Not served: not in the ETL list", then "Check what you looked up: Media look up takes a
+    Blob CSID, a Media CSID, a URL or a path, not an identification number…", and under "Serena and CollectionSpace"
+    only "CollectionSpace has no Blob or Media record with this CSID either.". It has no sizes and no last served or
+    first cached, unless Serena has a copy cached from when it was listed.
   - **Pictures** (D144). "In Serena" shows the largest cached copy; "In CollectionSpace now" the record's current
     largest size, never stored. Both come through the admin API with `no-store`; admins see recalled and restricted
     files too.

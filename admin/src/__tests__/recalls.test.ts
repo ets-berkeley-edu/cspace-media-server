@@ -205,6 +205,42 @@ describe('Media look up', () => {
     expect(wrapper.find('#lookup-heading').text()).toBe(`Media ${MEDIA}`) // no identification number to show (D153)
     wrapper.unmount()
   })
+
+  it('says once that an unknown CSID is nowhere, with no sizes, and that an identification number isn\'t a CSID', async () => {
+    const asked = 'SERENA-TEST-045'
+    const either = 'CollectionSpace has no Blob or Media record with this CSID either.'
+    fakeApi({[`GET /museums/pahma/lookup?q=${asked}`]: {body: {...RESULT, input: asked, items: [{
+      blob_csid: asked, media_csid: null, kind: null, access: null,
+      steps: [{check: 'In the ETL list', outcome: 'Not in the ETL list of the last ETL list update.', ok: false}],
+      sizes: ['original', 'Thumbnail'].map(size => ({size, served: false, reason: 'not_listed', verdict: 'not served', stored: null})),
+      cspace: {state: 'gone', next: either}}]}}})
+    const wrapper = await at(`/pahma/lookup?q=${asked}`, LookUp)
+    expect(wrapper.find('#lookup-verdict').text()).toContain('Not served: not in the ETL list')
+    expect(wrapper.find('#lookup-next').text()).toContain('not an identification number')
+    expect(wrapper.find('#lookup-next-refresh').text()).toBe(either)
+    expect(wrapper.text().split(either)).toHaveLength(2) // once
+    expect(wrapper.text()).not.toContain('What the next refresh will do')
+    expect(wrapper.text()).not.toContain('These are the Media record\'s fields only')
+    expect(wrapper.find('#lookup-sizes-box').exists()).toBe(false)
+    expect(wrapper.find('.stamps').exists()).toBe(false)
+    expect(wrapper.find('#lookup-heading').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('doesn\'t repeat what the next refresh will do under the verdict', async () => {
+    const next = 'CollectionSpace has it, but the ETL\'s rules left it out of the ETL list.'
+    fakeApi({[`GET /museums/pahma/lookup?q=${BLOB}`]: {body: {...RESULT, input: BLOB, items: [{...ITEM,
+      media_csid: null, kind: null, access: null, steps: ITEM.steps.slice(0, 1),
+      sizes: ITEM.sizes.map(s => ({...s, reason: 'not_listed'})),
+      cspace: {...CS, changed_since_refresh: false, next}}]}}})
+    const wrapper = await at(`/pahma/lookup?q=${BLOB}`, LookUp)
+    expect(wrapper.find('#lookup-next-refresh').text()).toBe(`What the next refresh will do: ${next}`)
+    expect(wrapper.text().split(next)).toHaveLength(2)
+    expect(wrapper.find('#lookup-next').text()).toBe('Check the record in CollectionSpace: a change there shows here after the next refresh.')
+    expect(wrapper.find('#lookup-sizes-box').exists()).toBe(true) // a cached copy: the sizes are kept
+    expect(wrapper.text()).toContain('These are the Media record\'s fields only')
+    wrapper.unmount()
+  })
 })
 
 describe('the file dialogs', () => {

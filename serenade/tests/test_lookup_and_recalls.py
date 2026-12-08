@@ -136,7 +136,9 @@ def test_t71_an_unknown_csid(driver: WebDriver, base_url: str) -> None:
     page.wait_for_answer(unknown)
     assert page.text_of(page.VERDICT).startswith("Not served: not in the ETL list")
     assert "Not in CollectionSpace" in page.text_of(page.CSPACE_PANEL)
-    assert "CollectionSpace has no Blob or Media record with this CSID either." in page.text_of(page.NEXT)
+    assert "not an identification number" in page.text_of(page.NEXT)
+    assert page.text_of(page.NEXT_REFRESH) == "CollectionSpace has no Blob or Media record with this CSID either."
+    assert page.count(page.SIZES_BOX) == 0
     assert page.count(page.HEADING) == 0
 
 
