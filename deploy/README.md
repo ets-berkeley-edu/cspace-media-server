@@ -316,7 +316,9 @@ one. Serena never changes or deletes it. Set it with `./serena aws settings set 
 the ARN goes only in SSM (and the `.local.conf`), never in a committed file. If the environment had its own certificate:
 - **Still on the load balancer** (stage 2): the next run moves the listener to `CERTIFICATE_ARN`'s and keeps Serena's
   own, saying so, since ACM won't delete a certificate in use; the run after deletes it (in the pipeline, a run that
-  changes only the image repositories and certificate).
+  changes only the image repositories and certificate). `DOMAIN_NAME` may change in the same run, to a name `CERTIFICATE_ARN`'s covers (stage 2, from its first name to
+  a campus name under DevOps's wildcard): Serena's own is kept under the name it was issued for until then
+  (`docs/testing-checklist.md`, section 81).
 - **Never used** (production's, requested but never validated): the next run deletes it (in the pipeline, that run
   changes only the registry), and the one after deploys the rest.
 3. With the simulator, the fake ETL calls the campus name from the private subnets, so its calls come from the NAT

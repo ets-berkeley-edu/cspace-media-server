@@ -1777,8 +1777,9 @@ their hashed names, with no CDN (D296).
     registry requests none, and the deploy goes on only if that certificate is issued and names `DOMAIN_NAME`, exactly
     or as a wildcard for it (one label). Serena never changes or deletes it: the deployer's ACM writes need the
     `project=serena` tag, which it doesn't have. A certificate Serena had requested before is deleted once the load
-    balancer no longer uses it (ACM refuses to delete one in use): the deploy that moves the listener keeps it, the
-    next one deletes it. DevOps's certificate must be one ACM issued, not one imported, which ACM doesn't renew. The
+    balancer no longer uses it (ACM refuses to delete one in use): the deploy that moves the listener keeps it, under
+    the name it was issued for even when `DOMAIN_NAME` changes in the same deploy, and the next one deletes it. QA
+    moved that way from its first name to a campus name the wildcard covers (decided December 8, 2026). DevOps's certificate must be one ACM issued, not one imported, which ACM doesn't renew. The
     load balancer takes HTTPS only (TQ5), and HTTP/1.1 only (D309, decided November 22, 2026):
     HTTP/2 had been turned off on `ucb-stage2`'s load balancer outside Terraform, as UC Berkeley's Operations did on
     the BMU's, and the next deploy planned to turn it back on; `enable_http2 = false` keeps it off in every shared

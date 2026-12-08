@@ -913,6 +913,7 @@ aws_() {
     *"--query Certificate.Status"*) [ "$STATUS" != missing ] || return 254; echo "$STATUS" ;;
     *SubjectAlternativeNames*) echo "$NAMES" ;;
     *InUseBy*) echo "$IN_USE" ;;
+    *"--query Certificate.DomainName"*) echo "$OWN_NAME" ;;
     *) echo "unexpected: aws $*" >&2; return 1 ;;
   esac
 }
@@ -924,7 +925,7 @@ def run_certificate(body: str, **env: str) -> subprocess.CompletedProcess[str]:
     functions = "\n".join(shell_function(aws_sh, name) for name in CERT_FUNCTIONS)
     values = {"CERTIFICATE_ARN": CERT_ARN, "DOMAIN_NAME": "media.museum.example.edu", "AWS_REGION": "us-west-2",
               "ACCOUNT_ID": "123456789012", "STATUS": "ISSUED", "NAMES": "*.museum.example.edu", "IN_USE": "0",
-              "OWN": "", **env}
+              "OWN": "", "OWN_NAME": "media.museum.example.edu", **env}
     # The functions are this repository's own deploy/aws.sh, not outside input; run where a file named like a
     # certificate's name would show a wildcard being expanded.
     return subprocess.run(["bash", "-c", f"{CERT_FAKES}{functions}\n{body}"], env={**os.environ, **values},  # noqa: S603, S607
@@ -989,6 +990,15 @@ def test_the_registrys_own_certificate_goes_only_once_unused(arn: str, own: str,
     assert f"domain={domain}\n" in result.stdout
     assert f"listener={arn or own}\n" in result.stdout  # the listener always takes CERTIFICATE_ARN when it's set
     assert ("next deploy deletes Serena's own" in result.stderr) is note
+
+
+def test_a_new_name_keeps_the_registrys_certificate_in_use_under_its_own_name() -> None:
+    """An environment moving to a name CERTIFICATE_ARN covers (stage 2, from its own name to the campus one): the
+    registry keeps its certificate under the old name, since a new one would replace it while the listener uses it."""
+    result = run_certificate('echo "domain=$(registry_domain)"', CERTIFICATE_ARN=CERT_ARN, OWN=OWN_ARN, IN_USE="1",
+                             DOMAIN_NAME="media-qa.museum.example.edu", OWN_NAME="media.other.example.net")
+    assert result.returncode == 0, result.stderr
+    assert "domain=media.other.example.net\n" in result.stdout
 
 
 def test_waf_descriptions_are_ones_waf_accepts() -> None:

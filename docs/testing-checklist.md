@@ -4212,3 +4212,85 @@ On ucb-stage2, after the deploy:
 - [ ] **8. After 10 minutes.** Look it up again. Expected: no remembered failure; for 040's original, Media look up
   says it's served and the next request fetches it, which then fails again (the code can't tell a wrong content type
   before it asks). Note what it said.
+
+## 81. Serena QA moves to its campus name under DevOps's wildcard, on ucb-stage2 (45 minutes, with Ops as reviewers and for the webapps-qa rule; after merging the pull request)
+
+What it checks: stage 2 moves from the name it was first given to a campus name under DevOps's wildcard certificate,
+the one production uses (D310): its load balancer takes the wildcard in place of Serena's own certificate, and the
+registry keeps Serena's own certificate, under its old name, until a later deploy deletes it. The unit test checks
+the name the registry keeps; only a deploy shows the plan. The load balancer takes one certificate, so the old name
+stops working for HTTPS once the deploy applies: its three clients move to the new name right after it, in the same
+sitting (steps 3 to 5). Below, `<old name>` is stage 2's present `DOMAIN_NAME`, `<new name>` the campus name, whose
+DNS record already points at the load balancer (check with `dig +short <new name>`), and `<001>` record 001's Blob
+CSID (section 63).
+
+Run the commands from a checkout of `main` that has your `deploy/environments/ucb-stage2.local.conf`, signed in:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. Settings.** Read production's `CERTIFICATE_ARN` (DevOps's wildcard, in the same account and region as
+  stage 2), then give stage 2 that certificate and the new name, and bring `ucb-stage2.local.conf` up to date:
+
+  ```bash
+  cd <your clone> && ./serena aws settings show --env ucb-prod | grep CERTIFICATE_ARN
+  ```
+
+  ```bash
+  cd <your clone> && ./serena aws settings set --env ucb-stage2 CERTIFICATE_ARN <production's CERTIFICATE_ARN>
+  ```
+
+  ```bash
+  cd <your clone> && ./serena aws settings set --env ucb-stage2 DOMAIN_NAME <new name>
+  ```
+
+  ```bash
+  cd <your clone> && ./serena aws settings pull --env ucb-stage2
+  ```
+
+  Expected: `settings show --env ucb-stage2` lists both. Nothing in AWS changes until the deploy.
+- [ ] **2. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+
+  ```bash
+  cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
+  ```
+
+  Expected, in the plan the reviewer reads: the log says "the load balancer still uses Serena's own certificate. This
+  deploy moves it to CERTIFICATE_ARN's"; the registry's certificate is unchanged (not replaced: a replacement means
+  the registry was given the new name, and the apply would stop when ACM refuses to delete a certificate in use); the
+  HTTPS listener updated in place, its `certificate_arn` changing to DevOps's; the `url` and `load_balancer_url`
+  outputs changing to the new name; anything else comes only from a new image. A reviewer approves it, and it's
+  applied.
+- [ ] **3. The ETL.** On the QA ETL server, as `app_cspace`, in `~/pipeline-config.sh`, set
+  `SERENA_BASE_URL="https://<new name>"` (as in `cspace-solr-ucb`'s `pipeline-config-qa.sh`), before the night's ETL
+  run. Check with `grep SERENA_BASE_URL ~/pipeline-config.sh`.
+- [ ] **4. PAHMA's QA Glimmer.** On its server, as `ssm-user`, in the vhost's active `SetEnv IMAGESERVER_URL` line
+  (the one `ucb_utils/imageserver-switch.sh status` shows), change `<old name>` to `<new name>`, keeping
+  `/pahma/imageserver`, restart the app as `imageserver-switch.sh` does, load any page, and check with
+  `imageserver-switch.sh status`: the running app's value names the new name.
+- [ ] **5. The webapps-qa redirect.** Ops (or Richard, with Ops' agreement) changes the host in the action of the
+  priority 10 rule on webapps-qa's load balancer (section 75, step 7; MON-34) from `<old name>` to `<new name>`.
+- [ ] **6. Checks.** From anywhere:
+
+  ```bash
+  cd <your clone> && curl -s https://<new name>/health; echo; curl -sS -o /dev/null https://<old name>/health
+  ```
+
+  Expected: `ok`, then curl refusing the old name with a certificate name error (exit code 60). Then
+  through webapps-qa:
+
+  ```bash
+  cd <your clone> && curl -sIL https://<webapps-qa's address>/pahma/imageserver/blobs/<001>/derivatives/Medium/content | grep -iE '^HTTP|^location|^content-type'
+  ```
+
+  Expected: `302` to `https://<new name>/pahma/imageserver/…`, `302` to Serena QA's CloudFront address, `200`
+  `image/jpeg`. In PAHMA's QA Glimmer, a record's images load, and the page source links to the new name. The next
+  morning, on the QA ETL server, `grep 'Serena pahma' /cspace/solr_logs/pahma.serena.log | tail -3` shows `updated`
+  for the night, and the admin app's Refreshes page shows the refresh.
+- [ ] **7. The old certificate.** Start the Deploy workflow for `ucb-stage2` again. Expected: the plan deletes only
+  Serena's own certificate (the run that changes only the image repositories and certificate); approved and applied.
+  `./serena aws status --env ucb-stage2` still answers on the new name.
+- [ ] **8. The old name's DNS record.** The new name is a CNAME to the old one. Ask DevOps to point it straight at the
+  load balancer (the name ending in `elb.amazonaws.com` that `dig +short <old name>` shows) before the old record is
+  removed: removing the old one first would take the new name with it.
