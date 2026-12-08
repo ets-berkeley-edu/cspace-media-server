@@ -4132,7 +4132,7 @@ up**:
   served**, then "Serena doesn't serve videos yet: a request gets the unavailable image.", with no line under the
   verdict box, and "What the next refresh will do: …" once, under the comparison table.
 
-## 80. Media look up says when a failed fetch holds a size back, locally, then on ucb-stage2 (20 minutes in each, and a 10-minute wait; before merging the pull request, then with the next ucb-stage2 deploy, with Ops as reviewers)
+## 80. Media look up says when a failed fetch holds a size back, locally, then on ucb-stage2 (20 minutes in each, and a 10-minute wait; before merging the pull request, then with the next ucb-stage2 deploy, with Ops as reviewers; steps 1 to 5 done locally December 8, 2026)
 
 What it checks: when a fetch fails in a way that would repeat (cspace error, no file, wrong content type, too large,
 not decodable, Media record gone or soft-deleted), the web task that tried remembers it for 10 minutes and answers
@@ -4146,7 +4146,7 @@ the local stack and a deployed environment show the table created and the two wo
 On the local stack, from this pull request's branch (see "Testing a pull request locally" above), after
 `./serena etl pahma`, signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/:
 
-- [ ] **1. A file CollectionSpace can't return.** In **Media look up**, look up the image's Medium URL that
+- [x] **1. A file CollectionSpace can't return.** In **Media look up**, look up the image's Medium URL that
   `./serena etl pahma` printed, and note its Blob CSID (`<blob>`) and Media CSID (`<media>`) from the "In Serena"
   panel's Details. Expected: **Served**, "Serena has no copy yet…" (if it says it has a cached copy, pick another
   image from the ETL list). Then leave its Media record with no file in the simulator, and ask for a size Serena hasn't
@@ -4160,25 +4160,29 @@ On the local stack, from this pull request's branch (see "Testing a pull request
   curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Small/content
   ```
 
-  Expected: `302` to `…/pahma/unavailable.svg`.
-- [ ] **2. Media look up, one size.** Look up `/pahma/imageserver/blobs/<blob>/derivatives/Small/content`. Expected:
+  Expected: `302` to `/unavailable/pahma.svg` (locally, Serena serves the unavailable image itself). (December 8,
+  2026: as expected.)
+- [x] **2. Media look up, one size.** Look up `/pahma/imageserver/blobs/<blob>/derivatives/Small/content`. Expected:
   **Not served: no file**; "Serena's last fetch of the Small size failed at <time> UTC: a request gets the unavailable
   image without asking CollectionSpace again."; under it, "Serena asks CollectionSpace again for a request after
   <time 10 minutes later> UTC. Past requests shows the failed request."; in the sizes table, Small's Why not is "no
-  file, until <that time>". Past requests shows the request Unserved, "no file".
-- [ ] **3. Media look up, every size.** Look up `<blob>`. Expected: **Served, but a fetch failed**, "Serena's last fetch
+  file, until <that time>". Past requests shows the request Unserved, "no file". (December 8, 2026: as expected,
+  failed at 18:43:35 UTC, asked again after 18:53:35 UTC; Past requests had the request, Unserved, no file, Small,
+  image.)
+- [x] **3. Media look up, every size.** Look up `<blob>`. Expected: **Served, but a fetch failed**, "Serena's last fetch
   of Small failed (no file): a request for it gets the unavailable image. The other sizes are served.", and when
-  Serena asks again. Sizes: Small "No", "no file, until …"; the others "Yes".
-- [ ] **4. After 10 minutes.** Look up the Small path again. Expected: **Served**, "Serena has no copy yet: the next
+  Serena asks again. Sizes: Small "No", "no file, until …"; the others "Yes". (December 8, 2026: as expected, 5 of
+  6 sizes served.)
+- [x] **4. After 10 minutes.** Look up the Small path again. Expected: **Served**, "Serena has no copy yet: the next
   request fetches it…" (the memory has expired; the record still has no file, so a request would fail and be
-  remembered again).
-- [ ] **5. The table.** The app's log has nothing that says "fetch failure not recorded" or "not read":
+  remembered again). (December 8, 2026: as expected, with no "until".)
+- [x] **5. The table.** The app's log has nothing that says "fetch failure not recorded" or "not read":
 
   ```bash
   ./serena logs web 2>&1 | grep -E 'fetch failure not (recorded|read)'
   ```
 
-  Expected: no lines (press Ctrl-C).
+  Expected: no lines (press Ctrl-C). (December 8, 2026: none.)
 
 On ucb-stage2, after the deploy:
 
