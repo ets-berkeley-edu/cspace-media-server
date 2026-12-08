@@ -19,7 +19,9 @@
           </button>
         </td>
         <td>{{ size.served ? 'Yes' : 'No' }}</td>
-        <td>{{ size.reason ? reasonOf(size.reason) : '' }}</td>
+        <td>
+          {{ size.reason ? reasonOf(size.reason) : '' }}<template v-if="size.fetch_failure">, until {{ when(size.fetch_failure.until) }}</template>
+        </td>
         <td>{{ size.stored ? `${size.stored.content_type}, ${bytes(size.stored.size)}` : '—' }}</td>
         <td>{{ size.stored?.last_served ? when(size.stored.last_served) : '—' }}</td>
         <td>{{ size.stored ? when(size.stored.fetched_at) : '—' }}</td>

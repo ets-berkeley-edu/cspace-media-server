@@ -32,8 +32,12 @@ AUDIT = Table("audit", sort_key="sk")  # pk <tenant>, sk <time>#<admin>#<random>
 ADMIN_SESSIONS = Table("admin-sessions", ttl_attribute="expires_at")  # pk SHA-256 of the session's token
 # pk <tenant>, sk <YYYY-MM-DD>, UTC: one museum's requests in one day, cache hits and misses (issue #96)
 REQUEST_COUNTS = Table("request-counts", sort_key="sk")
+# pk <tenant>#<blob CSID>#<derivative>, as the cache index: a fetch failure a web task remembers, for Media look up
+# (MON-64)
+FETCH_FAILURES = Table("fetch-failures", ttl_attribute="expires_at")
 
-ALL = (SERVABILITY, RECALLS, REFRESHES, SETTINGS, ALERTS, CACHE_INDEX, AUDIT, ADMIN_SESSIONS, REQUEST_COUNTS)
+ALL = (SERVABILITY, RECALLS, REFRESHES, SETTINGS, ALERTS, CACHE_INDEX, AUDIT, ADMIN_SESSIONS, REQUEST_COUNTS,
+       FETCH_FAILURES)
 
 
 def full_name(prefix: str, table: Table) -> str:

@@ -86,7 +86,7 @@ data "aws_iam_policy_document" "web" {
   statement {
     sid     = "TablesReadWrite"
     actions = concat(local.table_read, local.table_write)
-    resources = flatten([for t in ["recalls", "settings", "cache-index", "refreshes", "alerts", "admin-sessions"] :
+    resources = flatten([for t in ["recalls", "settings", "cache-index", "refreshes", "alerts", "admin-sessions", "fetch-failures"] :
     local.table_arns[t]])
   }
 

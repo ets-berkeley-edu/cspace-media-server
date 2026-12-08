@@ -241,7 +241,7 @@ def create_router() -> APIRouter:
         museum = museum_of(request, session.tenant)
         try:
             return explain(museum, q, t.store, t.refreshes, t.cspace.get(museum.key) if t.cspace else None,
-                           services(request).museums, t.museum_settings.get(museum).placeholder_media_csid)
+                           services(request).museums, t.museum_settings.get(museum).placeholder_media_csid, t.clock())
         except LookupProblem as problem:
             raise HTTPException(422, str(problem)) from problem
 

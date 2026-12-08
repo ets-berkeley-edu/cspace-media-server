@@ -363,6 +363,9 @@ export interface LookupSize {
   reason: string | null
   verdict: string
   stored: {fetched_at: string, last_served: string | null, size: number, content_type: string} | null
+  // The last fetch failed in a way a web task remembers: not served, and CollectionSpace isn't asked again until
+  // `until` (MON-64).
+  fetch_failure?: {failed_at: string, until: string} | null
 }
 
 /** What CollectionSpace says now about the item's Media record (D139 to D141). */

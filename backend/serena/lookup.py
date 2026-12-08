@@ -6,16 +6,18 @@ and for each size the verdict a request gets (servability.decide, with no signed
 when it was first stored and when it was last served (the cache index, to the day). Beside that, what CollectionSpace
 says now about the Media record (D139): whether it exists, its Blob, when it last changed and the museum's lookup
 fields (D140), with a sentence on what the next refresh will do (D141). Serena's verdict never depends on that call;
-when CollectionSpace can't be reached, the page says so. The admin's text may hold a PDF link suffix (a visitor's
+when CollectionSpace can't be reached, the page says so. A size without a cached copy whose last fetch failed in a
+way a web task remembers is not served until the task asks CollectionSpace again (fetch_failures, MON-64). The
+admin's text may hold a PDF link suffix (a visitor's
 email address): only paths.log_path()'s version of it is shown, and nothing of it is logged."""
 from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
-from . import cache_index, paths
+from . import cache_index, fetch_failures, paths
 from .csid import is_csid
 from .cspace.client import CSpaceClient, CSpaceError, MediaRecord, MediaState
 from .museum import SERVED_KINDS, Museum
@@ -42,8 +44,10 @@ def _step(check: str, outcome: str, ok: bool | None) -> dict[str, Any]:
 
 def explain(museum: Museum, text: str, store: Store, refreshes: Refreshes,
             cspace: CSpaceClient | None = None, museums: dict[str, Museum] | None = None,
-            placeholder_media: str | None = None) -> dict[str, Any]:
-    """`placeholder_media`: the Media record named for the museum's placeholder image on the Settings page (D166)."""
+            placeholder_media: str | None = None, now: datetime | None = None) -> dict[str, Any]:
+    """`placeholder_media`: the Media record named for the museum's placeholder image on the Settings page (D166).
+    `now`: the time a remembered fetch failure is compared with (MON-64)."""
+    now = now or datetime.now(UTC)
     text = text.strip()
     if not text:
         raise LookupProblem("Give a file's URL or path, a Blob CSID or a Media CSID.")
@@ -82,7 +86,7 @@ def explain(museum: Museum, text: str, store: Store, refreshes: Refreshes,
             raise LookupProblem("That isn't a CSID, a URL or a path.")
         blobs = _blobs_of(store, museum, text)
     latest = refreshes.latest_updated(museum.key)
-    items = [_blob(museum, blob, sizes, store, placeholder_media) for blob in blobs]
+    items = [_blob(museum, blob, sizes, store, now, placeholder_media) for blob in blobs]
     asked: dict[str, MediaRecord] = {}
     for item in items:
         item["cspace"] = _cspace(museum, item, store, cspace, latest, asked)
@@ -199,7 +203,7 @@ def _next(listed: bool, blob: str, noun: str, record: MediaRecord, changed: bool
     return "Nothing has changed in CollectionSpace since the last refresh."
 
 
-def _blob(museum: Museum, blob: str, sizes: list[str | None], store: Store,
+def _blob(museum: Museum, blob: str, sizes: list[str | None], store: Store, now: datetime,
           placeholder_media: str | None = None) -> dict[str, Any]:
     record = store.servability(museum.key, blob)
     steps = []
@@ -237,10 +241,10 @@ def _blob(museum: Museum, blob: str, sizes: list[str | None], store: Store,
         sizes = [s for s in sizes if s is None] or sizes  # derivatives of a PDF, 3D or audio file are never served
     return {"blob_csid": blob, "media_csid": record.media_csid if record else None,
             "kind": record.kind if record else None, "access": record.access if record else None,
-            "steps": steps, "sizes": [_size(museum, blob, size, store, placeholder_media) for size in sizes]}
+            "steps": steps, "sizes": [_size(museum, blob, size, store, now, placeholder_media) for size in sizes]}
 
 
-def _size(museum: Museum, blob: str, size: str | None, store: Store,
+def _size(museum: Museum, blob: str, size: str | None, store: Store, now: datetime,
           placeholder_media: str | None = None) -> dict[str, Any]:
     decision = decide(museum, paths.BlobRequest(museum.key, blob, size), store,  # no signed link
                       placeholder_media=placeholder_media)
@@ -250,11 +254,21 @@ def _size(museum: Museum, blob: str, size: str | None, store: Store,
     entry = cache_index.lookup(store, museum.key, blob, size)
     stored = ({"fetched_at": entry.fetched_at, "last_served": entry.last_served, "size": entry.size,
                "content_type": entry.content_type} if entry else None)
-    if reason is not None:
+    failure = None
+    if reason is None and stored is None:
+        # A web task remembers the last fetch failed: it answers with that reason, without asking CollectionSpace,
+        # until `until` (MON-64). Another task may ask sooner; if that fetch works, the size is cached.
+        failure = fetch_failures.lookup(store, museum.key, blob, size, now)
+        if failure is not None:
+            reason = failure.reason
+    if failure is not None:
+        verdict = "not served: the last fetch failed"
+    elif reason is not None:
         verdict = "not served"
     elif stored:
         verdict = "served from the cached copy"
     else:
         verdict = "served: would be fetched on the next request"
     return {"size": size or "original", "served": reason is None, "reason": reason.value if reason else None,
-            "verdict": verdict, "stored": stored}
+            "verdict": verdict, "stored": stored,
+            "fetch_failure": {"failed_at": failure.failed_at, "until": failure.until} if failure else None}
