@@ -271,6 +271,12 @@ museum; the values for production are to be confirmed (see Open questions).
   usually has the whole file within seconds. A longer life for audio alone was set aside: a recall would then take
   longer than the 1 to 2 hours it may (see Signed URLs). Testing checklist section 78 checks playback on ucb-stage2.
   CORS needs no change (D205): a plain `<audio>` element doesn't need it, and `<audio crossorigin>` gets it.
+- **PAHMA's portal doesn't play audio through the imageserver (found December 8, 2026).** Glimmer's PAHMA pages play
+  audio and video from the portal's own `/cspace-services/blobs/<blob CSID>/content` path (`render_audio_csid` and
+  `render_video_csid` in Glimmer's PAHMA helpers), which goes to CollectionSpace without the legacy imageserver. That
+  is why the access logs show no Range requests. So serving audio changes nothing on those pages until Glimmer links
+  to the imageserver URLs (`…/pahma/imageserver/blobs/<blob CSID>/content`), on Glimmer's own timeline; Serena serves
+  audio to any client that uses them.
 - **An admin's size limits saved before audio was served (D315).** The Settings table keeps an admin's size limits
   as one set, by kind. A set saved before audio was served has no audio limit: the starting value fills it in, kind
   by kind, so the admin's other limits and settings still apply (without that, the whole set would fail its check and
@@ -2195,7 +2201,13 @@ The F numbers follow the team's list of follow-ups.
   requests, and at most 0.28% of requests (the `/content` requests, mostly PAHMA's, none over 92 MB); splitting
   those by kind needs a real ETL list. Audio was settled December 7, 2026: served, as its original file (see Kinds,
   Audio). Video would bring larger files and players that depend on Range requests, so its signed URLs' life would
-  need the same look.
+  need the same look. Found December 8, 2026: PAHMA's portal plays video (and audio) through its own
+  `/cspace-services/…` path, not the imageserver (see Kinds, Audio), and that path answers Range requests: a film there
+  of 51 minutes and 191 MB can be played from any point. So none of Glimmer's video playback reaches the imageserver
+  today, and serving video matters only for a client that links to the imageserver URLs (Glimmer, if it moves to
+  them). Before serving it: the signed URL's life (15 to 30 minutes, shorter than such a film, so a seek after it
+  expires gets CloudFront's `403`), the wait on a miss (the `302` comes only once the whole file is stored; see Image
+  fetch), and a size limit for video.
 - **URL forms in use.** Confirm from the access logs which URL shapes and derivative names are requested, and which
   clients use the legacy imageserver. This sets each museum's exact list of sizes. The logs (November 3, 2026;
   `docs/access-log-analysis.md`): Small and FullHD are unused at every museum, and UCJEPS and the Botanical Garden
