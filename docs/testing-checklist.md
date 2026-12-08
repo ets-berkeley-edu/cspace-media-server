@@ -3979,7 +3979,7 @@ deployed environment, straight to Serena and through the webapps-qa redirect. Be
   approved by a reviewer from Ops who didn't start the run): step 2 with production's campus name and one of PAHMA's
   real public Blob CSIDs (Media look up shows one), and step 3 on webapps once Ops' production rule is in place.
 
-## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request)
+## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request; steps 1 to 6 and 8 done on ucb-stage2 December 7 and 8, 2026)
 
 What it checks: Serena serves audio files, as their original file only (design: Kinds, Audio; D312 to D315; MON-60).
 Video is still refused. A browser's `<audio>` player fetches the file from the signed CloudFront address in Range
@@ -3996,7 +3996,7 @@ Run the commands from a checkout of `main` that has your `deploy/environments/uc
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+- [x] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
 
   ```bash
   cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
@@ -4005,16 +4005,19 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: `Created workflow_dispatch event for deploy.yml at main`. In the plan the reviewer reads, only the web and
   worker task definitions replaced for the new image and their services updated: no Terraform change (the audio
   size limit is a starting value in each museum's configuration, in the image). A reviewer approves it, and it's
-  applied.
-- [ ] **2. Media look up.** In the admin app, signed in to PAHMA, Media look up for SERENA-TEST-045. Expected: the
+  applied. (December 7, 2026: approved and applied, with MON-61's fix in the same image. A second run a few hours
+  later planned no changes, so its apply was skipped.)
+- [x] **2. Media look up.** In the admin app, signed in to PAHMA, Media look up for SERENA-TEST-045. Expected: the
   Kind check passes, "audio file"; the sizes table has only the original; the verdict is **Served**, with "Serena
   has no copy yet: the next request fetches it from CollectionSpace and caches it." if no one has asked for it yet.
   The "In Serena" panel has no picture ("No cached copy in Serena" now, "Serena's copy can't be shown" once it's
   cached), and the original's link in the sizes table opens a dialog that says "An audio file: no preview." Then
   SERENA-TEST-046: **Not served: kind not served**,
   "Serena doesn't serve videos yet: a request gets the unavailable image.", and the Kind check failing, "video: not
-  served". Then SERENA-TEST-047: **Not served: not in the ETL list**.
-- [ ] **3. The audio file.** From anywhere (with `OPEN_IMAGES`, section 75, the image paths answer everyone), with
+  served". Then SERENA-TEST-047: **Not served: not in the ETL list**. (December 8, 2026: as expected, looked up by
+  Blob CSID. 045's file was already cached, so its "In Serena" panel said "Serena's copy can't be shown", and the
+  sizes table had the original only, `audio/x-wav`, 31 KB. 047's Details also showed Approved for web: No.)
+- [x] **3. The audio file.** From anywhere (with `OPEN_IMAGES`, section 75, the image paths answer everyone), with
   Serena QA's campus name (`DOMAIN_NAME` in `ucb-stage2.local.conf`):
 
   ```bash
@@ -4026,8 +4029,12 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   allowlist: note the one CollectionSpace stored), `content-length` the WAV's size, `cache-control: private,
   max-age=900` and `access-control-allow-origin: *`. The first request may take a few seconds: it's the miss that
   fetches the file. A second run gives the same answers at once. In the admin app's Past requests, the two requests
-  show as served, the first from CollectionSpace and the second from the cache.
-- [ ] **4. A Range request.** The `206` an audio player gets. Take the signed address from Serena's `302` into a
+  show as served, the first from CollectionSpace and the second from the cache. (December 7, 2026: as expected,
+  `audio/x-wav`, 32,044 bytes; the first request, the miss, took 0.89 s, the second 0.18 s. The first try that
+  evening got the unavailable image, Past requests saying "cspace error": PAHMA QA's storage had lost every test
+  record's file. They were uploaded again, which gave each a new Blob CSID. December 8, 2026: Past requests showed
+  045's new Blob CSID fetched from CollectionSpace on its first request, then served from the cache.)
+- [x] **4. A Range request.** The `206` an audio player gets. Take the signed address from Serena's `302` into a
   shell variable (it works for whoever holds it until it expires, so don't paste it into a ticket or a chat), then
   ask CloudFront for the first kilobyte:
 
@@ -4042,20 +4049,23 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: `HTTP/2 206`, `content-range: bytes 0-1023/<the WAV's size>`, `content-length: 1024`, the same
   `content-type` as step 3, `cache-control: private, max-age=900` and `access-control-allow-origin: *`. Then the same
   with `-H 'Range: bytes=-100'` (the last 100 bytes): `206`, `content-range: bytes <size-100>-<size-1>/<size>`. Then
-  `unset loc`.
-- [ ] **5. Refused.** Each of these, with the same `curl -sIL … | grep …` as step 3:
+  `unset loc`. (December 7, 2026: as expected, `content-range: bytes 0-1023/32044`, then
+  `bytes 31944-32043/32044`.)
+- [x] **5. Refused.** Each of these, with the same `curl -sIL … | grep …` as step 3:
   - `…/blobs/<045>/derivatives/Medium/content` (a derivative of an audio file);
   - `…/blobs/<046>/content` (the video);
   - `…/blobs/<047>/content` (the unapproved WAV).
 
   Expected for each: `302` to `…/pahma/unavailable.svg` with `cache-control: no-store` and
   `access-control-allow-origin: *`, then `200`, `content-type: image/svg+xml`. In Past requests, Unserved, their
-  reasons: no derivatives for kind, kind not served and not listed, in that order.
-- [ ] **6. Playback in a browser.** In Chrome, open a new tab at `about:blank` (it has no Content-Security-Policy to
-  get in the way), open the developer tools' Network tab, and run in the Console:
+  reasons: no derivatives for kind, kind not served and not listed, in that order. (December 7, 2026: as expected.)
+- [x] **6. Playback in a browser.** Make a local page that holds only a player for 045, a file named
+  `audio-045.html` with this one line, and open it in Chrome (File › Open File…) with the developer tools' Network
+  tab open. A local page is used because a tab at `about:blank` may refuse the player: in one Chrome it had a
+  Content-Security-Policy (`media-src blob: data: 'self'`) and required Trusted Types for `innerHTML`.
 
-  ```js
-  document.body.innerHTML = '<audio controls src="https://<Serena QA\'s campus name>/pahma/imageserver/blobs/<045>/content"></audio>'
+  ```html
+  <!DOCTYPE html><title>045</title><audio controls src="https://<Serena QA's campus name>/pahma/imageserver/blobs/<045>/content"></audio>
   ```
 
   Press play. Expected: the player shows the recording's length and plays it (record 045 is the generated WAV
@@ -4063,7 +4073,10 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   `206`, whose request headers include `Range: bytes=0-`. Drag the player's position to the middle and play: it goes
   on from there (another `206` if the browser didn't have that part yet). Then the same in Safari, which plays media
   only from servers that answer Range requests: it should play too. Also open the address itself in a tab:
-  Chrome's own player plays it. Note anything else that happens.
+  Chrome's own player plays it. Note anything else that happens. (December 8, 2026: as expected in Chrome and
+  Safari: a steady tone, 0:02 long, and seeking works; Chrome's Network tab showed Serena's `302`, then CloudFront's
+  `206` for `Range: bytes=0-`; Chrome's own player played the address. The `about:blank` tab refused the player, as
+  above, hence the local page.)
 - [ ] **7. After the signed address expires (optional, 35 minutes).** In the Chrome tab of step 6, pause the player,
   leave the tab open 35 minutes (a signed address lives 15 to 30 minutes), then drag the position back to the start
   and play. Expected: it plays; Chrome already has the whole file, which is small, so nothing is asked again. If the
@@ -4072,7 +4085,8 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   happened, and the WAV's size.
 - [ ] **8. Settings.** In the admin app, PAHMA's Settings. Expected: under Size limits, "Largest audio file fetched
   (MB)", 500, the default value. Any size limit an admin changed before this deploy still shows as changed, with its
-  value (D315): if none was changed on ucb-stage2, say so here; the unit tests check it.
+  value (D315): if none was changed on ucb-stage2, say so here; the unit tests check it. (December 8, 2026: as
+  expected. No size limit had been changed on ucb-stage2, only the placeholder image.)
 - [ ] **9. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
   approved by a reviewer from Ops who didn't start the run): step 1; steps 3, 4 and 6 with production's campus name
   and one of PAHMA's real public audio Blobs, which this lists (if it lists none, PAHMA has no public audio, and
