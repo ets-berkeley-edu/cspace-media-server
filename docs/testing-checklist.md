@@ -3695,7 +3695,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   record, if PAHMA has one listed; step 5 on PAHMA's production portal once it points at Serena; step 6 on webapps
   with Ops' production rule.
 
-## 77. A line break in an image path gets the unavailable image, on ucb-stage2, then ucb-prod (10 minutes in each; after merging the pull request)
+## 77. A line break in an image path gets the unavailable image, on ucb-stage2, then ucb-prod (10 minutes in each; after merging the pull request; steps 1 to 3 done on ucb-stage2 December 7, 2026)
 
 What it checks: a path under `/<tenant>/imageserver/` with an encoded line break (`%0a`, alone or in `%0d%0a`) is
 refused like any other path Serena doesn't serve: a `302` to the museum's unavailable image, logged as `unknown_path`
@@ -3704,15 +3704,16 @@ ending in a line break was handled as the path without it (MON-61). The unit tes
 deployed environment, straight to Serena and through the webapps-qa redirect. Below, `<001>` is record 001's Blob CSID
 (section 63).
 
-- [ ] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+- [x] **1. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
 
   ```bash
   cd <your clone> && git switch main && git pull origin main && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
   ```
 
   Expected, in the plan the reviewer reads: only the web and worker task definitions replaced for the new image and
-  the two services updated. A reviewer approves it, and it's applied.
-- [ ] **2. Straight to Serena QA.** From anywhere, with Serena QA's campus name (`DOMAIN_NAME` in
+  the two services updated. A reviewer approves it, and it's applied. (December 7, 2026: deployed together with audio,
+  section 78, at a21dd18, and applied. A second run at the same commit planned no changes, so it had nothing to apply.)
+- [x] **2. Straight to Serena QA.** From anywhere, with Serena QA's campus name (`DOMAIN_NAME` in
   `ucb-stage2.local.conf`):
 
   ```bash
@@ -3721,8 +3722,9 @@ deployed environment, straight to Serena and through the webapps-qa redirect. Be
 
   Expected: the first two, `302` to `…/pahma/unavailable.svg` on Serena QA's CloudFront address; the last, without a
   line break, `302` to a signed address under `/pahma/objects/`. Before this change the first got `404` and the second
-  the signed address.
-- [ ] **3. Through webapps-qa.** With the redirect rule in place (section 75, step 7):
+  the signed address. (December 7, 2026: as expected, `302` to the unavailable image for both line breaks, and to a
+  signed address under `/pahma/objects/` without one.)
+- [x] **3. Through webapps-qa.** With the redirect rule in place (section 75, step 7):
 
   ```bash
   curl -sIL 'https://<webapps-qa's address>/pahma/imageserver/blobs/<001>/content%0d%0aX:%201' | grep -iE '^HTTP|^location|^content-type|^x:'
@@ -3730,7 +3732,8 @@ deployed environment, straight to Serena and through the webapps-qa redirect. Be
 
   Expected: the webapps load balancer's `302` to Serena QA, with the line break still encoded (`%0d%0a`) in its
   `location:`, Serena's `302` to `…/pahma/unavailable.svg`, then `200` with `content-type: image/svg+xml`. No line
-  starts with `X:`: no answer gained a header from the path.
+  starts with `X:`: no answer gained a header from the path. (December 7, 2026: as expected, the three answers, the
+  line break still `%0d%0a` in the first `location:`, and no `X:` line.)
 - [ ] **4. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
   approved by a reviewer from Ops who didn't start the run): step 2 with production's campus name and one of PAHMA's
   real public Blob CSIDs (Media look up shows one), and step 3 on webapps once Ops' production rule is in place.
