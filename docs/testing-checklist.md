@@ -4213,7 +4213,7 @@ On ucb-stage2, after the deploy:
   says it's served and the next request fetches it, which then fails again (the code can't tell a wrong content type
   before it asks). Note what it said.
 
-## 81. Serena QA moves to its campus name under DevOps's wildcard, on ucb-stage2 (45 minutes, with Ops as reviewers and for the webapps-qa rule; after merging the pull request)
+## 81. Serena QA moves to its campus name under DevOps's wildcard, on ucb-stage2 (45 minutes, with Ops as reviewers and for the webapps-qa rule; after merging the pull request; steps 1 to 5, and step 6 but for the next morning's check, done December 8, 2026)
 
 What it checks: stage 2 moves from the name it was first given to a campus name under DevOps's wildcard certificate,
 the one production uses (D310): its load balancer takes the wildcard in place of Serena's own certificate, and the
@@ -4230,7 +4230,7 @@ Run the commands from a checkout of `main` that has your `deploy/environments/uc
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Settings.** Read production's `CERTIFICATE_ARN` (DevOps's wildcard, in the same account and region as
+- [x] **1. Settings.** Read production's `CERTIFICATE_ARN` (DevOps's wildcard, in the same account and region as
   stage 2), then give stage 2 that certificate and the new name, and bring `ucb-stage2.local.conf` up to date:
 
   ```bash
@@ -4249,8 +4249,11 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   cd <your clone> && ./serena aws settings pull --env ucb-stage2
   ```
 
-  Expected: `settings show --env ucb-stage2` lists both. Nothing in AWS changes until the deploy.
-- [ ] **2. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+  Expected: `settings show --env ucb-stage2` lists both. Nothing in AWS changes until the deploy. (December 8, 2026:
+  as expected; the files here already matched SSM. The first two commands can be one, which copies the ARN without
+  it being pasted:
+  `./serena aws settings set --env ucb-stage2 CERTIFICATE_ARN "$(./serena aws settings show --env ucb-prod | sed -nE 's/^  CERTIFICATE_ARN=([^ ]+).*/\1/p')"`.)
+- [x] **2. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
 
   ```bash
   cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
@@ -4261,16 +4264,29 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   the registry was given the new name, and the apply would stop when ACM refuses to delete a certificate in use); the
   HTTPS listener updated in place, its `certificate_arn` changing to DevOps's; the `url` and `load_balancer_url`
   outputs changing to the new name; anything else comes only from a new image. A reviewer approves it, and it's
-  applied.
-- [ ] **3. The ETL.** On the QA ETL server, as `app_cspace`, in `~/pipeline-config.sh`, set
+  applied. (December 8, 2026: as expected, at #284's merge. The registry had no changes, so it was one run, not a
+  registry-only one; the plan was 2 to add, 3 to change, 2 to destroy: the listener's certificate, the web and
+  worker services updated in place, and their two task definitions replaced for the new image. Applied.)
+- [x] **3. The ETL.** On the QA ETL server, as `app_cspace`, in `~/pipeline-config.sh`, set
   `SERENA_BASE_URL="https://<new name>"` (as in `cspace-solr-ucb`'s `pipeline-config-qa.sh`), before the night's ETL
-  run. Check with `grep SERENA_BASE_URL ~/pipeline-config.sh`.
-- [ ] **4. PAHMA's QA Glimmer.** On its server, as `ssm-user`, in the vhost's active `SetEnv IMAGESERVER_URL` line
-  (the one `ucb_utils/imageserver-switch.sh status` shows), change `<old name>` to `<new name>`, keeping
-  `/pahma/imageserver`, restart the app as `imageserver-switch.sh` does, load any page, and check with
-  `imageserver-switch.sh status`: the running app's value names the new name.
-- [ ] **5. The webapps-qa redirect.** Ops (or Richard, with Ops' agreement) changes the host in the action of the
+  run. Check with `grep SERENA_BASE_URL ~/pipeline-config.sh`. (December 8, 2026: done, with `sed -i.bak`
+  replacing only the old host, before the night's run.)
+- [x] **4. PAHMA's QA Glimmer.** On its server, in an SSM session (which starts with `sh` in the SSM agent's own
+  folder, so use full paths), as root: in the vhost's active `SetEnv IMAGESERVER_URL` line (the one
+  `imageserver-switch.sh status` shows), change `<old name>` to `<new name>`, keeping `/pahma/imageserver`, with
+  `sed` after a backup of the vhost; `apache2ctl configtest`; reload Apache and restart the app as
+  `imageserver-switch.sh` does (it only switches between the vhost's existing lines, so it can't change a host);
+  load any page; and check with `status`: the running app's value names the new name. The script is in the
+  deployed app's folder, `~app_cspace/projects/<release>.pahma/ucb_utils/imageserver-switch.sh`, and must run as
+  root from that folder (`sudo sh -c 'cd ~app_cspace/projects/<release>.pahma && ucb_utils/imageserver-switch.sh
+  status'`): as `app_cspace` it stops at a sudo password prompt. (December 8, 2026: done this way; `configtest`
+  said Syntax OK, and `status` showed the restarted app with the new name.)
+- [x] **5. The webapps-qa redirect.** Ops (or Richard, with Ops' agreement) changes the host in the action of the
   priority 10 rule on webapps-qa's load balancer (section 75, step 7; MON-34) from `<old name>` to `<new name>`.
+  The stage 2 deployer can't: it may change rules only on `serena-*` load balancers. (December 8, 2026: Richard
+  changed it with his own SSO profile: `aws elbv2 describe-rules` to save the rule's action to a file, `sed` on the
+  host, then `aws elbv2 modify-rule --actions file://…`. Only the host changed; the protocol, port, path, query and
+  `302` stayed. The saved action undoes it.)
 - [ ] **6. Checks.** From anywhere:
 
   ```bash
@@ -4287,7 +4303,14 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: `302` to `https://<new name>/pahma/imageserver/…`, `302` to Serena QA's CloudFront address, `200`
   `image/jpeg`. In PAHMA's QA Glimmer, a record's images load, and the page source links to the new name. The next
   morning, on the QA ETL server, `grep 'Serena pahma' /cspace/solr_logs/pahma.serena.log | tail -3` shows `updated`
-  for the night, and the admin app's Refreshes page shows the refresh.
+  for the night, and the admin app's Refreshes page shows the refresh. (December 8, 2026: the new name answered
+  `ok`, and the old one failed with "no alternative certificate subject name matches", exit code 60. Through
+  webapps-qa, with record 001's current Blob CSID (it changed after November 6: make-test-media.py's December 7
+  file gives it): `302` to `https://<new name>:443/pahma/imageserver/…` (the `:443` comes from the rule's port, and
+  is harmless), `302` to Serena QA's CloudFront address, `200` `image/jpeg`. PAHMA's QA Glimmer shows production
+  records, whose Blobs aren't in Serena QA's ETL list: its image links name the new name, and get PAHMA's
+  unavailable image (`302` to CloudFront's `unavailable.svg`, `200` `image/svg+xml`); the `200` through webapps-qa above shows a real
+  file served. The next morning's check: to come.)
 - [ ] **7. The old certificate.** Start the Deploy workflow for `ucb-stage2` again. Expected: the plan deletes only
   Serena's own certificate (the run that changes only the image repositories and certificate); approved and applied.
   `./serena aws status --env ucb-stage2` still answers on the new name.
