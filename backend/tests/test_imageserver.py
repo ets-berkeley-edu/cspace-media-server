@@ -78,6 +78,35 @@ def test_refused_requests(client: TestClient, recorder: MemoryRecorder, path: st
         assert _last(recorder)[1] == reason
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        (f"/pahma/imageserver/blobs/{CSID}/content%0d%0aX:%201", Reason.UNKNOWN_PATH),  # a line break in the middle
+        (f"/pahma/imageserver/blobs/{CSID}%0a/content", Reason.BAD_CSID),
+        # At the end, where a regular expression's $ also matches: not the path without it.
+        (f"/pahma/imageserver/blobs/{CSID}/content%0a", Reason.UNKNOWN_PATH),
+        (f"/pahma/imageserver/blobs/{CSID}/derivatives/Medium/content%0d%0a", Reason.UNKNOWN_PATH),
+        ("/pahma/imageserver/%0a", Reason.UNKNOWN_PATH),
+    ],
+)
+def test_a_line_break_in_the_path_gets_the_unavailable_image(client: TestClient, recorder: MemoryRecorder,
+                                                              method: str, path: str, reason: Reason) -> None:
+    """MON-61: a path under /<tenant>/imageserver/ with a line break is refused like any other path Serena doesn't
+    serve, never the plain 404 for addresses outside Serena's APIs, and never served as the path without it."""
+    response = client.request(method, path)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/unavailable/pahma.svg"
+    assert _last(recorder)[:2] == ("pahma", reason)
+
+
+def test_a_line_break_in_the_museum_gets_the_default_image(client: TestClient, recorder: MemoryRecorder) -> None:
+    response = client.get(f"/pahma%0a/imageserver/blobs/{CSID}/content")
+    assert response.status_code == 302
+    assert response.headers["location"] == "/unavailable/default.svg"
+    assert _last(recorder)[:2] == (None, Reason.UNKNOWN_MUSEUM)
+
+
 def test_a_museum_serena_doesnt_serve_gets_the_default_image(client: TestClient, recorder: MemoryRecorder) -> None:
     response = client.get(f"/nowhere/imageserver/blobs/{CSID}/content")
     assert response.status_code == 302
