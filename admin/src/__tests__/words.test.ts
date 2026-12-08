@@ -77,9 +77,7 @@ describe('why Media look up\'s verdict refuses (issue #208)', () => {
     }
   })
 
-  it('names audio and video in the plural, once', () => {
-    expect(refusalWhy('kind_not_served', 'audio', 'public', null))
-      .toBe('Serena doesn\'t serve audio files yet: a request gets the unavailable image.')
+  it('names video in the plural, once', () => {
     expect(refusalWhy('kind_not_served', 'video', 'public', null))
       .toBe('Serena doesn\'t serve videos yet: a request gets the unavailable image.')
     expect(refusalWhy('kind_not_served', 'hologram', 'public', null)).toContain('(hologram)')
@@ -94,6 +92,9 @@ describe('why Media look up\'s verdict refuses (issue #208)', () => {
     expect(refusalWhy('watermark_not_built', 'image', 'public', 'FullHD')).toContain('watermarks the FullHD size')
     expect(refusalWhy('watermark_not_built', 'image', 'public', null)).toContain('watermarks these sizes')
     expect(refusalWhy('no_derivatives_for_kind', '3D', 'public', 'Medium')).toContain('A 3D model is served only')
+    expect(refusalWhy('no_derivatives_for_kind', 'audio', 'public', 'Medium'))
+      .toBe('An audio file is served only as its original file: a request for a derivative gets the unavailable '
+        + 'image.')
   })
 
   it('has none for a reason with a verdict of its own', () => {

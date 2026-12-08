@@ -81,9 +81,12 @@ def phase(serena: Serena, admin: Admin, log: Log) -> dict[int, Step]:
 
     def step9(step: Step) -> None:
         for n in (45, 46):
-            rec = record(n)
-            step.facts[f"{n} kind"] = admin.item(rec.blob)["kind"]
-            step.ask(serena, f"{n} original", serena.blob(rec.blob), rec.blob, None)
+            step.facts[f"{n} kind"] = admin.item(record(n).blob)["kind"]
+        twice(step, 45, None)  # audio, served since MON-60
+        wav = record(45)
+        step.ask(serena, "45 Medium", serena.blob(wav.blob, "Medium"), wav.blob, "Medium")
+        mp4 = record(46)
+        step.ask(serena, "46 original", serena.blob(mp4.blob), mp4.blob, None)
 
     def step10(step: Step) -> None:
         rec = record(1)
@@ -264,18 +267,32 @@ def test_t116_3d(phase: dict[int, Step], serena: Serena, log: Log, note: Note) -
 
 
 def test_t117_audio_and_video(phase: dict[int, Step], serena: Serena, log: Log, note: Note) -> None:
-    """Section 63 step 9: the originals of 045 (WAV) and 046 (MP4): kind_not_served, no fetch. One the ETL doesn't
-    list (CollectionSpace stored another type) is noted, and gets not_listed."""
+    """Section 63 step 9 (audio served since MON-60): 045's original (WAV) twice: served, a miss (if not stored yet)
+    then a hit, its S3 name the WAV's SHA-256; its Medium: no_derivatives_for_kind, no fetch. 046's original (MP4):
+    kind_not_served, no fetch. One the ETL doesn't list (CollectionSpace stored another type) is noted, and gets
+    not_listed."""
     step = phase[9].checked()
-    for n, kind in ((45, "audio"), (46, "video")):
-        sent = step[f"{n} original"]
-        serena.unavailable(sent)
-        listed = step.facts[f"{n} kind"]
-        if listed != kind:
-            note(f"step 9: {n:03d} is listed as {listed}, not {kind}")
-        expected = "kind_not_served" if listed else "not_listed"
-        assert log.reason(sent) == expected, f"{n:03d}: {log.reason(sent)}, expected {expected}"
-        assert not log.fetches(record(n).blob, None), f"{n:03d}: fetched from CollectionSpace"
+    wav, mp4 = record(45), record(46)
+    listed = step.facts["45 kind"]
+    if listed == "audio":
+        served_twice(step, serena, log, 45, None)
+        serena.unavailable(step["45 Medium"])
+        assert log.reason(step["45 Medium"]) == "no_derivatives_for_kind", log.reason(step["45 Medium"])
+        assert not log.fetches(wav.blob, "Medium"), "045 Medium: fetched from CollectionSpace"
+    else:
+        note(f"step 9: 045 is listed as {listed}, not audio")
+        if not listed:
+            for k in (1, 2):
+                serena.unavailable(step[f"45 original {k}"])
+                assert log.reason(step[f"45 original {k}"]) == "not_listed", log.reason(step[f"45 original {k}"])
+    sent = step["46 original"]
+    serena.unavailable(sent)
+    listed = step.facts["46 kind"]
+    if listed != "video":
+        note(f"step 9: 046 is listed as {listed}, not video")
+    expected = "kind_not_served" if listed else "not_listed"
+    assert log.reason(sent) == expected, f"046: {log.reason(sent)}, expected {expected}"
+    assert not log.fetches(mp4.blob, None), "046: fetched from CollectionSpace"
 
 
 def test_t118_media_urls(phase: dict[int, Step], serena: Serena, log: Log) -> None:

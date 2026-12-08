@@ -28,6 +28,8 @@ from .store import Recall, Store
 log = logging.getLogger("serena.admin_recalls")
 
 DAYS_SHOWN = 30  # the Recalls page lists the last 30 days' ended recalls (D120)
+# Kinds the admin app shows no preview of: nothing to draw, and no derivative to ask CollectionSpace for.
+NO_PREVIEW = {"3D": "A 3D model: no preview.", "audio": "An audio file: no preview."}
 PREVIEW_TYPES = frozenset({"image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf"})
 # A thumbnail or full-size view comes only through the admin API, to signed-in admins, never cached (D129).
 # Why the file dialog has nothing to show (the UI review, October 13, 2026: the real reason, not a list of them all).
@@ -164,8 +166,8 @@ def create_router() -> APIRouter:
             raise HTTPException(404, "No such Media record.")
         rows = recalls.rows_of_media(t.store, museum.key, media_csid)
         kind = rows[0].kind if rows else None
-        if kind == "3D":
-            raise HTTPException(404, "A 3D model: no preview.")
+        if kind in NO_PREVIEW:
+            raise HTTPException(404, NO_PREVIEW[kind])
         derivative: str | None = "Thumbnail" if "Thumbnail" in museum.derivatives else museum.derivatives[0]
         if size == "full":
             derivative = None if kind == "pdf" else museum.derivatives[-1]
@@ -196,8 +198,8 @@ def create_router() -> APIRouter:
             raise HTTPException(404, "No such Blob.")
         record = t.store.servability(museum.key, blob_csid)
         kind = record.kind if record else None
-        if kind == "3D":
-            raise HTTPException(404, "A 3D model: no preview.")
+        if kind in NO_PREVIEW:
+            raise HTTPException(404, NO_PREVIEW[kind])
         if size == "full":
             derivative: str | None = museum.derivatives[-1]
         elif size == "original":

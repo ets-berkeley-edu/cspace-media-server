@@ -41,3 +41,14 @@ def test_an_invalid_value_is_ignored(store: Store) -> None:
     pahma = museum.load("pahma")
     _override(store, "pahma", {"watchdog_deadline": "late"})
     assert MuseumSettings(store, 60).get(pahma) == pahma.settings
+
+
+def test_size_limits_saved_before_audio_was_served_still_apply(store: Store) -> None:
+    """An admin's size limits saved before audio was served have no audio limit: the starting value fills it in, and
+    the admin's other values still apply (MON-60)."""
+    pahma = museum.load("pahma")
+    _override(store, "pahma", {"watchdog_deadline": "07:30",
+                               "size_limit_mb": {"image": 50, "card": 50, "3D": 50, "pdf": 300}})
+    current = MuseumSettings(store, 60).get(pahma)
+    assert current.watchdog_deadline == "07:30"
+    assert current.size_limit_mb == {"image": 50, "card": 50, "3D": 50, "pdf": 300, "audio": 500}

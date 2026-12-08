@@ -30,7 +30,8 @@ GIVE_A_REASON = "Give a reason first."
 DEFAULTS = {
     "watchdog_deadline": "08:00", "etl_poll_interval_seconds": "15", "etl_step_timeout_seconds": "1800",
     "delta_threshold_percent": "5", "size_limit_mb.image": "500", "size_limit_mb.card": "500",
-    "size_limit_mb.3D": "1024", "size_limit_mb.pdf": "200", "audit_retention_days": "90 days",
+    "size_limit_mb.3D": "1024", "size_limit_mb.pdf": "200", "size_limit_mb.audio": "500",
+    "audit_retention_days": "90 days",
     "placeholder_media_csid": "none: the generic picture",
 }
 SIZE_LABELS = {
@@ -38,6 +39,7 @@ SIZE_LABELS = {
     "size_limit_mb.card": "Largest catalog card file fetched (MB)",
     "size_limit_mb.3D": "Largest 3D model file fetched (MB)",
     "size_limit_mb.pdf": "Largest PDF file fetched (MB)",
+    "size_limit_mb.audio": "Largest audio file fetched (MB)",
 }
 # PAHMA's placeholder image (museums/pahma.yaml) and the synthetic Media record the fake ETL adds for it
 # (backend/devtools/fake_etl.py: PLACEHOLDER_MEDIA).

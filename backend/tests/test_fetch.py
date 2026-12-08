@@ -1,7 +1,9 @@
+import io
 import json
 import logging
 import threading
 import time
+import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -29,6 +31,25 @@ OTHER_BLOB = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5c"
 MEDIA = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 OTHER_MEDIA = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e"
 FAKE_LOGIN = next(iter(USERS.items()))
+
+
+def wav(frames: int = 800) -> bytes:
+    """A short synthetic WAV (silence): the simulator's sample files have no audio."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * frames)
+    return out.getvalue()
+
+
+def add_audio(tenant: str, content: bytes, content_type: str = "audio/x-wav") -> None:
+    """A Media record whose file is audio. The simulator makes sample files for images, PDFs and 3D only, so its 3D
+    record's file is replaced."""
+    media = stores[tenant].add(MEDIA, kind="3D")
+    media.kind = "audio"
+    media.files["content"] = (content, content_type)
 
 
 class Clock:
@@ -121,6 +142,52 @@ def test_a_miss_is_fetched_stored_and_served(client: TestClient, store: Store, s
     calls = len(fake.calls)
     assert client.get(path(tenant, size)).headers["location"] == location  # now a hit
     assert len(fake.calls) == calls  # CollectionSpace isn't asked again
+
+
+@pytest.mark.parametrize("content_type", ["audio/x-wav", "audio/wav", "audio/mpeg", "audio/aac", "audio/mp4"])
+def test_audio_is_fetched_stored_and_served(client: TestClient, store: Store, s3: Any, content_type: str) -> None:
+    """Audio's original file, at a museum that doesn't serve images' originals (MON-60)."""
+    content = wav()
+    add_blob(store, "bampfa", BLOB, MEDIA, kind="audio")
+    add_audio("bampfa", content, content_type)
+    location = client.get(path("bampfa", None)).headers["location"]
+    assert location.startswith("/local-cdn/bampfa/objects/")
+    entry = cache_index.lookup(store, "bampfa", BLOB, None)
+    assert entry is not None and entry.content_type == content_type and entry.size == len(content)
+    served = client.get(location)
+    assert served.content == content and served.headers["content-type"] == content_type
+
+
+def test_an_audio_derivative_isnt_fetched(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    add_blob(store, "pahma", BLOB, MEDIA, kind="audio")
+    add_audio("pahma", wav())
+    assert unavailable(client, recorder, path("pahma", "Medium")) == Reason.NO_DERIVATIVES_FOR_KIND
+    assert content_calls() == []
+
+
+def test_video_still_isnt_served(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    add_blob(store, "pahma", BLOB, MEDIA, kind="video")
+    assert unavailable(client, recorder, path("pahma", None)) == Reason.KIND_NOT_SERVED
+    assert fake.calls == []
+
+
+def test_the_local_cdn_answers_a_byte_range(client: TestClient, store: Store) -> None:
+    """As CloudFront does for an audio player's Range requests, so audio plays on the local stack (MON-60)."""
+    content = wav()
+    add_blob(store, "pahma", BLOB, MEDIA, kind="audio")
+    add_audio("pahma", content)
+    location = client.get(path("pahma", None)).headers["location"]
+    whole = client.get(location)
+    assert whole.status_code == 200 and whole.headers["accept-ranges"] == "bytes"
+    assert whole.headers["access-control-allow-origin"] == "*"
+    part = client.get(location, headers={"Range": "bytes=100-199"})
+    assert part.status_code == 206 and part.content == content[100:200]
+    assert part.headers["content-range"] == f"bytes 100-199/{len(content)}"
+    assert part.headers["access-control-allow-origin"] == "*"
+    assert client.get(location, headers={"Range": "bytes=-10"}).content == content[-10:]
+    assert client.get(location, headers={"Range": f"bytes={len(content)}-"}).status_code == 416
+    several = client.get(location, headers={"Range": "bytes=0-1,5-6"})  # ignored: the whole file
+    assert several.status_code == 200 and several.content == content
 
 
 def test_the_served_line_says_miss_then_hit(client: TestClient, store: Store,
@@ -257,12 +324,15 @@ def test_wrong_credentials(client: TestClient, store: Store, recorder: MemoryRec
     ("image", "text/html"),
     ("pdf", "text/html"),
     ("3D", "application/octet-stream"),
+    ("audio", "video/mp4"),
+    ("audio", "audio/ogg"),
+    ("audio", "application/octet-stream"),
 ])
 def test_a_content_type_the_kind_doesnt_allow(client: TestClient, store: Store, recorder: MemoryRecorder,
                                               kind: str, content_type: str) -> None:
     tenant, size = ("pahma", "Medium") if kind == "image" else ("cinefiles" if kind == "pdf" else "bampfa", None)
     add_blob(store, tenant, BLOB, MEDIA, kind=kind)
-    media = stores[tenant].add(MEDIA, kind=kind)
+    media = stores[tenant].add(MEDIA, kind="3D" if kind == "audio" else kind)
     name = size or "content"
     media.files[name] = (media.files[name][0], content_type)
     assert unavailable(client, recorder, path(tenant, size), tenant) == Reason.WRONG_CONTENT_TYPE
@@ -314,8 +384,8 @@ class TinyLimits:
 
     def get(self, museum: Any) -> StartingSettings:
         real: StartingSettings = self.real.get(museum)
-        return real.model_copy(update={"size_limit_mb": dict.fromkeys(("image", "card", "3D",
-                                                                                         "pdf"), 1)})
+        return real.model_copy(update={"size_limit_mb": dict.fromkeys(("image", "card", "3D", "pdf",
+                                                                                         "audio"), 1)})
 
 
 def test_too_large_by_its_content_length(app: Any, client: TestClient, store: Store,
@@ -324,6 +394,14 @@ def test_too_large_by_its_content_length(app: Any, client: TestClient, store: St
     add_blob(store, "cinefiles", BLOB, MEDIA, kind="pdf")
     stores["cinefiles"].add(MEDIA, kind="pdf").files["content"] = (b"%PDF-1.4\n" + b"0" * fetch.MB, "application/pdf")
     assert unavailable(client, recorder, path("cinefiles", None), "cinefiles") == Reason.TOO_LARGE
+
+
+def test_audio_over_its_size_limit(app: Any, client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    app.state.fetcher.museum_settings = TinyLimits(app.state.fetcher.museum_settings)
+    add_blob(store, "pahma", BLOB, MEDIA, kind="audio")
+    add_audio("pahma", wav(fetch.MB // 2 + 1))  # 2 bytes a frame: just over 1 MB
+    assert unavailable(client, recorder, path("pahma", None)) == Reason.TOO_LARGE
+    assert cache_index.lookup(store, "pahma", BLOB, None) is None
 
 
 def test_too_large_while_streaming(fetch_dir: Path) -> None:

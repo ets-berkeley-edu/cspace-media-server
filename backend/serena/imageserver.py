@@ -5,10 +5,12 @@ unavailable image with Cache-Control: no-store. Never an error page: when Serena
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from importlib import resources
 
+from botocore.exceptions import ClientError
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
 
@@ -180,6 +182,27 @@ def local_cdn(request: Request, tenant: str, sha256: str, Expires: int = 0, Sign
     key = f"objects/{sha256}"
     if not signer.valid(tenant, key, Expires, Signature, datetime.now(UTC)):
         return Response(status_code=403)
-    obj = request.app.state.s3.get_object(Bucket=request.app.state.settings.buckets[tenant], Key=key)
-    return StreamingResponse(obj["Body"].iter_chunks(), media_type=obj.get("ContentType"),
-                             headers={"Cache-Control": "private, max-age=900", **CORS})
+    wanted = _byte_range(request.headers.get("range"))
+    try:
+        obj = request.app.state.s3.get_object(Bucket=request.app.state.settings.buckets[tenant], Key=key,
+                                              **({"Range": wanted} if wanted else {}))
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") == "InvalidRange":
+            return Response(status_code=416, headers={"Accept-Ranges": "bytes", **CORS})
+        raise
+    headers = {"Cache-Control": "private, max-age=900", "Accept-Ranges": "bytes",
+               "Content-Length": str(obj["ContentLength"]), **CORS}
+    if wanted and obj.get("ContentRange"):
+        return StreamingResponse(obj["Body"].iter_chunks(), status_code=206, media_type=obj.get("ContentType"),
+                                 headers={**headers, "Content-Range": obj["ContentRange"]})
+    return StreamingResponse(obj["Body"].iter_chunks(), media_type=obj.get("ContentType"), headers=headers)
+
+
+_BYTE_RANGE = re.compile(r"bytes=(\d+-\d*|-\d+)")
+
+
+def _byte_range(header: str | None) -> str | None:
+    """One byte range, as CloudFront answers an audio player's Range requests (MON-60), so the local stack plays audio
+    too; anything else (several ranges, another unit) is ignored and the whole file sent, as HTTP allows."""
+    found = _BYTE_RANGE.fullmatch(header.strip()) if header else None
+    return found.group(0) if found else None

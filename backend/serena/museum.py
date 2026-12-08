@@ -15,9 +15,10 @@ from .csid import is_csid
 
 # The derivatives CollectionSpace makes (design: CollectionSpace and ETL facts), in size order.
 DERIVATIVES = ("Thumbnail", "Small", "Medium", "FullHD", "OriginalJpeg")
-# The kinds Serena serves (design: Kinds). audio and video are in the servable list but not served yet.
-SERVED_KINDS = ("image", "card", "3D", "pdf")
-Kind = Literal["image", "card", "3D", "pdf"]
+# The kinds Serena serves (design: Kinds). video is in the servable list but not served yet; audio is served since
+# December 7, 2026 (MON-60).
+SERVED_KINDS = ("image", "card", "3D", "pdf", "audio")
+Kind = Literal["image", "card", "3D", "pdf", "audio"]
 
 _DEADLINE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 # The bounds of each size limit, in MB (D88): the admin app shows them and checks a value against them too (D219).

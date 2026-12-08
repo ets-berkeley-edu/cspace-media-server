@@ -86,7 +86,7 @@ def test_a_media_record_listed_with_two_blobs(store: Store) -> None:
     request = paths.MediaRequest("pahma", MEDIA, "Medium")
     chosen, decision = servability.resolve(PAHMA, request, store)
     assert chosen is not None and chosen.blob_csid == BLOB and decision.servable
-    listed(store, BLOB, MEDIA, "2026-10-14T10:00:00+00:00", kind="audio")  # the newest no longer passes
+    listed(store, BLOB, MEDIA, "2026-10-14T10:00:00+00:00", kind="video")  # the newest no longer passes
     chosen, decision = servability.resolve(PAHMA, request, store)
     assert chosen is not None and chosen.blob_csid == OLD and decision.servable
     listed(store, OLD, MEDIA, "2026-10-10T10:00:00+00:00", kind="video")

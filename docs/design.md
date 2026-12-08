@@ -228,7 +228,7 @@ Each museum's list of derivatives (decided October 9, 2026):
 | PAHMA | Thumbnail, Small, Medium, FullHD, OriginalJpeg | Yes |
 | UCJEPS | Thumbnail, Small, Medium, FullHD, OriginalJpeg | Yes |
 
-3D files and PDFs are served as their original file at every museum, whatever this table says (see Kinds). The lists
+3D files, PDFs and audio files are served as their original file at every museum, whatever this table says (see Kinds). The lists
 match what each museum's portal can request today. Each museum's exact list is to be revisited once
 the access logs show which sizes are requested (see Open questions).
 
@@ -241,13 +241,44 @@ Each Blob in the ETL list has a kind (decided October 9, 2026):
 | image, card | Yes | Derivatives, and the original where the museum allows it | Image content type, decodable, size limit | If the museum watermarks that size |
 | 3D | Yes | The original file only | An allowlist of 3D content types, size limit | No |
 | pdf | Yes if its access is public; if restricted, only with a valid signed link | The original file only | `application/pdf`, size limit | No |
-| audio, video | Not yet (see Open questions) | n/a | n/a | No |
+| audio | Yes if its access is public (decided December 7, 2026, D312) | The original file only | An allowlist of audio content types, size limit | No |
+| video | Not yet (see Open questions) | n/a | n/a | No |
 
 A Blob of any kind whose `access` is restricted is served only as Restricted files says. A request for a derivative
-of a 3D or PDF Blob gets the unavailable image (reason "no derivatives for this kind").
+of a 3D, PDF or audio Blob gets the unavailable image (reason "no derivatives for this kind").
 Size limits are per museum, set in the admin app. The starting values are 500 MB for images and catalog cards, 1 GB for 3D
-files and 200 MB for PDFs, for every museum (decided October 9, 2026); the values for production are to be confirmed
-(see Open questions).
+files, 200 MB for PDFs (decided October 9, 2026) and 500 MB for audio files (December 7, 2026, D313), for every
+museum; the values for production are to be confirmed (see Open questions).
+
+#### Audio (decided December 7, 2026, D312 to D315; MON-60)
+
+- **Served, as the original file only (D312).** Like a 3D file: a derivative gets `no_derivatives_for_kind`, and a
+  Media URL's original (`…/media/<media CSID>/blob/content`) is served like the Blob's. At every museum, not switched on
+  per museum: the ETL decides what is listed, and a museum that doesn't want its audio served doesn't list it. No
+  museum allows signed access to audio, so a restricted audio Blob gets `restricted`. Video stays refused
+  (`kind_not_served`; see Open questions).
+- **What's checked on a miss (D313).** The content type, from an allowlist of formats browsers play (see Image
+  fetch), and the museum's audio size limit, 500 MB to start, the same as images: the access logs show no whole file
+  over 92 MB (`docs/access-log-analysis.md`), but an hour of CD-quality WAV is about 600 MB. Nothing checks the bytes
+  themselves, as for 3D files.
+- **Playback in a browser (D314).** An `<audio>` element fetches the file in Range requests while it plays, though
+  the legacy logs show none. They go to the signed CloudFront URL Serena's `302` named: CloudFront answers a Range
+  request from its edge cache or from S3, with a `206`, checking the signature each time, and its response headers
+  policy (`Cache-Control`, CORS) applies to the `206` too. The signed URL's life stays 15 to 30 minutes, as for every
+  kind: a player that asks for more of the file after its URL expired (it paused a large download and resumed, or the
+  listener seeks into a part not yet downloaded) gets CloudFront's `403` and stops; reloading the page gets a new URL.
+  The access logs show audio is small (PAHMA's whole-file answers: 99% under 13 MB, at most 55 MB), so a browser
+  usually has the whole file within seconds. A longer life for audio alone was set aside: a recall would then take
+  longer than the 1 to 2 hours it may (see Signed URLs). Testing checklist section 77 checks playback on ucb-stage2.
+  CORS needs no change (D205): a plain `<audio>` element doesn't need it, and `<audio crossorigin>` gets it.
+- **An admin's size limits saved before audio was served (D315).** The Settings table keeps an admin's size limits
+  as one set, by kind. A set saved before audio was served has no audio limit: the starting value fills it in, kind
+  by kind, so the admin's other limits and settings still apply (without that, the whole set would fail its check and
+  every one of the museum's settings would go back to its starting value).
+- **In the admin app.** Settings has "Largest audio file fetched (MB)". Media look up names the kind "audio file",
+  shows only its original size, and a derivative's refusal reads "An audio file is served only as its original file".
+  The admin app shows no preview of an audio file (the admin API's 404 says "An audio file: no preview."), as for 3D,
+  so it never asks CollectionSpace for an audio file's derivative.
 
 ### Restricted files
 
@@ -270,7 +301,7 @@ What each museum's ETL does today:
 | BAMPFA, Botanical Garden, UCJEPS | Files their ETL rules don't publish: left out. |
 
 Signed access is part of each museum's configuration (its YAML file; not a setting admins change), listing the kinds
-it applies to: Cinefiles allows it for `pdf`; no other museum allows it today. A restricted Blob of any other kind,
+it applies to: Cinefiles allows it for `pdf`; no other museum allows it today, and no museum for `audio` (D312). A restricted Blob of any other kind,
 or at a museum without signed access, is never served.
 
 #### Signed links
@@ -442,11 +473,11 @@ its own reason, so the admin app can say why a file isn't served:
 | `bad_csid` | The CSID isn't in CollectionSpace's format |
 | `derivative_not_served` | A derivative not on the museum's list |
 | `not_listed` | The Blob isn't in the ETL list of the last ETL list update |
-| `kind_not_served` | Audio or video, for now |
+| `kind_not_served` | Video, for now (audio is served since December 7, 2026, D312) |
 | `restricted` | A restricted Blob requested without a signed link, or of a kind the museum doesn't allow signed access to |
 | `signature_invalid` | A signed link that is malformed (a `uid` that isn't digits included), has an unknown key ID or doesn't match |
 | `signature_expired` | A signed link that has expired, or expires too far ahead |
-| `no_derivatives_for_kind` | A derivative of a 3D or PDF Blob |
+| `no_derivatives_for_kind` | A derivative of a 3D, PDF or audio Blob |
 | `original_not_served` | An image's or catalog card's original file, where the museum doesn't serve originals |
 | `recalled` | The Media record has an active recall in Serena |
 | `placeholder_not_set` | The museum's placeholder image while no Media record is named for it: Serena's generic picture, not the unavailable image |
@@ -547,7 +578,8 @@ shows every unserved request by reason, and "Media look up" explains any one fil
     see a failure). Not decided: see Open questions.
 - Without CloudFront (local development only, `SERENA_LOCAL_CDN`, which needs a local DynamoDB endpoint), Serena signs with a key
   of its own, made when it starts, and serves the files itself at `/local-cdn/<tenant>/objects/<sha256>`, checking the
-  signature and expiry. In AWS that path answers 404. With neither, a servable file gets the unavailable image
+  signature and expiry, and answering one byte range with a `206` as CloudFront does, so audio plays on the local
+  stack too (D314). In AWS that path answers 404. With neither, a servable file gets the unavailable image
   (`delivery_not_set_up`, decided October 19, 2026) and Serena logs a warning that no signer is configured.
 
 ### Unavailable images
@@ -1115,7 +1147,7 @@ picture (decided October 14, 2026, D173, replacing D127).
   serving or CloudFront: a file being recalled may be sensitive, and must still show here afterwards. Serena uses its
   cached copy if it has one, and otherwise asks CollectionSpace without storing what it gets. Images and catalog cards show
   their Thumbnail and open to the largest size the museum serves; a PDF shows CollectionSpace's thumbnail if there is
-  one, or a PDF icon, and opens the document; a 3D file shows an icon. With neither a cached copy nor CollectionSpace,
+  one, or a PDF icon, and opens the document; a 3D file shows an icon, and an audio file "No preview". With neither a cached copy nor CollectionSpace,
   a placeholder.
 - **Confirming.** The admin gives one reason for the whole list. Each Media record's recall stores its Media CSID, the
   Blob CSID it has, who, when and why, and is audited on its own (`recall`), so each record's history stands alone.
@@ -1255,7 +1287,8 @@ October 14, 2026, D166 to D173, Richard's idea; they replace the upload decided 
   (see Requests Serena doesn't serve). Decided October 10, 2026:
   - Content types (parameters such as `charset` ignored): images and catalog cards `image/jpeg`, `image/png`, `image/tiff`,
     `image/gif`, `image/webp`; 3D `model/x3d+xml`, `model/x3d-vrml`, `model/gltf-binary`, `model/gltf+json`,
-    `model/obj`, `model/stl`, `model/vnd.collada+xml`, `model/ply`; PDFs `application/pdf`. Not
+    `model/obj`, `model/stl`, `model/vnd.collada+xml`, `model/ply`; PDFs `application/pdf`; audio (D313) `audio/mpeg`,
+    `audio/mp4`, `audio/x-m4a`, `audio/aac`, `audio/wav`, `audio/x-wav`, `audio/wave`. Not
     `application/octet-stream`, which would let any bytes through. JPEG 2000 isn't allowed, since the bundled libvips
     can't decode it. A new type is a small code change; the testing checklist records the types the museums' files
     really have.
@@ -1496,7 +1529,8 @@ their hashed names, with no CDN (D296).
   - **Tooltips and screen readers.** Column help stays open while the pointer moves onto it and closes with Esc
     (WCAG 1.4.13); a shortened CSID carries the whole CSID for a screen reader, and a path's link names the whole
     path.
-  - **The file dialog** says the one reason there's no picture: a PDF (with "Open it in a new tab"), a 3D model, a
+  - **The file dialog** says the one reason there's no picture: a PDF (with "Open it in a new tab"), a 3D model, an
+    audio file, a
     file this page can't show (a TIFF, say), or nothing to show because Serena has no cached copy and CollectionSpace
     has no such file or can't be reached. The admin API's 404 for a preview carries that sentence.
 - **First-release features:**
@@ -2155,10 +2189,13 @@ The F numbers follow the team's list of follow-ups.
   acceptable where a portal embeds a restricted PDF whose link has expired; whether documents with neither an access
   code override nor a Source should be public, as they are today. And with Lyrasis: whether their denorm job runs the
   repository's `doclist_view.sql` unchanged, when it runs relative to the ETL, and who is told when it fails.
-- **Audio and video.** Whether Serena serves them, as kinds audio and video; to be settled from the access logs and
-  whether clients other than Glimmer request them. The ETL list lists them either way. The logs (November 3, 2026;
-  `docs/access-log-analysis.md`) bound them: whole files only, no range requests, and at most 0.28% of requests (the
-  `/content` requests, mostly PAHMA's, none over 92 MB); splitting those by kind needs a real ETL list.
+- **Video.** Whether Serena serves video files, as kind video; to be settled from the access logs and whether
+  clients other than Glimmer request them. The ETL list lists them either way, and they get `kind_not_served`. The
+  logs (November 3, 2026; `docs/access-log-analysis.md`) bound audio and video together: whole files only, no range
+  requests, and at most 0.28% of requests (the `/content` requests, mostly PAHMA's, none over 92 MB); splitting
+  those by kind needs a real ETL list. Audio was settled December 7, 2026: served, as its original file (see Kinds,
+  Audio). Video would bring larger files and players that depend on Range requests, so its signed URLs' life would
+  need the same look.
 - **URL forms in use.** Confirm from the access logs which URL shapes and derivative names are requested, and which
   clients use the legacy imageserver. This sets each museum's exact list of sizes. The logs (November 3, 2026;
   `docs/access-log-analysis.md`): Small and FullHD are unused at every museum, and UCJEPS and the Botanical Garden
@@ -2216,6 +2253,7 @@ The F numbers follow the team's list of follow-ups.
   lowest choice to match.
 
 Settled since October 8 and recorded above: the placeholder image (from a Media record named in the admin app), 3D files (served),
+audio files (served, December 7, 2026),
 the delta threshold (5%, counting changed rows), admin sign-in (CollectionSpace account and role), restricted
 Cinefiles PDFs (signed links), admin actions on refreshes (F5).
 

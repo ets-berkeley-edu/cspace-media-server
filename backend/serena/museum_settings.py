@@ -8,6 +8,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -15,6 +16,16 @@ from .museum import Museum, StartingSettings
 from .store import Store
 
 log = logging.getLogger("serena.settings")
+
+
+def merged(starting: StartingSettings, overrides: dict[str, Any]) -> StartingSettings:
+    """The starting values with an admin's over them. An admin's size limits are merged kind by kind: limits saved
+    before a kind was served lack its limit, which the starting value fills in, rather than the whole of the admin's
+    values being refused (audio, decided December 7, 2026, MON-60). Raises ValidationError."""
+    values = starting.model_dump()
+    if isinstance(overrides.get("size_limit_mb"), dict):
+        overrides = {**overrides, "size_limit_mb": {**values["size_limit_mb"], **overrides["size_limit_mb"]}}
+    return StartingSettings.model_validate({**values, **overrides})
 
 
 class MuseumSettings:
@@ -47,7 +58,7 @@ class MuseumSettings:
         if not overrides:
             return museum.settings
         try:
-            return StartingSettings.model_validate({**museum.settings.model_dump(), **overrides})
+            return merged(museum.settings, overrides)
         except ValidationError as error:
             log.warning("an admin's settings for this museum aren't valid; using the starting values",
                         extra={"museum": museum.key, "errors": error.error_count()})

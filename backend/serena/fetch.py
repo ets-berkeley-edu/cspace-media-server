@@ -42,6 +42,9 @@ ALLOWED_TYPES: dict[str, frozenset[str]] = {
     "3D": frozenset({"model/x3d+xml", "model/x3d-vrml", "model/gltf-binary", "model/gltf+json", "model/obj",
                      "model/stl", "model/vnd.collada+xml", "model/ply"}),
     "pdf": frozenset({"application/pdf"}),
+    # MP3, M4A and AAC, and WAV under its usual names: formats browsers play (decided December 7, 2026, MON-60).
+    "audio": frozenset({"audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav", "audio/x-wav",
+                        "audio/wave"}),
 }
 PDF_MARKER, PDF_MARKER_WITHIN = b"%PDF-", 1024  # where PDF readers look for it
 # Failures that would repeat if asked again at once. Not CollectionSpace being unavailable, or a full disk.

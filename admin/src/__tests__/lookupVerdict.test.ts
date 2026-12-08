@@ -35,13 +35,13 @@ async function verdict(it: unknown): Promise<string[]> {
 }
 
 describe('Media look up\'s verdict says why, not "not served" twice', () => {
-  it('for an audio file, a kind Serena does not serve', async () => {
-    const lines = await verdict(item('audio', 'public',
-      [LISTED, {check: 'Kind', outcome: 'audio file: not served', ok: false}, {check: 'Access', outcome: 'public', ok: true},
+  it('for a video, a kind Serena does not serve', async () => {
+    const lines = await verdict(item('video', 'public',
+      [LISTED, {check: 'Kind', outcome: 'video: not served', ok: false}, {check: 'Access', outcome: 'public', ok: true},
         NO_RECALL],
       [{size: 'original', reason: 'kind_not_served'}, {size: 'Medium', reason: 'kind_not_served'}]))
     expect(lines).toEqual(['Not served: kind not served',
-      'Serena doesn\'t serve audio files yet: a request gets the unavailable image.'])
+      'Serena doesn\'t serve videos yet: a request gets the unavailable image.'])
   })
 
   it('for a size the museum watermarks, where every check passes', async () => {
