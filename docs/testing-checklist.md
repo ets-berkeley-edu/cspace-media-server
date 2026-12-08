@@ -3487,7 +3487,7 @@ into three parts within IAM's limit; only the real permission set can show the r
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
 
-## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 6 done on ucb-stage2 December 7, 2026)
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 7 done on ucb-stage2 December 7, 2026)
 
 What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
 balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
@@ -3584,7 +3584,7 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   `7 passed, 8 skipped, 4 failed`, the four T95 to T98; Media look up for their sample said Served, every check
   passing, with no cached copy and no image in PAHMA QA, so its fetch finds no file. Step 5 with `<001>` shows a file
   served.)
-- [ ] **7. The webapps-qa redirect.** Once Ops has added the redirect rule on webapps-qa's load balancer (with its
+- [x] **7. The webapps-qa redirect.** Once Ops has added the redirect rule on webapps-qa's load balancer (with its
   `X-Serena-Test: 1` condition), from off campus:
 
   ```bash
@@ -3597,14 +3597,18 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   with `image/svg+xml`, the legacy imageserver's unavailable picture (on QA it fetches from production
   CollectionSpace, which has no SERENA-TEST records), until Ops removes the condition. (December 7, 2026, before
   Ops added the rule: that `200` and `image/svg+xml`, with the header too.) A request from
-  the redirect shows on Serena QA's Past requests page like any other.
+  the redirect shows on Serena QA's Past requests page like any other. (December 7, 2026: Richard added the rule,
+  with Ops' agreement. With the header, as expected for 001 at Medium, Thumbnail and the original, 003 and 034:
+  `200 image/jpeg`; 042: `200 model/x3d+xml`; 011 and 046: Serena's unavailable image, `image/svg+xml`. The query
+  string is kept. Without the header: the legacy imageserver, as above. Then the condition was removed, and all of
+  them answered the same without the header, while another museum's path stayed on the legacy imageserver.)
 - [ ] **8. Production.** Once steps 1 to 7 pass and Richard says production is ready for PAHMA: steps 1 to 6 with
   `--env ucb-prod` (the settings are in SSM there too, so step 2 runs as `ADMIN_PROFILE`) and production's campus name,
   one of PAHMA's real Blob CSIDs in step 5 (expected: a `302` to the file on production's CloudFront address), and the
   Deploy workflow with `-f environment=ucb-prod`, approved by a reviewer from Ops who didn't start the run. Then step 7
   on webapps, with Ops's production rule.
 
-## 76. CORS on the image paths, on ucb-stage2, then ucb-prod (20 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 5 done on ucb-stage2 December 7, 2026)
+## 76. CORS on the image paths, on ucb-stage2, then ucb-prod (20 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 6 done on ucb-stage2 December 7, 2026)
 
 What it checks: every answer on the image paths carries `Access-Control-Allow-Origin: *` (D205): Serena's `302`, and
 CloudFront's file or unavailable image after it, so a viewer that reads a file from script (PAHMA's 3D viewer, x3dom)
@@ -3668,7 +3672,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   (December 7, 2026: PAHMA's QA Glimmer linked to the legacy imageserver, so it was switched to Serena QA first. Then
   as expected: x3dom downloaded the model through Serena QA's redirect and drew the box; from the portal's page, a
   `fetch` and an `XMLHttpRequest` of the model both got `200 model/x3d+xml`, and the `fetch` above `200 image/jpeg`.)
-- [ ] **6. Through webapps-qa.** Once Ops has the redirect rule on webapps-qa's load balancer (section 75, step 7),
+- [x] **6. Through webapps-qa.** Once Ops has the redirect rule on webapps-qa's load balancer (section 75, step 7),
   step 2 through webapps-qa:
 
   ```bash
@@ -3679,7 +3683,10 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   `access-control-allow-origin: *`. If the first has none, a viewer reading from script stops there: the webapps load
   balancer's listener has to add the header (D311, Routing), which is Ops' setting. Note what it shows here and in
   MON-34. PAHMA's QA Glimmer links to production's legacy imageserver or straight to Serena QA, never to webapps-qa,
-  so this step is the `curl` check only.
+  so this step is the `curl` check only. (December 7, 2026: Serena's `302` and CloudFront's `200` carried the
+  header, the webapps load balancer's `302` none. The load balancer adds it only for a whole listener: turned on, it
+  was on all three answers, but also on every other answer from webapps-qa, replacing the apps' own, so it was turned
+  off again. See Routing in the design.)
 - [ ] **7. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
   approved by a reviewer from Ops who didn't start the run): steps 1, 2 and 4 with `--env ucb-prod`, production's
   campus name and one of PAHMA's real public Blob CSIDs (Media look up shows one); step 3 with a real public X3D
