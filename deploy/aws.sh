@@ -1056,18 +1056,22 @@ registry_vars() {  # after tf_init registry
 
 # The name ../registry requests a certificate for: DOMAIN_NAME, or none with CERTIFICATE_ARN (D310). Its own is then
 # deleted, but only once the load balancer no longer uses it, since ACM refuses to delete a certificate in use: the
-# deploy that moves the listener to CERTIFICATE_ARN keeps it, and the next deploy deletes it.
+# deploy that moves the listener to CERTIFICATE_ARN keeps it, and the next deploy deletes it. It is kept under the name
+# it was issued for, which DOMAIN_NAME may no longer be (an environment moving to a name CERTIFICATE_ARN covers): a
+# new name would replace it, and the replacement would try to delete it while the listener still uses it.
 registry_domain() {
-  local own in_use
+  local own in_use name
   [ -n "$CERTIFICATE_ARN" ] || { echo "$DOMAIN_NAME"; return 0; }
   own="$(own_certificate_arn)"
   [ -n "$own" ] || return 0
   in_use="$(aws_ acm describe-certificate --certificate-arn "$own" --query 'length(Certificate.InUseBy)' --output text)" ||
     in_use=0   # gone, or unreadable: if it is still in use, ACM refuses the delete and the apply stops
   [ "$in_use" != 0 ] || return 0
+  name="$(aws_ acm describe-certificate --certificate-arn "$own" --query Certificate.DomainName --output text)" ||
+    die "Couldn't read the name of Serena's own certificate, which the load balancer still uses."
   echo "Note: the load balancer still uses Serena's own certificate. This deploy moves it to CERTIFICATE_ARN's, and the" >&2
   echo "next deploy deletes Serena's own (D310)." >&2
-  echo "$DOMAIN_NAME"
+  echo "$name"
 }
 
 approve() { [ "${SERENA_AWS_YES:-}" = 1 ] && echo "-auto-approve" || true; }
