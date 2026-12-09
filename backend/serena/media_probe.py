@@ -1,4 +1,4 @@
-"""Probe a media file's duration with ffprobe, for the admin app's media details.
+"""Probe a media file's duration with ffprobe, for the admin app's media detail page.
 
 Not mounted in the app yet: include ``router`` in ``app.py`` to enable it.
 """
