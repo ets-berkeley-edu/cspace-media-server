@@ -1,0 +1,3 @@
+# Changes to workflows (including the Claude PR review caller and its security sign-off) need a review
+# from RTL Ops: a pull request runs workflows from its own branch, so it could otherwise drop the sign-off.
+/.github/ @ets-berkeley-edu/rtl-ops
