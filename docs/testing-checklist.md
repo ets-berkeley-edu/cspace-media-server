@@ -4201,7 +4201,11 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Then, a few days later, Past requests for PAHMA in production: any refusal of an audio file with "wrong content
   type" or "too large" names a type to add to the allowlist or a limit to raise; note it in MON-60.
 
-## 79. Media look up says an unknown CSID once, locally, then on ucb-stage2 (10 minutes; before merging the pull request, then with the next ucb-stage2 deploy)
+## 79. Media look up says an unknown CSID once, locally, then on ucb-qa (10 minutes; before merging the pull request, then after the next deploy; step 3 done on ucb-qa December 9, 2026)
+
+**December 9, 2026.** Step 3 done on ucb-qa (build a77eb976a63a), which took over QA from ucb-stage2 that day
+(section 82). Steps 1 and 2 weren't done by hand: T71 and `recalls.test.ts` passed on December 8, before pull request
+279 merged, and step 3 checks step 1's expectations on a deployed environment.
 
 What it checks: Media look up, given a CSID that's neither in the ETL list nor in CollectionSpace, says so once and
 says that it takes a CSID, a URL or a path, not an identification number. Found on ucb-stage2 on December 8, 2026,
@@ -4225,10 +4229,17 @@ up**:
   before, **Served**, its sizes, the comparison table, "What the next refresh will do: Nothing has changed in
   CollectionSpace since the last refresh." and the note on the Media record's fields. The sentence after "What the
   next refresh will do" appears only once on the page.
-- [ ] **3. On ucb-stage2.** After the next deploy to ucb-stage2, in the admin app signed in to PAHMA: Media look up for
-  `SERENA-TEST-045`, as in step 1. Then for `<046>` (record 046's Blob CSID, section 63): **Not served: kind not
-  served**, then "Serena doesn't serve videos yet: a request gets the unavailable image.", with no line under the
-  verdict box, and "What the next refresh will do: …" once, under the comparison table.
+- [x] **3. On ucb-qa.** After the next deploy to ucb-qa (ucb-stage2 until December 9, 2026), in the admin app signed in
+  to PAHMA: Media look up for `SERENA-TEST-045`, as in step 1. Then for `<046 media>` (record 046's Media CSID,
+  section 63; its Blob CSID changed when its file was uploaded again, and the page shows the listed one): **Not
+  served: kind not served**, then "Serena doesn't serve videos yet: a request gets the unavailable image.", with no
+  line under the verdict box, and "What the next refresh will do: …" once, under the comparison table.
+  (December 9, 2026, on ucb-qa: as expected. For `SERENA-TEST-045`: "Not served: not in the ETL list" against refresh
+  pahma-2026-12-09-1, the "Check what you looked up" line, no sizes or stamps, CollectionSpace's sentence once with
+  no "What the next refresh will do" and no note on the fields, "Not in CollectionSpace", no heading. For record 046:
+  the heading "Media SERENA-TEST-046", the verdict as above with no line under it, the Kind check "video: not served",
+  "Sizes (6): none served (kind not served) · none cached", "✓ (No differences)", and "What the next refresh will do:
+  Nothing has changed in CollectionSpace since the last refresh." once.)
 
 ## 80. Media look up says when a failed fetch holds a size back, locally, then on ucb-qa (20 minutes in each, and a 10-minute wait; before merging the pull request, then after the next deploy, with Ops as reviewers; steps 1 to 5 done locally December 8, 2026, steps 6 to 8 on ucb-qa December 9)
 
