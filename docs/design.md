@@ -1956,10 +1956,10 @@ their hashed names, with no CDN (D296).
     approving (DP6). The roles' ARNs are environment secrets, so the account number is masked in the logs. Production
     takes only a commit already deployed to pre-production: its workflow checks GitHub's deployments first. As built
     (November 20, 2026): production (`ucb-prod`) names its pre-production environment with `PREPRODUCTION` in its
-    committed settings file (for now `ucb-stage2`, the QA environment; never in a `.local.conf`, so changing it is a
-    reviewed change), and the workflow's first job, with no GitHub environment and no AWS sign-in, refuses a commit
-    with no deployment there whose latest status is success (`deploy/pipeline/check-preproduction.sh`). GitHub records
-    that deployment when the pre-production run's approved apply job ends. GitHub
+    committed settings file (`ucb-qa`, the QA environment, since December 9, 2026; `ucb-stage2` before it; never in a
+    `.local.conf`, so changing it is a reviewed change), and the workflow's first job, with no GitHub environment and
+    no AWS sign-in, refuses a commit with no deployment there whose latest status is success
+    (`deploy/pipeline/check-preproduction.sh`). GitHub records that deployment when the pre-production run's approved apply job ends. GitHub
     makes an environment without rules the first time a job names it, so an environment's rules are set before the
     administrator applies its pipeline root, whose roles are what let a job into AWS.
   - **Settings and secrets.** An environment's non-secret settings (the museums, `ALLOWED_CIDRS`, `ETL_CIDRS`,
@@ -2066,13 +2066,13 @@ their hashed names, with no CDN (D296).
     the pipeline beside `ucb-stage2` in the same account and VPC. Nothing is copied from table to table (the deployer
     can't scan or write the tables, by design): the CollectionSpace account's and the ETL tokens' secrets are copied
     value for value, without being shown; the latest ETL list is uploaded through Manual refresh, with its delta
-    threshold overridden; recalls and changed settings, if any, are entered again; and the audit log is exported and
-    kept outside this repository, since it names staff. The cached files aren't copied: each is fetched again on its
-    first request. Then QA's hostname is pointed at `ucb-qa`'s load balancer. The hostname doesn't change, so the
-    ETL, the museums' portals and the webapps redirect need nothing. `ucb-stage2` keeps serving until that change
+    threshold overridden; and recalls and changed settings, if any, are entered again. The audit log isn't carried
+    over: QA doesn't need it (decided December 9, 2026), so `ucb-qa`'s starts empty. The cached files aren't copied:
+    each is fetched again on its first request. Then QA's hostname is pointed at `ucb-qa`'s load balancer. The
+    hostname doesn't change, so the ETL, the museums' portals and the webapps redirect need nothing. `ucb-stage2` keeps serving until that change
     has spread, and is destroyed about two weeks later. Until then both are in this repository: the deploy workflow
-    offers both, `./serena aws test --synthetic` takes either, and production's `PREPRODUCTION` stays `ucb-stage2`
-    until `ucb-qa` serves QA.
+    offers both and `./serena aws test --synthetic` takes either. `ucb-qa` has served QA since December 9, 2026, and
+    production's `PREPRODUCTION` was changed to `ucb-qa` then.
 - **Protecting data (D192).** Where the data matters (QA, production), tables can't be deleted, a destroy won't
   empty the buckets, and deleted secrets and the key wait 30 days; personal-dev can be thrown away. Everywhere:
   point-in-time recovery on every table but the admin sessions and the fetch failures, bucket versioning, no
