@@ -441,7 +441,7 @@ account, and Terraform runs only there, so its plans and logs never reach the pu
    A QA or dev environment may leave "Prevent self-review" unchecked if its committed `.conf` says
    `ALLOW_SELF_REVIEW=true` (D308; `ucb-qa` and `ucb-stage2` do). Production never.
    They come first: the roles trust them, and GitHub makes an environment without rules the first time a job names it.
-   Production's committed `.conf` also names its pre-production environment, `PREPRODUCTION=ucb-stage2`: the
+   Production's committed `.conf` also names its pre-production environment, `PREPRODUCTION=ucb-qa`: the
    workflow's first job refuses a commit that hasn't been deployed there successfully, before any job names a GitHub
    environment or signs in to AWS (`pipeline/check-preproduction.sh`).
 2. **Settings in SSM:** `SETTINGS=ssm` in the environment's files, then `./serena aws settings push --env <env>`.
