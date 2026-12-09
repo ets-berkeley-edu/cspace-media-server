@@ -114,8 +114,10 @@ def in_use(number: int) -> Record:
 
 
 def changes_of(rec: Record) -> list[Change]:
-    """The changes made to this copy (a renew names the copy it made, which isn't a change to it)."""
-    return [c for c in changes() if c.idn == rec.idn and c.action != "renew"]
+    """The changes section 63 made to this copy. Not a renew (it names the copy it made, which isn't a change to it),
+    nor a reupload (make-test-media.py --reupload puts back a file QA's storage lost, as a new Blob the record keeps:
+    the record is as planned, not changed)."""
+    return [c for c in changes() if c.idn == rec.idn and c.action not in ("renew", "reupload")]
 
 
 def replaced_blob(rec: Record) -> str | None:
