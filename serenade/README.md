@@ -74,7 +74,7 @@ its inventory ID (`test_t3_…`), and its docstring names the checklist steps.
 | `tests/test_refresh_pages.py` | The refresh pages, T134 to T148, on the Botanical Garden, each building on the one before: Overview before any refresh; a refresh's state as a pill and a pending refresh's four steps; how far past the delta threshold; the override's "Why is the change expected?", its alert and audit entry; the Overridden filter; a failed ETL list update, its retry, and a retry that comes second (two browsers); Manual refresh with an older ETL list, Apply with override, a file that isn't an ETL list, and an ETL list made from the simulator; and the words "ETL list" on every page (sections 35, 36, 40 to 46 and 51) |
 | `tests/test_lookup_and_recalls.py` | The pilot, T2 to T6: Media look up, a recall and its cancellation, CollectionSpace unreachable (sections 11, 17, 19). Recalls, T74 to T81: the preview (what Serena finds, paths and URLs, more than 12 CSIDs and a text file, an already recalled record), a missing reason, a recall's row and its files, Past requests and the audit log, and the recall's alert, T26 (sections 17 to 21). Media look up, T65 to T73: every size of a Media CSID, the comparison with CollectionSpace, the page's address, paths it forgives and refuses, an unknown CSID, the sizes box, and a record changed in CollectionSpace (off the web, replaced, soft-deleted), then put back (sections 17, 19 to 21, 23) |
 | `aws/test_deployment.py` | A deployed environment, T90 to T108 ("The AWS tests", below; sections 24, 25, 27, and the shared root's addresses) |
-| `qa/test_qa_*.py` | PAHMA QA's synthetic records on QA (ucb-qa), T109 to T133 ("The synthetic-record tests", below; section 63); `test_qa_records.py`, only with `--check-records`, reports the records' state |
+| `qa/test_qa_*.py` | PAHMA QA's synthetic records on QA (ucb-qa), T109 to T133 and T149 to T154 ("The synthetic-record tests", below; section 63); `test_qa_records.py`, only with `--check-records`, reports the records' state |
 
 ## The AWS tests
 
@@ -109,8 +109,8 @@ October 21, 2026): T90 to T108, from the checklist's AWS sections (24, 25 and 27
 ## The synthetic-record tests
 
 `qa/` automates checklist section 63 (decided November 6, 2026): Serena serving and refusing PAHMA QA's synthetic
-records SERENA-TEST-001 to -051 on QA, `ucb-qa` (or `ucb-stage2`, the environment it replaces, until that's
-retired), T109 to T133. Unlike the AWS tests, they change things in QA.
+records SERENA-TEST-001 to -060 on QA, `ucb-qa` (or `ucb-stage2`, the environment it replaces, until that's
+retired), T109 to T133, and T149 to T154 for 052-060 (added December 8, 2026). Unlike the AWS tests, they change things in QA.
 
 ```
 SERENADE_ADMIN_USER=<a PAHMA admin> SERENADE_CSPACE_BASE=https://<PAHMA QA's host>/cspace-services \
@@ -128,18 +128,20 @@ SERENADE_ADMIN_USER=<a PAHMA admin> SERENADE_CSPACE_BASE=https://<PAHMA QA's hos
   doesn't search by identification number, so the CSVs are the only list.
 - **What it changes** (an exception to D224 and D227, for this set only): the synthetic records in CollectionSpace,
   through the script (step 16's changes, including 027 deleted for good, for which the test types the script's PURGE,
-  and the renewal of 021-032); PAHMA's image size limit, put back however T109 ends; the placeholder image, left on
+  and the renewal of 021-032); PAHMA's image size limit, put back however T109 ends, and its audio size limit, put
+  back however T150 ends; the placeholder image, left on
   record 033 as the checklist leaves it (a run that finds it there sets it back to not set first; it refuses to change
   any other record named there); a recall of 029, cancelled however T130 ends.
 - **Every run, and every other day.** The files run in `FILE_ORDER`: `test_qa_look.py` (steps 2 to 13, looking
-  only), `test_qa_settings.py` (steps 1 and 14), `test_qa_changes.py` (steps 15 to 22) and `test_qa_next_run.py`
+  only), `test_qa_types.py` (steps 26 and 28 to 31, 052-060, looking only), `test_qa_settings.py` (steps 1, 14 and
+  27), `test_qa_changes.py` (steps 15 to 22) and `test_qa_next_run.py`
   (steps 23 and 24, then T133 renews 021-032). Each of 021-032 can be changed once (D311), so the changes run only
   while the copies in use are listed and unchanged, and the checks after them only once an ETL run Serena applied
   started after the changes; otherwise they skip, saying why. Run it the day after the copies are listed, before
   21:01, and again the next morning: a cycle every other day.
 - **Repeatable without renewing the rest.** Serena stores a Blob's files for good, so a first request misses only
   once: the look-only tests read Media look up first and expect a miss only for a size not stored yet. 008's original
-  is never requested except by step 1 (a refusal stores nothing), and step 12 takes the first of 006's, 002's, 010's
+  is never requested except by step 1 (a refusal stores nothing), nor 054's except by step 27, and step 12 takes the first of 006's, 002's, 010's
   or 020's sizes step 2 doesn't ask for that isn't stored, about 16 runs' worth.
 - **Requests first, then the log once.** A phase sends all its requests, then reads the web service's log lines with
   `aws logs filter-log-events` (read-only, D231) until every request has its line: the reason, cache hit or miss, and
@@ -147,8 +149,10 @@ SERENADE_ADMIN_USER=<a PAHMA admin> SERENADE_CSPACE_BASE=https://<PAHMA QA's hos
 - **Outcomes the checklist left open** in steps 6, 7, 12 and 20 are pinned since the first run (November 7, 2026);
   step 1's time, steps 8 and 9 if CollectionSpace stores another type, and step 13's email are still noted at the end
   of the run ("noted"). A failure message shows a CloudFront address without its query string (no signature). Step 25 and step 13's alarm email stay by hand.
-- A setting reaches every web task within a minute (`settings_cache_seconds`), so T109 and T122 wait 65 seconds after
-  each change before asking.
+- A setting reaches every web task within a minute (`settings_cache_seconds`), so T109, T122 and T150 wait 65 seconds
+  after each change before asking.
+- **A long first request.** A request waits at most 60 seconds for a byte, except 059's (about 362 MB), which may
+  wait the load balancer's 300 seconds while Serena fetches and stores it (T153).
 - **Both accounts first** (`qa/logins.py`): before any test, the run signs in to Serena's admin API as
   `SERENADE_ADMIN_USER` and reads `SERENADE_CSPACE_USER`'s own roles from CollectionSpace; if either fails it
   stops ("Nothing ran: …") with the reason, before anything in QA changes. Passwords are `Secret`s

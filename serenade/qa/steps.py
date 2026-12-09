@@ -23,8 +23,9 @@ class Step:
     facts: dict[str, Any] = field(default_factory=dict)
     error: BaseException | None = None
 
-    def ask(self, serena: Serena, label: str, url: str, blob: str | None = None, size: str | None = None) -> Sent:
-        sent = serena.send(url)
+    def ask(self, serena: Serena, label: str, url: str, blob: str | None = None, size: str | None = None,
+            timeout: float = 60) -> Sent:
+        sent = serena.send(url, timeout)
         self.asked[label] = Asked(sent, blob, size)
         return sent
 

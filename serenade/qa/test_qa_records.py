@@ -33,7 +33,12 @@ NOT_LISTED = (5, 11, 12, 13, 14, 15, 16, 17, 18, 19, 35, 37, 39, 43, 47, 48, 49,
 LISTED: dict[tuple[int, str], str | None] = {
     **{(n, ""): "image" for n in IMAGE}, **{(n, ""): "card" for n in CARD}, **{(n, ""): None for n in NOT_LISTED},
     (42, ""): "3D", (44, ""): "3D", (44, "-IMG"): None, (45, ""): "audio", (46, ""): "video", (41, ""): "image",
+    # 052-060 (December 8, 2026), from the MIME types of PAHMA production's Blobs
+    (52, ""): "audio", (53, ""): "audio", (54, ""): "audio", (55, ""): "image", (56, ""): "image", (57, ""): "card",
+    (58, ""): "card", (59, ""): "image", (60, ""): "card",
 }
+NEWER = range(52, 61)  # not made before December 8, 2026: a missing one is a NOTE, not a PROBLEM
+UNCACHED = {54: "step 27 can't refuse it (MON-67's 061 replaces it)", 59: "step 30 can't time its first request"}
 TO_CONFIRM = {39, 40, 42, 44, 45, 46}  # the plan's "(to confirm)" stored types decide whether the ETL lists them
 UNTOUCHED = (21, 23, 25, 27, 28, 30, 31, 32)  # step 15 needs them never requested
 AFTER_CHANGE: dict[int, str | None] = {n: None for n in CHANGED} | {29: "image"}  # the old Blobs, after the next run
@@ -84,7 +89,7 @@ def test_records_as_planned(admin: Admin, report: list[str]) -> None:
         try:
             rec = record(n, suffix)
         except AssertionError:
-            line(idn, False, "not in make-test-media.py's out/ CSVs")
+            line(idn, None if n in NEWER else False, "not in make-test-media.py's out/ CSVs")
             continue
         item = look(rec.blob)
         if item is None:
@@ -97,6 +102,9 @@ def test_records_as_planned(admin: Admin, report: list[str]) -> None:
         text = shown(item) + ("" if ok else f" (planned: {f'{want} public' if want else 'not listed'})")
         if n == 8 and any(s["size"] == "original" and s.get("stored") is not None for s in item.get("sizes", [])):
             ok, text = False, text + ": its original is stored, so step 1 can't refuse it (it needs an uncached TIFF)"
+        if ok and n in UNCACHED and any(s["size"] == "original" and s.get("stored") is not None
+                                        for s in item.get("sizes", [])):
+            ok, text = None, f"{text}: its original is stored, so {UNCACHED[n]}"
         line(idn, ok, text)
 
     for n in CHANGED:

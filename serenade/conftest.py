@@ -48,7 +48,8 @@ FILE_ORDER = ["test_serving.py", "test_requests.py", "test_alerts.py", "test_ref
               "test_layout.py", "test_sign_in.py", "test_unreachable.py",
               # serenade/qa/ (checklist section 63): looking, then settings, then CollectionSpace changes and a
               # recall, then what the next ETL run did (README: The synthetic-record tests)
-              "test_qa_look.py", "test_qa_settings.py", "test_qa_changes.py", "test_qa_next_run.py"]
+              "test_qa_look.py", "test_qa_types.py", "test_qa_settings.py", "test_qa_changes.py",
+              "test_qa_next_run.py"]
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
