@@ -4230,7 +4230,7 @@ up**:
   served**, then "Serena doesn't serve videos yet: a request gets the unavailable image.", with no line under the
   verdict box, and "What the next refresh will do: …" once, under the comparison table.
 
-## 80. Media look up says when a failed fetch holds a size back, locally, then on ucb-stage2 (20 minutes in each, and a 10-minute wait; before merging the pull request, then with the next ucb-stage2 deploy, with Ops as reviewers; steps 1 to 5 done locally December 8, 2026)
+## 80. Media look up says when a failed fetch holds a size back, locally, then on ucb-qa (20 minutes in each, and a 10-minute wait; before merging the pull request, then after the next deploy, with Ops as reviewers; steps 1 to 5 done locally December 8, 2026, steps 6 to 8 on ucb-qa December 9)
 
 What it checks: when a fetch fails in a way that would repeat (cspace error, no file, wrong content type, too large,
 not decodable, Media record gone or soft-deleted), the web task that tried remembers it for 10 minutes and answers
@@ -4282,19 +4282,22 @@ On the local stack, from this pull request's branch (see "Testing a pull request
 
   Expected: no lines (press Ctrl-C). (December 8, 2026: none.)
 
-On ucb-stage2, after the deploy:
+On ucb-qa, after the deploy (planned for ucb-stage2; they waited for ucb-qa, which replaced it, section 82):
 
-- [ ] **6. Deploy.** Start the Deploy workflow for `ucb-stage2` from `main`:
+- [x] **6. Deploy.** Start the Deploy workflow for `ucb-qa` from `main`:
 
   ```bash
-  cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-stage2
+  cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-qa
   ```
 
   Expected, in the plan the reviewer reads: a new DynamoDB table, `<name>-fetch-failures`, with TTL on `expires_at`,
   encrypted with Serena's key and without point-in-time recovery; the web task's policy changed to add the table to
   `TablesReadWrite`; the web and worker task definitions replaced for the new image, and their services updated.
-  Nothing else. A reviewer from Ops approves it, and it's applied.
-- [ ] **7. A refused fetch, remembered.** Record 040 (section 63: a JPEG 2000 listed as a catalog card) has an original
+  Nothing else. A reviewer from Ops approves it, and it's applied. (December 8, 2026: on ucb-stage2, at 112b6f9, as
+  expected; steps 7 and 8 then waited for ucb-qa. December 9: not run on its own on ucb-qa, which was built from
+  `main` after this pull request (section 82, step 4), so its first deploys made the fetch failures table with the
+  rest of the environment.)
+- [x] **7. A refused fetch, remembered.** Record 040 (section 63: a JPEG 2000 listed as a catalog card) has an original
   Serena always refuses, wrong content type. With its Blob CSID (`<040>`, from section 63's CSV) and Serena QA's
   campus name:
 
@@ -4305,10 +4308,15 @@ On ucb-stage2, after the deploy:
   Expected: `302` to `…/pahma/unavailable.svg`. Then, in the admin app signed in to PAHMA, Media look up for
   `/pahma/imageserver/blobs/<040>/content`. Expected: **Not served: wrong content type**, when the fetch failed (the
   time of your `curl`), and "Serena asks CollectionSpace again for a request after <10 minutes later> UTC." Look it
-  up two or three more times: the answer stays the same, whichever of the two web tasks answers it.
-- [ ] **8. After 10 minutes.** Look it up again. Expected: no remembered failure; for 040's original, Media look up
+  up two or three more times: the answer stays the same, whichever of the two web tasks answers it. (December 9,
+  2026, on ucb-qa: `302` to `…/pahma/unavailable.svg` at 22:25:45 UTC. Media look up: **Not served: wrong content
+  type**, failed at 22:25:45 UTC, asks again after 22:35:45 UTC; the original's Why not "wrong content type, until
+  2026-12-09 22:35:45 UTC". The same on a second look up.)
+- [x] **8. After 10 minutes.** Look it up again. Expected: no remembered failure; for 040's original, Media look up
   says it's served and the next request fetches it, which then fails again (the code can't tell a wrong content type
-  before it asks). Note what it said.
+  before it asks). Note what it said. (December 9, 2026, after 22:35:45 UTC: **Served**, "Every check passes for the
+  original size. Serena has no copy yet: the next request fetches it from CollectionSpace and caches it.", with no
+  "until". Not requested again.)
 
 ## 81. Serena QA moves to its campus name under DevOps's wildcard, on ucb-stage2 (45 minutes, with Ops as reviewers and for the webapps-qa rule; after merging the pull request; steps 1 to 7 done December 8, 2026; step 8 held)
 
