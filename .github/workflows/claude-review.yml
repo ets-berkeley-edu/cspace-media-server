@@ -19,7 +19,8 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
-    uses: ets-berkeley-edu/claude-pr-review/.github/workflows/claude-review.yml@68aafe0b22ea3b152738691fe6490f37106471c7 # private-findings-from-file (test)
+      actions: read
+    uses: ets-berkeley-edu/claude-pr-review/.github/workflows/claude-review.yml@e551c0ec938a67389fb3f5d614953e95c53b8873 # security-signoff (test)
     secrets:
       aws-role-arn: ${{ secrets.CLAUDE_REVIEW_AWS_ROLE_ARN }}
       # Required for public repos: serious findings outside the PR's changes go here privately, not in comments.
