@@ -1710,7 +1710,8 @@ their hashed names, with no CDN (D296).
   10, 2026). Not in CI yet. A second set, `serenade/aws/`, checks a deployed environment after a deploy or resume
   (`./serena aws test`, D222 to D231): what Serena serves through CloudFront, the admin app, a recall it cancels and
   the logs' permission errors; against a real CollectionSpace only the tests that look. Run by hand, signed in, never
-  in CI. A third, `serenade/qa/`, automates the testing checklist's section 63 on ucb-stage2 against PAHMA QA's
+  in CI. A third, `serenade/qa/`, automates the testing checklist's section 63 on QA (`ucb-qa`; `ucb-stage2` until it's
+  retired) against PAHMA QA's
   synthetic records (`./serena aws test --synthetic`, decided November 6, 2026): unlike the AWS tests it changes
   those records through the team's make-test-media.py (kept outside this repository, which names no test record's
   CSID), two of PAHMA's settings and a recall, each put back where it can be.
@@ -2045,11 +2046,26 @@ their hashed names, with no CDN (D296).
     No CloudFront VPC origin, no CloudFront web ACL in us-east-1, and no VPC, subnet, route or gateway changes (D297,
     D303). Writes to security groups, the load balancer, target groups, listeners, CloudFront distributions and the
     web ACL are limited to resources tagged `project=serena` wherever AWS allows it, since production workloads share
-    the account (D305). It may also read, not change, the pipeline's build logs of ucb-stage2 and ucb-prod, named
+    the account (D305). It may also read, not change, the pipeline's build logs of ucb-qa, ucb-stage2 (until it's retired) and ucb-prod, named
     one by one, so the plan can be read with the CLI as well as in the console (decided November 30, 2026). Before
     stage 2, the policy is rehearsed in a personal account: the shared root, with only the
     simulator, deployed by a role that has only that policy, in a VPC made like Operations' (`deploy/terraform/rehearsal`,
     `./serena aws rehearsal-vpc`; decided November 1, 2026).
+  - **QA's name: `ucb-qa` (decided December 8, 2026).** The QA environment was first built as stage 2 (`ucb-stage2`,
+    resources `serena-stage2-…`), named for the stage that built it. It takes the name of what it is, as production's
+    and the BMU's do: the environment `ucb-qa`, `SERENA_ENV_NAME=qa` (resources `serena-qa-…`, state `serena/qa/`),
+    the GitHub environments `ucb-qa-plan` and `ucb-qa`, the pipeline `pipeline-ucb-qa-…`, and the deployer profile
+    `serena-qa-deploy`. Most of the resources can't be renamed in place, so `ucb-qa` is a new environment, deployed by
+    the pipeline beside `ucb-stage2` in the same account and VPC. Nothing is copied from table to table (the deployer
+    can't scan or write the tables, by design): the CollectionSpace account's and the ETL tokens' secrets are copied
+    value for value, without being shown; the latest ETL list is uploaded through Manual refresh, with its delta
+    threshold overridden; recalls and changed settings, if any, are entered again; and the audit log is exported and
+    kept outside this repository, since it names staff. The cached files aren't copied: each is fetched again on its
+    first request. Then QA's hostname is pointed at `ucb-qa`'s load balancer. The hostname doesn't change, so the
+    ETL, the museums' portals and the webapps redirect need nothing. `ucb-stage2` keeps serving until that change
+    has spread, and is destroyed about two weeks later. Until then both are in this repository: the deploy workflow
+    offers both, `./serena aws test --synthetic` takes either, and production's `PREPRODUCTION` stays `ucb-stage2`
+    until `ucb-qa` serves QA.
 - **Protecting data (D192).** Where the data matters (QA, production), tables can't be deleted, a destroy won't
   empty the buckets, and deleted secrets and the key wait 30 days; personal-dev can be thrown away. Everywhere:
   point-in-time recovery on every table but the admin sessions and the fetch failures, bucket versioning, no

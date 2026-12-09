@@ -1,5 +1,5 @@
-"""The synthetic-record tests' fixtures (checklist section 63): ucb-stage2's PAHMA, its admin API, the requests and
-their log lines, and what the tests noted.
+"""The synthetic-record tests' fixtures (checklist section 63): QA's PAHMA (ucb-qa; ucb-stage2 until it's retired),
+its admin API, the requests and their log lines, and what the tests noted.
 
 They run only through ./serena aws test --synthetic, which checks the environment, asks for both passwords and sets
 everything (deploy/aws.sh: run_tests). serenade/conftest.py still applies (the browser, failure screenshots,
@@ -26,8 +26,9 @@ from serenade.qa.harness import Admin, Log, Serena
 from serenade.secret import Secret
 
 TARGET = from_environment()
-if TARGET.env != "ucb-stage2" or TARGET.museum != "pahma" or TARGET.simulated:
-    raise SystemExit("The synthetic-record tests run only against ucb-stage2's PAHMA, with PAHMA QA's CollectionSpace.")
+if TARGET.env not in ("ucb-qa", "ucb-stage2") or TARGET.museum != "pahma" or TARGET.simulated:
+    raise SystemExit("The synthetic-record tests run only against QA's PAHMA (ucb-qa or ucb-stage2), with PAHMA QA's "
+                     "CollectionSpace.")
 for name in ("SERENADE_CSPACE_BASE", "SERENADE_CSPACE_USER", "SERENADE_CSPACE_PASSWORD",
              "SERENADE_TEST_MEDIA_SCRIPT"):
     if not os.environ.get(name):

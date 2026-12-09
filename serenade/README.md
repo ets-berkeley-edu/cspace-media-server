@@ -74,7 +74,7 @@ its inventory ID (`test_t3_…`), and its docstring names the checklist steps.
 | `tests/test_refresh_pages.py` | The refresh pages, T134 to T148, on the Botanical Garden, each building on the one before: Overview before any refresh; a refresh's state as a pill and a pending refresh's four steps; how far past the delta threshold; the override's "Why is the change expected?", its alert and audit entry; the Overridden filter; a failed ETL list update, its retry, and a retry that comes second (two browsers); Manual refresh with an older ETL list, Apply with override, a file that isn't an ETL list, and an ETL list made from the simulator; and the words "ETL list" on every page (sections 35, 36, 40 to 46 and 51) |
 | `tests/test_lookup_and_recalls.py` | The pilot, T2 to T6: Media look up, a recall and its cancellation, CollectionSpace unreachable (sections 11, 17, 19). Recalls, T74 to T81: the preview (what Serena finds, paths and URLs, more than 12 CSIDs and a text file, an already recalled record), a missing reason, a recall's row and its files, Past requests and the audit log, and the recall's alert, T26 (sections 17 to 21). Media look up, T65 to T73: every size of a Media CSID, the comparison with CollectionSpace, the page's address, paths it forgives and refuses, an unknown CSID, the sizes box, and a record changed in CollectionSpace (off the web, replaced, soft-deleted), then put back (sections 17, 19 to 21, 23) |
 | `aws/test_deployment.py` | A deployed environment, T90 to T108 ("The AWS tests", below; sections 24, 25, 27, and the shared root's addresses) |
-| `qa/test_qa_*.py` | PAHMA QA's synthetic records on ucb-stage2, T109 to T133 ("The synthetic-record tests", below; section 63); `test_qa_records.py`, only with `--check-records`, reports the records' state |
+| `qa/test_qa_*.py` | PAHMA QA's synthetic records on QA (ucb-qa), T109 to T133 ("The synthetic-record tests", below; section 63); `test_qa_records.py`, only with `--check-records`, reports the records' state |
 
 ## The AWS tests
 
@@ -109,18 +109,19 @@ October 21, 2026): T90 to T108, from the checklist's AWS sections (24, 25 and 27
 ## The synthetic-record tests
 
 `qa/` automates checklist section 63 (decided November 6, 2026): Serena serving and refusing PAHMA QA's synthetic
-records SERENA-TEST-001 to -051 on ucb-stage2, T109 to T133. Unlike the AWS tests, they change things in QA.
+records SERENA-TEST-001 to -051 on QA, `ucb-qa` (or `ucb-stage2`, the environment it replaces, until that's
+retired), T109 to T133. Unlike the AWS tests, they change things in QA.
 
 ```
 SERENADE_ADMIN_USER=<a PAHMA admin> SERENADE_CSPACE_BASE=https://<PAHMA QA's host>/cspace-services \
   SERENADE_CSPACE_USER=<the account> SERENADE_TEST_MEDIA_SCRIPT=<absolute path to make-test-media.py> \
-  ./serena aws test --env ucb-stage2 --synthetic
+  ./serena aws test --env ucb-qa --synthetic
 ```
 
-- **Only ucb-stage2's PAHMA, with PAHMA QA's CollectionSpace,** and only through `./serena aws test --synthetic`, which
-  Richard runs, signed in (never Claude or CI, D229). It asks for the admin's password and the CollectionSpace
-  account's, neither shown nor saved; the tests hand the second to the script in its environment, never as an
-  argument.
+- **Only QA's PAHMA (ucb-qa or ucb-stage2), with PAHMA QA's CollectionSpace,** and only through
+  `./serena aws test --synthetic`, which Richard runs, signed in (never Claude or CI, D229). It asks for the admin's
+  password and the CollectionSpace account's, neither shown nor saved; the tests hand the second to the script in its
+  environment, never as an argument.
 - **The records come from make-test-media.py,** which is kept in the team's notes, outside this repository:
   `SERENADE_TEST_MEDIA_SCRIPT` is its absolute path, and the tests read the records' CSIDs from its git-ignored `out/`
   (`qa/records.py`). Nothing here names a test record's CSID (D314); the tests name records by number. Media look up
@@ -156,7 +157,7 @@ SERENADE_ADMIN_USER=<a PAHMA admin> SERENADE_CSPACE_BASE=https://<PAHMA QA's hos
   in, each phase's requests and log wait, the 65-second waits, every line make-test-media.py prints, each record in
   `--check-records`) write a line with the time straight to the terminal. A run that's working prints something at
   least every 15 seconds, except while one CollectionSpace upload is under way.
-- **`--check-records`** (`./serena aws test --env ucb-stage2 --synthetic --check-records`, same settings) runs only
+- **`--check-records`** (`./serena aws test --env ucb-qa --synthetic --check-records`, same settings) runs only
   `test_qa_records.py`, none of the tests: a report, under "dataset", on every record against the plan and the changes
   already made, from Media look up (no image requested, so nothing cached) and from `make-test-media.py --check`
   (read-only, in PAHMA QA). It fails if a record is in a state that would make a step fail or skip for a reason that

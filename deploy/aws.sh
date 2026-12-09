@@ -16,8 +16,9 @@
 #   ./serena aws test [pytest options]   the AWS tests (serenade/aws/) against this running environment: what
 #                              Serena serves through CloudFront, the admin app, a recall that's cancelled, the logs
 #                              (D222-D231); only the tests that look against a real CollectionSpace
-#   ./serena aws test --synthetic [pytest options]   ucb-stage2 only: checklist section 63 on PAHMA QA's synthetic
-#                              records (serenade/qa/), which changes them, two settings and a recall;
+#   ./serena aws test --synthetic [pytest options]   QA only (ucb-qa; ucb-stage2 until it's retired): checklist
+#                              section 63 on PAHMA QA's synthetic records (serenade/qa/), which changes them,
+#                              two settings and a recall;
 #                              with --check-records, only a report on those records' state (reads only, no tests)
 #   ./serena aws replay --log MONTH.tsv.gz (--busiest hour|minute | --from TIME [--minutes N]) [--speed X]
 #                              [--concurrency N] [--follow N] [--dry-run]   with the simulator only: replay a slice of
@@ -1743,8 +1744,9 @@ print(f"{len(rows)} shown.{more}")'
 # signed in, after ./serena aws deploy or resume; never in CI (D229). They make read-only AWS calls with this
 # environment's profile, and change only what they undo (a fake ETL refresh, a recall they cancel).
 # --synthetic runs serenade/qa/ instead: checklist section 63 on PAHMA QA's synthetic records (SERENA-TEST-nnn), on
-# ucb-stage2 only. It changes those records in CollectionSpace through make-test-media.py (kept outside the
-# repository: SERENADE_TEST_MEDIA_SCRIPT), two of PAHMA's settings and a recall (serenade/README.md).
+# QA only (ucb-qa, or ucb-stage2 until it's retired). It changes those records in CollectionSpace through
+# make-test-media.py (kept outside the repository: SERENADE_TEST_MEDIA_SCRIPT), two of PAHMA's settings and a recall
+# (serenade/README.md).
 # --synthetic --check-records runs none of the tests: it reports each record's state in Serena (Media look up) and in
 # CollectionSpace (make-test-media.py --check) against the plan, and changes nothing.
 run_tests() {  # run_tests [--synthetic [--check-records]] [pytest options]
@@ -1769,7 +1771,10 @@ run_tests() {  # run_tests [--synthetic [--check-records]] [pytest options]
   deployed="$(applied museums)"
   museum="$(museum_names "${deployed:-$MUSEUMS}" | head -n 1)"
   if [ "$synthetic" = true ]; then
-    [ "$ENV" = ucb-stage2 ] || die "--synthetic runs only against ucb-stage2 (PAHMA QA's synthetic records), not '$ENV'."
+    case "$ENV" in
+      ucb-qa|ucb-stage2) ;;
+      *) die "--synthetic runs only against QA, ucb-qa or ucb-stage2 (PAHMA QA's synthetic records), not '$ENV'." ;;
+    esac
     [ "$SIMULATED_CSPACE" != true ] || die "--synthetic needs PAHMA QA's CollectionSpace: '$ENV' runs the simulator."
     case " $(museum_names "${deployed:-$MUSEUMS}" | tr '\n' ' ') " in
       *" pahma "*) ;;

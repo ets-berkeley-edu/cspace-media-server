@@ -285,7 +285,7 @@ no policy of its own; across accounts, on stage 2.
 
 ## A shared environment (stage 2, QA, production)
 
-`TERRAFORM_ROOT=shared` in the environment's settings (`deploy/environments/ucb-stage2.conf`, and production's
+`TERRAFORM_ROOT=shared` in the environment's settings (`deploy/environments/ucb-qa.conf`, and production's
 `ucb-prod.conf`, whose comments list what its `.local.conf` needs). Its `.local.conf` holds
 what Ops and DevOps provide: `VPC_ID`, `APP_SUBNET_IDS` (private, behind the NAT gateway), `LB_SUBNET_IDS` (public),
 `CREATE_GATEWAY_ENDPOINTS`, `DOMAIN_NAME`, `CERTIFICATE_ARN` (optional), `APACHE_CIDRS`, `ETL_CIDRS` and `ADMIN_CIDRS`
@@ -337,7 +337,7 @@ decided their order. Serena's code already has each museum's configuration (`bac
 and adding the museum to `CSPACE_TENANTS` is all Terraform needs: the next deploy makes the museum's bucket, its
 secrets (its CollectionSpace account and ETL token, and a portal signing key where its configuration allows signed
 access), its route on the files distribution and its unavailable image. Most of the work is outside Serena. Every
-museum goes through QA (`ucb-stage2`) before production (`ucb-prod`). Only Richard runs the AWS commands, and only
+museum goes through QA (`ucb-qa`) before production (`ucb-prod`). Only Richard runs the AWS commands, and only
 the deploy pipeline deploys either environment.
 
 **Before Serena: what other teams do.**
@@ -349,27 +349,28 @@ the deploy pipeline deploys either environment.
 | Lyrasis | The fetch rate for the museum's CollectionSpace (issue #160). Each web task makes up to `SERENA_CSPACE_CONCURRENCY` (4) calls at a time per museum, so the calls add up as museums are added. | Production, before cutover. |
 | DevOps | A listener rule on the webapps host's load balancer redirects `/<museum>/imageserver/*` to the same path on Serena with a `302`; Serena needs `OPEN_IMAGES=true` first (D311). Or Apache on the webapps hosts proxies `/<museum>/imageserver/` to Serena, with a proxy timeout of at least 300 seconds (D295), and the hosts' addresses in `APACHE_CIDRS` (D290, issue #229). | QA, then production at cutover. |
 
-**In QA (`ucb-stage2`).**
+**In QA (`ucb-qa`).** Until `ucb-qa` serves QA (the cutover of QA's rename), QA is `ucb-stage2`: use
+`--env ucb-stage2` (design: Deploys, QA's name).
 
 1. **The museum's server,** as the administrator. Check it twice: once deployed, a museum's server never changes, and
    with `PROTECT_DATA` on the museum can't be removed either. A wrong server means a new environment.
 
    ```bash
-   ./serena aws settings set --env ucb-stage2 CSPACE_TENANTS "pahma=https://... <museum>=https://..."
+   ./serena aws settings set --env ucb-qa CSPACE_TENANTS "pahma=https://... <museum>=https://..."
    ```
 2. **Deploy** with the pipeline. The plan build's log says "Adding the museum <museum> (<server>)"; the plan adds its
    bucket and the bucket's settings, its secrets, an origin and route on the files distribution, its unavailable
    image, and new task definitions (the app's museums changed). Nothing is destroyed.
-3. **Its CollectionSpace account:** `./serena aws cspace-secret <museum> --env ucb-stage2` (it asks; nothing is shown).
-4. **Its ETL token:** `./serena aws etl-token <museum> --env ucb-stage2 --show`, for the token file
+3. **Its CollectionSpace account:** `./serena aws cspace-secret <museum> --env ucb-qa` (it asks; nothing is shown).
+4. **Its ETL token:** `./serena aws etl-token <museum> --env ucb-qa --show`, for the token file
    `~/.serena/<museum>.token` on the QA ETL server, which turns the ETL's Serena step on for the museum. (Once the ETL
    reads its token with its own role, `ETL_READER_ROLE_ARNS` instead; see above.) `./serena aws status --env
-   ucb-stage2` should then show no secret "NOT SET" for the museum.
+   ucb-qa` should then show no secret "NOT SET" for the museum.
 5. **The first ETL list** arrives with the next nightly run. A first update has nothing to compare with, so the delta
    threshold doesn't apply. DynamoDB takes about 1,000 writes a second for one museum, so a million rows take at least
    17 minutes; Serena waits out throttling (design: The ETL list update, Throttling). If the museum's list is near a
    million rows or more, raise its ETL step timeout (Settings, 1,800 seconds to start, up to 7,200) beforehand, so the
-   ETL doesn't report a failure for an update that is still running. Then `./serena aws list <museum> --env ucb-stage2`
+   ETL doesn't report a failure for an update that is still running. Then `./serena aws list <museum> --env ucb-qa`
    shows what it may serve.
 6. **Test records.** QA has a copy of production's records but not their files, so a copied record's file answers 500
    (`cspace_error`). Test with records made for it in the museum's QA, as checklist section 63 does for PAHMA, and add
@@ -438,7 +439,7 @@ account, and Terraform runs only there, so its plans and logs never reach the pu
 1. **GitHub environments** (repository Settings › Environments; an admin of the repository): `<env>-plan`, deployments
    from `main` only, no reviewer; and `<env>`, from `main` only, with required reviewers and "Prevent self-review".
    A QA or dev environment may leave "Prevent self-review" unchecked if its committed `.conf` says
-   `ALLOW_SELF_REVIEW=true` (D308; `ucb-stage2` does). Production never.
+   `ALLOW_SELF_REVIEW=true` (D308; `ucb-qa` and `ucb-stage2` do). Production never.
    They come first: the roles trust them, and GitHub makes an environment without rules the first time a job names it.
    Production's committed `.conf` also names its pre-production environment, `PREPRODUCTION=ucb-stage2`: the
    workflow's first job refuses a commit that hasn't been deployed there successfully, before any job names a GitHub
@@ -544,13 +545,14 @@ flowchart LR
 
 ### The UC Berkeley AWS account: stage 2 (shared QA), then production
 
-The shared root (`deploy/terraform/shared/`, D302): the split (D289 to D301). Stage 2 is the first build of the shared QA
-environment (EN1), in Ops's VPC (D303). It starts with only the simulator museum, deployed by `./serena aws` as the
+The shared root (`deploy/terraform/shared/`, D302): the split (D289 to D301). Stage 2 is the first build of the shared
+QA environment (EN1), in Ops's VPC (D303). It starts with only the simulator museum, deployed by `./serena aws` as the
 stage 2 deployer (D300, TQ8; checklist section 50), and then gets PAHMA's QA records (Lyrasis's QA tenant) through the
-deploy pipeline (D268), with data protection on. Production has the same shape, with PAHMA's production CollectionSpace
-and the production ETL (Jira CSW-1027), in Ops's production VPC beside the production webapps host (A shared
-environment, above). Stage 1 (CS-9523) ran in the UC Berkeley test account from the personal root,
-like the personal-dev diagram above, and was destroyed on October 31, 2026.
+deploy pipeline (D268), with data protection on. It is rebuilt under QA's own name, `ucb-qa` (resources `serena-qa-…`),
+beside it in the same VPC, and then retired (decided December 8, 2026; design: Deploys, QA's name). Production has the
+same shape, with PAHMA's production CollectionSpace and the production ETL (Jira CSW-1027), in Ops's production VPC
+beside the production webapps host (A shared environment, above). Stage 1 (CS-9523) ran in the UC Berkeley test account
+from the personal root, like the personal-dev diagram above, and was destroyed on October 31, 2026.
 
 ```mermaid
 flowchart LR
@@ -635,7 +637,7 @@ worker never calls CollectionSpace. The Terraform state bucket (`serena-tfstate-
 personal-dev and stage 1 are built by the personal root, stage 2 (the first build of the shared QA environment, EN1)
 and production by the shared root (D302); within a root, only the settings differ.
 
-| | personal-dev | UC Berkeley, stage 1 (CS-9523) | UC Berkeley, stage 2: shared QA |
+| | personal-dev | UC Berkeley, stage 1 (CS-9523) | UC Berkeley, shared QA (`ucb-qa`; first built as stage 2) |
 | --- | --- | --- | --- |
 | Terraform (`TERRAFORM_ROOT`) | personal | personal | shared |
 | AWS account | Richard's personal account, beside the BMU's personal-dev | UC Berkeley test account | UC Berkeley account, in Ops's VPC (D303) |
@@ -647,7 +649,7 @@ and production by the shared root (D302); within a root, only the settings diffe
 | App tasks (`WEB_COUNT`) | 1 | 2 | 2 (D188) |
 | Who can reach it | Richard's addresses (`ALLOWED_CIDRS`) | Campus networks and the VPN | The Apache hosts (`APACHE_CIDRS`), the ETL servers for `/etl/` (`ETL_CIDRS`), campus and VPN for `/admin` (`ADMIN_CIDRS`); all of them for the image paths (TQ6), or anyone with `OPEN_IMAGES=true` (D311) |
 | Alerts (`ALERT_EMAIL`) | Richard | Richard | RTL Ops's mailing list (decided November 30, 2026) |
-| Settings | `deploy/environments/personal-dev.conf` and `.local.conf` | `deploy/environments/ucb-stage1.conf` and `.local.conf` (`--env ucb-stage1`) | `deploy/environments/ucb-stage2.conf` and `.local.conf` (`--env ucb-stage2`); SSM Parameter Store with the pipeline (D273) |
+| Settings | `deploy/environments/personal-dev.conf` and `.local.conf` | `deploy/environments/ucb-stage1.conf` and `.local.conf` (`--env ucb-stage1`) | `deploy/environments/ucb-qa.conf` and `.local.conf` (`--env ucb-qa`; `ucb-stage2.conf` until stage 2 is retired); SSM Parameter Store with the pipeline (D273) |
 | Deployed by | `./serena aws` from Richard's Mac | `./serena aws`, no pipeline (D269) | `./serena aws` while it uses only the simulator; then the deploy pipeline (D268 to D272), or a break-glass deploy (D276) |
 
 ## What it creates
