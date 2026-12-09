@@ -1307,6 +1307,13 @@ October 14, 2026, D166 to D173, Richard's idea; they replace the upload decided 
   - An image is decodable when libvips (pyvips, with the libvips the `pyvips-binary` wheel bundles) decodes every
     pixel, reading the file sequentially from local disk, so a large TIFF needs little memory.
   - The size limit is checked against `Content-Length` before reading, and again while the file is read.
+- **What CollectionSpace answers for a size.** Serena serves the file CollectionSpace answers for a size, after the
+  checks above, without checking that it is really that size (decided December 8, 2026, from PAHMA QA's synthetic
+  records 057, 059 and 060). For an image it made no derivatives for (a JPEG uploaded with a raw camera file's name,
+  or one of about 360 MB), CollectionSpace answers every size with the original: the size's cached copy is then the
+  original's, stored once. For a file it can't render (bytes it couldn't identify, listed as a catalog card), it
+  answers a size with its generic document icon, a JPEG, which Serena serves. Which files are listed, and as what
+  kind, is the ETL's decision.
 - **Remembering a failure.** A failure that would repeat (every reason above but `cspace_unavailable` and
   `fetch_busy`) is remembered by the task for 10 minutes (`SERENA_FETCH_FAILURE_MEMORY_SECONDS`), so a crawler asking
   again and again doesn't call CollectionSpace each time. Step 2 runs first, so a recall still applies (decided

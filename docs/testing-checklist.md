@@ -2971,7 +2971,7 @@ only a display problem: what Serena serves comes from the ETL's list, never from
 - [ ] **4. Put it back.** Tick "Approved for public?" again in PAHMA QA and save, so the next ETL run lists the record
   as before. Look it up once more: **Yes**.
 
-## 63. PAHMA QA's synthetic test records, on ucb-stage2 (about two days: 2 hours of checks around two nightly ETL runs; once SERENA-TEST-001 to -051 are in PAHMA QA; steps 1 to 24 done November 7, 2026, but for 9, 13 and 17)
+## 63. PAHMA QA's synthetic test records, on ucb-stage2 (about two days: 2 hours of checks around two nightly ETL runs; once SERENA-TEST-001 to -060 are in PAHMA QA; steps 1 to 24 done November 7, 2026, but for 9, 13 and 17; steps 26 to 31 done by hand December 8, 2026, but for 27)
 
 **Audit of December 7, 2026.** Serenade's two runs on ucb-stage2 on November 7, 2026 (pull request 207 and the team's
 notes). The first: 20 passed, 2 failed (T112 on record 037, a fault in the test data, issue 206; T115, whose outcome was
@@ -2983,14 +2983,17 @@ due.
 What it checks: Serena serving and refusing real CollectionSpace files, chosen to cover what PAHMA's ETL lists and
 each reason in Requests Serena doesn't serve that can be produced from outside (decided November 6, 2026). UC
 Berkeley's QA instances keep production's Media records but not their files (a copied record's file answers 500), so
-these tests use synthetic records whose files exist: Media records `SERENA-TEST-001` to `-051`, each related both ways
+these tests use synthetic records whose files exist: Media records `SERENA-TEST-001` to `-060` (052 to 060 added December 8, 2026, from the MIME types of PAHMA
+production's Blobs), each related both ways
 to its own Object `SERENA-TEST-OBJ-nnn` with the PAHMA status "number not used", so that QA's nightly ETL lists them.
-Generated files only: labelled gradients, a one-page PDF, an X3D cube, a WAV tone, an empty MP4. Nothing from the
+Generated files only: labelled gradients, a one-page PDF, an X3D cube, a WAV tone, an empty MP4, AAC tones, an
+empty file, a JPEG of noise, random bytes. Nothing from the
 collection, no personal data. The script that makes and changes them is kept in the team's notes, outside this
 repository; its CSV of identification numbers and CSIDs stays there too, so this section names records by number only.
 
 **Automated** (`./serena aws test --synthetic`, serenade/qa/, decided November 6, 2026): steps 1 to 24, each marked
-below with its test, T109 to T132; T133 renews 021-032 for the next cycle. Step 25 and the alarm email in step 13 stay
+below with its test, T109 to T132; T133 renews 021-032 for the next cycle; steps 26 to 31, for 052-060, are T149 to
+T154. Step 25 and the alarm email in step 13 stay
 by hand. Run it the day after the records are listed (or renewed), before 21:01: the look-only steps, the two
 settings, and the changes (steps 15 to 22); then again the next morning, after the ETL run: the look-only steps again
 and steps 23 and 24, then the renewal. Each part skips, saying why, when the records aren't ready for it, so the same
@@ -3052,10 +3055,18 @@ first ETL run. It takes about six minutes (one request a second to CollectionSpa
 | 046 | MP4 | video |
 | 048 / 049 / 050 | A public JPEG with no Object / an Object only "missing" / a relation only from the Object | nothing |
 | 051 | A public JPEG described "Serena test image, indexed" | card (the "Index" rule) |
+| 052 / 053 | A 2-second AAC tone, `.aac` / `.m4a` sent as `audio/aac` (both stored as `audio/aac`) | audio |
+| 054 | 90 seconds of WAV, about 15 MB (production's median WAV) | audio |
+| 055 | An empty file, `.jpg` (stored as `image/jpeg`) | image |
+| 056 | A JPEG whose file name has no extension | image |
+| 057 | A JPEG catalog card uploaded as `.cr3` and `application/octet-stream` (CollectionSpace stored `image/jpeg`) | card |
+| 058 | A GIF catalog card, 800 x 600 | card |
+| 059 | A JPEG of noise, 19,500 x 19,500 pixels, about 362 MB (production's largest is 372 MB) | image |
+| 060 | A catalog card of 64 KB of random bytes, uploaded as `.cr3` (stored as `application/octet-stream`) | card |
 
 **Before you start:**
 
-1. The records exist in PAHMA QA (001-020 made November 5 and 6, 2026; 021-051 November 6), and the last refresh in
+1. The records exist in PAHMA QA (001-020 made November 5 and 6, 2026; 021-051 November 6; 052-060 December 8), and the last refresh in
    the admin app (PAHMA › Past refreshes) is from an ETL run after they were made and shows Updated.
 2. Media look up, given a record's Blob or Media CSID (from the script's CSV: it doesn't search by identification
    number), shows the record's identification number (`SERENA-TEST-001`), kind and whether it's listed. Below, `<001>` is record 001's Blob CSID, `<001 media>` its Media CSID.
@@ -3075,7 +3086,8 @@ to the URL's expiry>`. Not served: a 302 to PAHMA's `unavailable.svg`, `Cache-Co
 before a Media record is named: `placeholder.svg`, `no-store`). Both SVGs are on CloudFront; Serena's own host answers
 404 for them.
 
-**Order matters:** step 1 before 008's original is cached; the changes (steps 15-16) only after the records' first
+**Order matters:** step 1 before 008's original is cached; step 27 before 054's original is cached; step 30 before
+059 is requested at all; the changes (steps 15-16) only after the records' first
 listing; steps 23-24 after the next ETL run.
 
 ### Records never changed (about 45 minutes)
@@ -3083,7 +3095,9 @@ listing; steps 23-24 after the next ETL run.
 - [x] **1. Over the size limit** (before 008's original is cached). *Automated:* T109. Settings: PAHMA's image size limit 100 MB, with
   a reason. `req blobs/<008>/content`: the unavailable image, `too_large`; then `req blobs/<008>/derivatives/Medium/content`:
   served. Set the limit back to 500 MB, with a reason; Audit log shows both changes. Note how long the refusal took:
-  PAHMA QA sends no Content-Length, so the refusal comes only after reading up to the limit.
+  about a second when PAHMA QA sends a Content-Length (it did for 059's original, December 8, 2026), since Serena
+  refuses before reading; otherwise only after reading up to the limit. Wait a minute after saving the limit before
+  the request: each web task keeps a museum's settings for up to 60 seconds.
 - [x] **2. Every size, twice.** *Automated:* T110. For 001: Thumbnail, Small, Medium, FullHD, OriginalJpeg and the original. First run:
   misses, each fetched; second run: hits, the same S3 names. Repeat Medium and the original for 002, 006, 010, 020.
 - [x] **3. PNG and TIFF.** *Automated:* T111, without 008's original (kept uncached for step 1). Medium and the original of 003, 007 and 004: served. 008's original twice: fetched, then
@@ -3167,6 +3181,89 @@ the next ETL run lists), and use the copies' numbers below.
   Blob isn't listed (unapproved), and its Object brings the placeholder. Everything in steps 2-12 is unchanged.
 - [ ] **25. Clean up, when the records are no longer needed.** Settings › Placeholder image back to its default, with
   a reason. Soft-delete every SERENA-TEST Media and Object record; after the next ETL run, none is listed.
+
+### Records from production's Blob types: 052 to 060 (about 30 minutes; any time after they're listed)
+
+What these check: the file types and sizes PAHMA production really has that 001-051 didn't cover (counted December 8,
+2026: AAC audio, an empty JPEG, a file name with no extension, a GIF card, a JPEG as large as production's largest,
+and files CollectionSpace can't identify). They're never changed, so they can be checked again on every run, except
+step 27 (054's original must not be cached yet) and step 30's timing (059's original must not be cached yet). Use the
+same `S` and `req` as above (Before you start, item 3), and read each reason on Past requests.
+
+- [x] **26. AAC audio.** *Automated:* T149. 052 is an `.aac` file, 053 an `.m4a` file sent as `audio/aac`; Media look
+  up shows both as kind audio. Request each original twice:
+
+  ```
+  req blobs/<052>/content
+  req blobs/<052>/content
+  req blobs/<053>/content
+  req blobs/<053>/content
+  ```
+
+  Expect `302` to a CloudFront signed URL with `Cache-Control: private, max-age=…` each time. Past requests: the first
+  of each "served, miss", the second "served, hit", the same S3 name. Then `req blobs/<052>/derivatives/Medium/content`
+  and the same for 053: the unavailable image, `no_derivatives_for_kind`, answered in well under a second with no call
+  to CollectionSpace. (December 8, 2026: as expected.)
+- [ ] **27. Audio over the size limit** (before 054's original is cached). *Automated:* T150, in
+  `test_qa_settings.py`. In the admin app, PAHMA › Settings: set "Largest audio file fetched (MB)" to 10, with a reason
+  such as "section 63 step 27". **Wait at least a minute** (each web task keeps a museum's settings for up to 60
+  seconds), then:
+
+  ```
+  req blobs/<054>/content
+  ```
+
+  Expect the unavailable image, `no-store`; Past requests: `too_large`. Set the limit back to 500 with a reason; the
+  Audit log shows both changes. December 8, 2026: 054 was requested 23 seconds after the change and served, because
+  the task still had the old limit, so 054's original is cached and can't check the limit again. The same check
+  passed for images with 059 under a 100 MB image limit (refused in about a second, from its Content-Length). A fresh
+  WAV over 10 MB (record 061) is MON-67; T150 uses 054 if its original isn't cached, otherwise 061 once it's made, and
+  skips if neither can be refused.
+- [x] **28. An empty file.** *Automated:* T151. 055 is a 0-byte upload that CollectionSpace stored as `image/jpeg`.
+
+  ```
+  req blobs/<055>/content
+  req blobs/<055>/derivatives/Medium/content
+  ```
+
+  Both: the unavailable image. Past requests: the original `not_decodable` (CollectionSpace answers 200 with no bytes,
+  and Serena's decode check refuses them); Medium `no_file` (CollectionSpace answers 404: it made no Medium). Media
+  look up shows the failures, remembered for 10 minutes. (December 8, 2026: as expected.)
+- [x] **29. Names and types CollectionSpace doesn't use.** *Automated:* T152. For each of 056 (a JPEG named with no
+  extension), 057 (a JPEG card named `.cr3`) and 058 (a GIF card), request the original and Medium:
+
+  ```
+  req blobs/<056>/content
+  req blobs/<056>/derivatives/Medium/content
+  ```
+
+  All six served. 058's Medium is an 800 x 600 JPEG CollectionSpace made from the GIF. 057's Medium is the same file as
+  its original (the same S3 name in the signed URL, and Past requests shows a miss for each): CollectionSpace made no
+  derivatives for it and answers every size with the original, which Serena serves (design: Image fetch, What
+  CollectionSpace answers for a size). (December 8, 2026: as expected.)
+- [x] **30. A JPEG as large as production's largest** (its first request timed, before 059 is ever requested).
+  *Automated:* T153. 059 is about 362 MB.
+
+  ```
+  req blobs/<059>/content
+  ```
+
+  Expect it served within the load balancer's 300 seconds; note the `time:` line. Request it again: served, from the
+  cache, in under a second. Then `req blobs/<059>/derivatives/Medium/content`: served, and it's the same S3 name as the
+  original (CollectionSpace made no derivatives for so large a JPEG), so a Medium request serves all 362 MB.
+  December 8, 2026: the original in 9.2 s, then 0.25 s; Medium 8.1 s (a fetch of its own, stored once).
+- [x] **31. A file CollectionSpace can't identify.** *Automated:* T154. 060 is a card whose file is random bytes,
+  stored as `application/octet-stream`.
+
+  ```
+  req blobs/<060>/content
+  req blobs/<060>/derivatives/Medium/content
+  ```
+
+  The original: the unavailable image, `wrong_content_type` (Serena never allows `application/octet-stream`). Medium:
+  served, CollectionSpace's generic document icon (a 442 x 442 JPEG), since it can't render the file; Serena serves
+  it like any JPEG (design: Image fetch, What CollectionSpace answers for a size). (December 8, 2026: as expected
+  after the first run.)
 
 Not covered here, and why: the US burial and funerary-object rule (needs Object data the synthetic records don't
 have); a Blob shared by two Media records (CollectionSpace makes a new Blob on every upload); a skipped Solr refresh;

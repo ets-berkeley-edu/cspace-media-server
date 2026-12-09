@@ -54,10 +54,10 @@ class Serena:
         tail = f"blob/derivatives/{size}/content" if size else "blob/content"
         return f"{self.target.url}/{self.target.museum}/imageserver/media/{media}/{tail}"
 
-    def send(self, url: str) -> Sent:
+    def send(self, url: str, timeout: float = 60) -> Sent:
         path = urllib.parse.urlsplit(url).path
         started = time.monotonic()
-        answer = get(url)
+        answer = get(url, timeout)
         with self._lock:
             sent = Sent(url, path, answer, time.time(), time.monotonic() - started, self._count[path])
             self._count[path] += 1

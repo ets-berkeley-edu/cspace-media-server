@@ -5,8 +5,8 @@ They run only through ./serena aws test --synthetic, which checks the environmen
 everything (deploy/aws.sh: run_tests). serenade/conftest.py still applies (the browser, failure screenshots,
 @pytest.mark.after, FILE_ORDER); the AWS tests (serenade/aws/) never run in the same run. Unlike the AWS tests (D224,
 D227), these change things in QA, by Richard's decision (November 6, 2026): PAHMA QA's synthetic records, through
-make-test-media.py; PAHMA's image size limit (put back) and placeholder image (left on record 033, as the checklist
-does); a recall (cancelled). Nothing else, and only SERENA-TEST- records."""
+make-test-media.py; PAHMA's image and audio size limits (put back) and placeholder image (left on record 033, as the
+checklist does); a recall (cancelled). Nothing else, and only SERENA-TEST- records."""
 from __future__ import annotations
 
 import os
@@ -35,7 +35,8 @@ for name in ("SERENADE_CSPACE_BASE", "SERENADE_CSPACE_USER", "SERENADE_CSPACE_PA
         raise SystemExit(f"{name} isn't set: run them with ./serena aws test --synthetic.")
 
 # --check-records (SERENADE_CHECK_RECORDS=1): only the dataset's report (test_qa_records.py), none of the tests.
-TESTS = ["test_qa_look.py", "test_qa_settings.py", "test_qa_changes.py", "test_qa_next_run.py"]
+TESTS = ["test_qa_look.py", "test_qa_types.py", "test_qa_settings.py", "test_qa_changes.py",
+         "test_qa_next_run.py"]
 collect_ignore = TESTS if os.environ.get("SERENADE_CHECK_RECORDS") == "1" else ["test_qa_records.py"]
 
 STARTED = time.time()

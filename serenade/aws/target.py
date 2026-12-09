@@ -118,12 +118,14 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect)
 
 
-def get(url: str) -> Answer:
-    """GETs an https address without following a redirect; every status is an answer, not an error."""
+def get(url: str, timeout: float = 60) -> Answer:
+    """GETs an https address without following a redirect; every status is an answer, not an error. `timeout` is the
+    longest wait for a byte, so for the first byte too: a first request for a large original answers only once Serena
+    has fetched and stored it."""
     if not url.startswith("https://"):
         raise AssertionError(f"not an https address: {url}")
     try:
-        with _opener.open(url, timeout=60) as answer:
+        with _opener.open(url, timeout=timeout) as answer:
             return Answer(answer.status, answer.headers, answer.read())
     except urllib.error.HTTPError as answer:
         return Answer(answer.code, answer.headers, answer.read())
