@@ -68,7 +68,7 @@ NOT_IN_COMMITTED_SETTINGS = {
 
 def test_no_committed_settings_file_holds_what_belongs_in_its_local_conf() -> None:
     files = committed_settings_files()
-    assert {f.name for f in files} >= {"personal-dev.conf", "ucb-stage1.conf", "ucb-stage2.conf"}
+    assert {f.name for f in files} >= {"personal-dev.conf", "ucb-stage1.conf", "ucb-stage2.conf", "ucb-qa.conf"}
     found = [
         f"{f.name}:{number}: {what}"
         for f in files
@@ -236,8 +236,8 @@ def test_self_review_needs_allow_self_review_where_there_is_real_data(
     rules = {"protection_rules": [{"type": "required_reviewers", "prevent_self_review": prevent,
                                    "reviewers": [{"type": "User"}]}],
              "deployment_branch_policy": {"custom_branch_policies": True}}
-    env = {**os.environ, "NAME": "ucb-stage2", "ENVIRONMENT": "ucb-stage2", "REAL": real, "ALLOW": allow,
-           "CONF": "ucb-stage2.conf", "BRANCHES": json.dumps({"branch_policies": [{"name": "main", "type": "branch"}]})}
+    env = {**os.environ, "NAME": "ucb-qa", "ENVIRONMENT": "ucb-qa", "REAL": real, "ALLOW": allow,
+           "CONF": "ucb-qa.conf", "BRANCHES": json.dumps({"branch_policies": [{"name": "main", "type": "branch"}]})}
     # The program is this repository's own deploy/aws.sh, not outside input.
     result = subprocess.run([sys.executable, "-c", github_environment_check()],  # noqa: S603
                             input=json.dumps(rules), env=env, capture_output=True, text=True, check=True)
@@ -334,7 +334,7 @@ def test_production_takes_only_a_commit_deployed_to_pre_production(
 
 
 def test_an_environment_without_pre_production_takes_any_commit(tmp_path: Path) -> None:
-    result = check_preproduction(tmp_path, "ucb-stage2", "")
+    result = check_preproduction(tmp_path, "ucb-qa", "")
     assert result.returncode == 0, result.stderr
     assert not (tmp_path / "called").exists()
 
@@ -378,7 +378,7 @@ def shell_function(aws_sh: str, name: str) -> str:
     return match.group(0)
 
 
-SIMULATOR = "pahma=http://fakecspace.serena-stage2.internal:8180/pahma"
+SIMULATOR = "pahma=http://fakecspace.serena-qa.internal:8180/pahma"
 QA, PRODUCTION = "pahma=https://pahma.qa.collectionspace.org", "pahma=https://pahma.collectionspace.org"
 
 
@@ -397,7 +397,7 @@ def test_a_museum_may_move_only_from_the_simulator(deployed: str, now: str, stop
     script = f"""set -euo pipefail
 die() {{ echo "STOPPED: $*"; exit 3; }}
 applied() {{ echo "$DEPLOYED"; }}
-ENV=ucb-stage2 NAME=serena-stage2 LOCAL=ucb-stage2.local.conf PROTECT_DATA=true IN_BUILD=true MUSEUMS="$NOW"
+ENV=ucb-qa NAME=serena-qa LOCAL=ucb-qa.local.conf PROTECT_DATA=true IN_BUILD=true MUSEUMS="$NOW"
 {functions}
 check_museums look
 echo CHECKED

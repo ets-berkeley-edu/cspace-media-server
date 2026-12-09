@@ -75,7 +75,7 @@ def test_records_as_planned(admin: Admin, report: list[str]) -> None:
     progress.say(f"Serena: Media look up for {len(LISTED) + len(CHANGED)} records ...")
     refresh = admin.last_refresh()
     started = datetime.fromisoformat(refresh["started_at"]) if refresh else None
-    report.append("Serena (Media look up on ucb-stage2's PAHMA):")
+    report.append("Serena (Media look up on QA's PAHMA):")
     report.append(f"  last ETL run applied: {refresh['refresh_date'] if refresh else 'none'}"
                   + (f", started {started:%Y-%m-%d %H:%M %Z}" if started else ""))
 

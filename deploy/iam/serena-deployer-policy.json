@@ -530,6 +530,8 @@
       "Resource": [
         "arn:aws:logs:*:*:log-group:/pipeline/ucb-stage2",
         "arn:aws:logs:*:*:log-group:/pipeline/ucb-stage2:*",
+        "arn:aws:logs:*:*:log-group:/pipeline/ucb-qa",
+        "arn:aws:logs:*:*:log-group:/pipeline/ucb-qa:*",
         "arn:aws:logs:*:*:log-group:/pipeline/ucb-prod",
         "arn:aws:logs:*:*:log-group:/pipeline/ucb-prod:*"
       ]

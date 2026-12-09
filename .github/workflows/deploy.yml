@@ -15,7 +15,7 @@ on:
       environment:
         description: "The environment (deploy/environments/<name>.conf)"
         type: choice
-        options: [personal-stage2, ucb-stage2, ucb-prod]
+        options: [personal-stage2, ucb-stage2, ucb-qa, ucb-prod]
         required: true
 # Only the jobs that sign in to AWS get an OIDC token (id-token: write, below).
 permissions:

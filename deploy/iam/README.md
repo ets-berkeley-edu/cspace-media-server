@@ -19,7 +19,8 @@ plans, reading its settings, and explicit denies of reading or setting a secret'
 parameters. Stage 1 keeps CloudFront in front, so its policy is unaffected.
 
 **Reading the pipeline's build logs** (`PipelineLogsRead`, decided November 30, 2026). The deployer may read the
-log groups `/pipeline/ucb-stage2` and `/pipeline/ucb-prod`, where the plan a reviewer reads is, with the CLI
+log groups `/pipeline/ucb-qa`, `/pipeline/ucb-stage2` (until QA's old environment is retired) and `/pipeline/ucb-prod`,
+where the plan a reviewer reads is, with the CLI
 (`logs:FilterLogEvents` and `logs:GetLogEvents` only): they are named, not matched with `/pipeline/*`, since other
 workloads share the account. It can't write to them or delete them: their names are outside `/serena/*` so that the
 deployer can't remove the record of what it deployed. An environment that gets a pipeline later adds its log group
