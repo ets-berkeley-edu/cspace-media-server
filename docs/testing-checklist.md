@@ -4424,9 +4424,10 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   load balancer (the name ending in `elb.amazonaws.com` that `dig +short <old name>` shows) before the old record is
   removed: removing the old one first would take the new name with it. (December 8, 2026: held. The environment is
   to be rebuilt under a new name, with a new load balancer, so DevOps points the new name straight at that one, once,
-  at the rebuild's cutover.)
+  at the rebuild's cutover. December 9, 2026: still held. At the cutover (section 82 step 9) DevOps pointed the old
+  name at the new load balancer instead, so the new name still goes through it, and the old name's record stays.)
 
-## 82. Serena QA rebuilt as ucb-qa beside ucb-stage2, then the cutover (about 4 hours of work over a week or so, with Ops; after merging the pull request)
+## 82. Serena QA rebuilt as ucb-qa beside ucb-stage2, then the cutover (about 4 hours of work over a week or so, with Ops; after merging the pull request; steps 1 to 7, 10 and 11 done December 8 and 9, 2026; steps 8 and 9 done but for a few checks)
 
 What it does: QA's environment was built as stage 2, `ucb-stage2`, with resources named `serena-stage2-…`. This section
 builds it again as `ucb-qa` (`serena-qa-…`), the name of what it is, beside `ucb-stage2` in the same account and VPC,
@@ -4447,11 +4448,12 @@ Until Ops makes `rtl-SerenaQaDeployer` (step 3), every `./serena aws` command fo
 (`serena-stage2-deploy`), which may make `serena-*` resources of any name. Do steps 7 to 9 outside the ETL's nightly
 list update (about 22:00 to 22:15 Pacific).
 
-- [ ] **1. The GitHub environments** (Settings › Environments; a repository admin): `ucb-qa-plan`, deployment branches
+- [x] **1. The GitHub environments** (Settings › Environments; a repository admin): `ucb-qa-plan`, deployment branches
   `main` only, no reviewers; and `ucb-qa`, `main` only, required reviewers `rtl-developers` and `rtl-ops`, "Prevent
   self-review" unchecked (QA allows it, D308). The same rules as `ucb-stage2-plan` and `ucb-stage2`: compare them side
-  by side. They come before Ops's step 3, which checks them.
-- [ ] **2. The settings in SSM.** Bring stage 2's files up to date from SSM, then make `ucb-qa`'s from them:
+  by side. They come before Ops's step 3, which checks them. (December 8, 2026: made, and compared with stage 2's
+  through GitHub's API: the same rules.)
+- [x] **2. The settings in SSM.** Bring stage 2's files up to date from SSM, then make `ucb-qa`'s from them:
 
   ```bash
   cd <your clone> && ./serena aws settings pull --env ucb-stage2
@@ -4471,8 +4473,9 @@ list update (about 22:00 to 22:15 Pacific).
   Expected: it lists every setting it saves in `/serena-qa/settings/all`, the same values as `./serena aws settings show
   --env ucb-stage2` (`DOMAIN_NAME` is `<QA hostname>` and `CERTIFICATE_ARN` DevOps's wildcard, so there's no certificate
   to validate). `AccessDenied` means the stage 2 role may no longer make `serena-qa-*` names: ask Ops for step 3's role
-  before going on.
-- [ ] **3. Ops: the pipeline, and the role.** Ops runs `./serena aws pipeline --env ucb-qa` as the account's
+  before going on. (December 8, 2026: pushed as the stage 2 role, version 1 of the document, the same values as stage
+  2's.)
+- [x] **3. Ops: the pipeline, and the role.** Ops runs `./serena aws pipeline --env ucb-qa` as the account's
   administrator; its plan adds only `pipeline-ucb-qa-*` resources. Later, whenever they can, Ops makes
   `rtl-SerenaQaDeployer`, a copy of the stage 2 role with `deploy/iam/serena-deployer-policy.json` from `main`, and puts
   the same policy on the stage 2 role (it adds `/pipeline/ucb-qa` to `PipelineLogsRead`). Then check that both GitHub
@@ -4485,8 +4488,11 @@ list update (about 22:00 to 22:15 Pacific).
   Expected: `AWS_ROLE_ARN` and `AWS_REGION` under each. The pipeline command offers to set them with `gh` as whoever
   runs it; if they're missing, a repository admin sets them, each environment's `AWS_ROLE_ARN` the ARN of its role
   (`pipeline-ucb-qa-plan` for `ucb-qa-plan`, `pipeline-ucb-qa-apply` for `ucb-qa`; the pipeline's outputs), and
-  `AWS_REGION` `us-west-2`. Without them, step 4's first run fails at the AWS sign-in.
-- [ ] **4. The first deploys.** Start the Deploy workflow for `ucb-qa` from `main`:
+  `AWS_REGION` `us-west-2`. Without them, step 4's first run fails at the AWS sign-in. (December 9, 2026: Ops made the
+  pipeline and answered yes to setting the GitHub secrets: both environments had `AWS_ROLE_ARN` and `AWS_REGION`. Ops
+  also made `rtl-SerenaQaDeployer` (its policy split into three, for IAM's size limit), so step 11's profile came
+  early. The policy on the stage 2 role is still to come; it's needed only to read `/pipeline/ucb-qa` as that role.)
+- [x] **4. The first deploys.** Start the Deploy workflow for `ucb-qa` from `main`:
 
   ```bash
   cd <your clone> && gh workflow run deploy.yml --ref main -f environment=ucb-qa
@@ -4496,8 +4502,12 @@ list update (about 22:00 to 22:15 Pacific).
   the rest. In each plan a reviewer reads, everything is "to add" and nothing names `serena-stage2`. Self- review is
   allowed on QA. Then `./serena aws status --env ucb-qa` shows the web and worker tasks running, PAHMA's two secrets
   "NOT SET" (step 6), the alert email pending (step 10), and "Image delivery: off" (step 5). Nothing reaches the new
-  environment yet: its load balancer has no name pointing at it.
-- [ ] **5. The CloudFront signing key**, in three steps, as on production:
+  environment yet: its load balancer has no name pointing at it. (December 9, 2026, at 15e67b4: the first run's plan
+  was "2 to add, 0 to change, 0 to destroy", the image repository and its lifecycle policy; approved and applied. The
+  second built the images and planned "82 to add, 0 to change, 0 to destroy", every name `serena-qa-…` or
+  `/serena/qa/…` and none naming `serena-stage2`; approved and applied, and its closing lines named the load balancer
+  for DevOps's record.)
+- [x] **5. The CloudFront signing key**, in three steps, as on production:
 
   ```bash
   cd <your clone> && ./serena aws cdn-key --env ucb-qa
@@ -4506,8 +4516,12 @@ list update (about 22:00 to 22:15 Pacific).
   Expected: "Making the CloudFront signing key …", then "The new signing key … isn't trusted by CloudFront yet: run the
   deploy pipeline for 'ucb-qa', then ./serena aws cdn-key --env ucb-qa again to finish." Run the Deploy workflow for
   `ucb-qa` again (its plan adds the key to the key group), then `cdn-key` again. `./serena aws status --env ucb-qa` then
-  says "Image delivery: on; signing keys trusted: …". Until then every file gets the unavailable image.
-- [ ] **6. The secrets**, copied from stage 2 value for value, never shown (PAHMA's CollectionSpace account and its ETL
+  says "Image delivery: on; signing keys trusted: …". Until then every file gets the unavailable image. (December 9,
+  2026: as expected. The deploy between the two added the public key and the key group, changed the distribution and
+  the web service, and replaced the web task definition: "3 added, 2 changed, 1 destroyed", the destroyed one the old
+  task definition revision. The second `cdn-key` said Serena signs with the new key within 5 minutes, and `status`
+  then said "Image delivery: on; signing keys trusted: serena-qa-20261209160225 (the newest signs)".)
+- [x] **6. The secrets**, copied from stage 2 value for value, never shown (PAHMA's CollectionSpace account and its ETL
   tokens, both the current and the previous one, so the ETL's token file doesn't change):
 
   ```bash
@@ -4515,7 +4529,8 @@ list update (about 22:00 to 22:15 Pacific).
   ```
 
   Expected: `cspace copied`, `etl-tokens copied`. `./serena aws status --env ucb-qa` then shows no secret "NOT SET".
-- [ ] **7. The ETL list.** On stage 2's admin app (still on `<QA hostname>`), Refreshes: note the current refresh's ID
+  (December 9, 2026: as expected; `status` showed both set, changed that day, with 2 web and 1 worker tasks running.)
+- [x] **7. The ETL list.** On stage 2's admin app (still on `<QA hostname>`), Refreshes: note the current refresh's ID
   and its file's name. Copy that file from stage 2's bucket (the command finds the account number itself and doesn't
   print it):
 
@@ -4526,7 +4541,9 @@ list update (about 22:00 to 22:15 Pacific).
   Upload it as it is (gzipped) through Manual refresh in `serena-qa`'s admin app, reached through `/etc/hosts` as step 8
   explains. Its delta threshold stops it, since the list goes from nothing to about 970,000 rows: override it. Then look
   again at stage 2's Recalls page and Settings page: enter in `serena-qa` any active recall, and any setting changed
-  from PAHMA's defaults (none on December 8, 2026).
+  from PAHMA's defaults (none on December 8, 2026). (December 9, 2026: the night's PAHMA ETL list uploaded through
+  Manual refresh in `serena-qa`'s admin app that morning. DevOps moved the hostname the same morning (step 9), so the
+  admin app was reached by name.)
 - [ ] **8. Check `serena-qa` before the hostname moves.** `<QA hostname>` still points at stage 2, so for this check
   point it at `serena-qa` on this computer only. Find the load balancer's addresses:
 
@@ -4554,7 +4571,14 @@ list update (about 22:00 to 22:15 Pacific).
   Expected: the first saves `<QA hostname>` in `ucb-qa.url` ("Saved … from the state its pipeline applied") and the AWS
   tests pass; the second runs section 63's tests on `ucb-qa`, as it did on `ucb-stage2`. Then sign in to the admin app,
   and open a few PAHMA records with images in PAHMA's QA portal: webapps-qa redirects the browser to `<QA hostname>`, so
-  `/etc/hosts` applies there too. Remove the `/etc/hosts` line afterwards.
+  `/etc/hosts` applies there too. Remove the `/etc/hosts` line afterwards. (December 9, 2026, at a77eb97: run after
+  the hostname had moved (step 9), so with no `/etc/hosts` line. The AWS tests, signed in to the admin app: 7 passed
+  and 8 skipped; T95 to T98 failed as expected, since their sample is a production Blob, which has no file in PAHMA QA,
+  so it got the unavailable image. `--synthetic`: 20 passed and 10 skipped; section 63's look up, types and settings
+  steps (1 to 14 and 26 to 31) passed. T123 failed and the changes cycle (steps 15 to 25) skipped: 7 of records
+  021B to 032B had already been requested on `ucb-qa` after the cutover, so the cycle needs renewed copies (021C …)
+  before it can run there; the rename doesn't need it. Still to do by hand: section 63 step 13's alarm email (none
+  expected) and a few images in PAHMA's QA portal.)
 - [ ] **9. The cutover day.** First, export stage 2's audit log from its admin app and keep it with the Jira issue or in
   an RTL-only Drive folder, never in a repository: it names staff. Then Ops (DevOps) points `<QA hostname>` straight at
   `<qa load balancer>`, in place of its CNAME to the name in Ops's own zone (section 81 step 8). Check:
@@ -4566,16 +4590,27 @@ list update (about 22:00 to 22:15 Pacific).
   Expected: `<qa load balancer>`'s name, then its addresses, with no other name in between. Resolvers that cached the
   old record keep sending requests to stage 2 for up to that record's TTL (at least 7,960 seconds, about 2.2 hours), and
   stage 2 serves them, so its Past requests page goes quiet only after that. Then: a PAHMA image through PAHMA's QA
-  portal; and the next morning, the night's ETL list update on `serena-qa`'s Refreshes page.
-- [ ] **10. Alerts.** When Ops forwards the AWS confirmation email for `serena-qa-alerts` (without clicking it):
+  portal; and the next morning, the night's ETL list update on `serena-qa`'s Refreshes page. (December 9, 2026: done
+  by DevOps that morning, before steps 7 and 8, and differently: `<QA hostname>` is still a CNAME to the name in Ops's
+  own zone, and DevOps pointed that name at `<qa load balancer>` (A records, TTL 60), so the change spread within
+  minutes and a rollback is as quick. That name now stays, since `<QA hostname>` goes through it (section 81 step 8
+  stays held). No audit log export: QA doesn't need it (decided December 9, 2026). Checked the same day: `<QA
+  hostname>` answers with `<qa load balancer>`'s addresses, and served a synthetic record's image at 13:17. The next
+  morning's ETL list update: to come.)
+- [x] **10. Alerts.** When Ops forwards the AWS confirmation email for `serena-qa-alerts` (without clicking it):
 
   ```bash
   cd <your clone> && ./serena aws confirm-alerts --env ucb-qa
   ```
 
-  Expected: `./serena aws status --env ucb-qa` no longer says "NOT CONFIRMED".
-- [ ] **11. After the cutover.** A pull request makes `PREPRODUCTION=ucb-qa` in `ucb-prod.conf`; deploy it to `ucb-qa`
+  Expected: `./serena aws status --env ucb-qa` no longer says "NOT CONFIRMED". (December 9, 2026: not needed.
+  `status` already showed the subscription confirmed after step 5: someone on the list confirmed it from the email.)
+- [x] **11. After the cutover.** A pull request makes `PREPRODUCTION=ucb-qa` in `ucb-prod.conf`; deploy it to `ucb-qa`
   before any production deploy (until it's merged, production needs each commit deployed to `ucb-stage2` first). Once
   `rtl-SerenaQaDeployer` exists, add a `[profile serena-qa-deploy]` to `~/.aws/config` (a copy of
   `serena-stage2-deploy`'s, with the new role) and remove the `AWS_PROFILE` line from `ucb-qa.local.conf`; check with
-  `./serena aws status --env ucb-qa`.
+  `./serena aws status --env ucb-qa`. (December 9, 2026: the profile came first, once Ops had made the role (step 3),
+  and `status` and `settings show` worked as it. The pull request was #291, deployed to `ucb-qa` at a77eb97: the plan
+  replaced only the web and worker task definitions, for the new image; approved and applied, and GitHub recorded the
+  deployment's success, which production's deploys check. Production's local settings also use the new profile for
+  now: `./serena aws status --env ucb-prod` worked as it.)
