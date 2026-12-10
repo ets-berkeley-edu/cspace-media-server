@@ -53,7 +53,7 @@ module "files" {
   viewer_request_function_arn = aws_cloudfront_function.files.arn
 }
 
-# The regional web ACL on the load balancer (D292), with the rate limit by X-Forwarded-For for the Apache hosts (D306).
+# The regional web ACL on the load balancer (D292), with Ops's rules (D316).
 module "waf" {
   source = "../modules/waf"
   count  = var.waf ? 1 : 0
@@ -62,8 +62,8 @@ module "waf" {
   account_id         = local.account_id
   partition          = local.partition
   scope              = "REGIONAL"
-  rate_limit         = var.waf_rate_limit
-  apache_cidrs       = var.apache_cidrs
+  allow_ip_set_names = var.waf_allow_ip_sets
+  host_suffix        = var.waf_host_suffix
   log_retention_days = var.log_retention_days
 }
 

@@ -863,6 +863,19 @@
         "ce:ListCostAllocationTags"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "WafOpsIpSets",
+      "Effect": "Allow",
+      "Action": [
+        "wafv2:CreateWebACL",
+        "wafv2:UpdateWebACL"
+      ],
+      "Resource": [
+        "arn:aws:wafv2:us-west-2:*:regional/ipset/ucb-ipv4/*",
+        "arn:aws:wafv2:us-west-2:*:regional/ipset/ucb-ipv6/*",
+        "arn:aws:wafv2:us-west-2:*:regional/ipset/cspace_servers/*"
+      ]
     }
   ]
 }

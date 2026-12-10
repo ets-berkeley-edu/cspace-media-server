@@ -366,6 +366,52 @@ def test_preproduction_is_another_environment_named_in_the_committed_file(
         assert result.returncode == 0 and "checked" in result.stdout, result.stdout + result.stderr
 
 
+def test_qa_and_production_have_ops_waf_rules() -> None:
+    """D316: QA and production keep the same WAF rules, Ops's: their IP sets allowed first and the Host check."""
+    names = ("WAF_ALLOW_IP_SETS", "WAF_HOST_SUFFIX")
+    qa = {n: committed_setting(ENVIRONMENTS / "ucb-qa.conf", n) for n in names}
+    prod = {n: committed_setting(ENVIRONMENTS / "ucb-prod.conf", n) for n in names}
+    assert qa == prod
+    assert qa["WAF_ALLOW_IP_SETS"] and qa["WAF_HOST_SUFFIX"]
+
+
+@pytest.mark.parametrize(
+    ("committed", "local", "refusal"),
+    [
+        ('WAF_ALLOW_IP_SETS="ucb-ipv4,ucb-ipv6,cspace_servers"\nWAF_HOST_SUFFIX=berkeley.edu', "", None),
+        ("", "", None),  # neither: the personal environments
+        ('WAF_ALLOW_IP_SETS="ucb ipv4"', "", "must be WAF IP set names"),
+        ('WAF_ALLOW_IP_SETS="a,,b"', "", "must be WAF IP set names"),
+        ("WAF_HOST_SUFFIX=.berkeley.edu", "", "must be a domain name"),
+        ("", "WAF_HOST_SUFFIX=example.org", "goes only in"),  # a reviewed change, as D308's
+        ("", 'WAF_ALLOW_IP_SETS="ucb-ipv4"', "goes only in"),
+    ],
+)
+def test_ops_waf_settings_are_checked_and_only_committed(
+        tmp_path: Path, committed: str, local: str, refusal: str | None) -> None:
+    (tmp_path / "qa.conf").write_text(f"AWS_PROFILE=p\nAWS_REGION=us-west-2\nSERENA_ENV_NAME=qa\n{committed}\n")
+    if local:
+        (tmp_path / "qa.local.conf").write_text(local + "\n")
+    load_env = shell_function((DEPLOY / "aws.sh").read_text(), "load_env")
+    script = (f'die() {{ echo "die: $*"; exit 1; }}\nENV_DIR="{tmp_path}"; ENV=qa; CMD=settings\n'
+              + load_env.replace('  : "${AWS_PROFILE:?', '  echo checked; return 0\n  : "${AWS_PROFILE:?', 1)
+              + "\nload_env\n")
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    if refusal:
+        assert result.returncode == 1 and refusal in result.stdout
+    else:
+        assert result.returncode == 0 and "checked" in result.stdout, result.stdout + result.stderr
+
+
+def test_the_deployer_may_only_reference_ops_ip_sets() -> None:
+    """D316: Ops's IP sets go into Serena's web ACL, but the deployer can't change or delete them."""
+    policy = json.loads((DEPLOY / "iam" / "serena-deployer-policy.json").read_text())
+    for statement in policy["Statement"]:
+        resources = statement["Resource"] if isinstance(statement["Resource"], list) else [statement["Resource"]]
+        if any(":regional/ipset/" in r and ":regional/ipset/serena-" not in r for r in resources):
+            assert set(statement["Action"]) == {"wafv2:CreateWebACL", "wafv2:UpdateWebACL"}, statement["Sid"]
+
+
 @pytest.mark.parametrize("environment", ["../ucb-prod", "UCB-PROD", "no-such-environment"])
 def test_the_pre_production_check_refuses_a_name_that_isnt_an_environment(tmp_path: Path, environment: str) -> None:
     assert check_preproduction(tmp_path, environment, "success").returncode != 0

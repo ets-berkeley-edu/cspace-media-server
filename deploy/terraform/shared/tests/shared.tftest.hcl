@@ -27,6 +27,12 @@ mock_provider "aws" {
     }
   }
 
+  mock_data "aws_wafv2_ip_set" {
+    defaults = {
+      arn = "arn:aws:wafv2:us-west-2:123456789012:regional/ipset/ops-set/00000000-0000-0000-0000-000000000000"
+    }
+  }
+
   mock_data "aws_subnet" {
     defaults = {
       vpc_id = "vpc-0123456789abcdef0"
@@ -55,6 +61,9 @@ variables {
   etl_cidrs       = ["198.51.100.5/32"]
   admin_cidrs     = ["203.0.113.0/24", "203.0.114.0/24", "203.0.115.0/24", "203.0.116.0/24"]
   cdn_keys        = true
+
+  waf_allow_ip_sets = ["ucb-ipv4", "ucb-ipv6", "cspace_servers"]
+  waf_host_suffix   = "example.edu"
 }
 
 override_data {
@@ -113,8 +122,8 @@ run "the_split" {
   }
 
   assert {
-    condition     = module.waf[0].test.scope == "REGIONAL" && length(aws_wafv2_web_acl_association.alb) == 1 && contains(module.waf[0].test.rule_names, "rate-limit-per-visitor-through-apache") && contains(module.waf[0].test.rule_names, "rate-limit-per-address")
-    error_message = "A regional web ACL on the load balancer (D292) whose rate limit counts the Apache hosts' requests by X-Forwarded-For (D306)."
+    condition     = module.waf[0].test.scope == "REGIONAL" && length(aws_wafv2_web_acl_association.alb) == 1 && length(module.waf[0].test.rule_names) == 8 && !module.waf[0].test.body_size_counted && contains(module.waf[0].test.rule_names, "allow-uc") && contains(module.waf[0].test.rule_names, "block-bogus-host") && contains(module.waf[0].test.rule_names, "AWS-AWSManagedRulesCommonRuleSet") && contains(module.waf[0].test.rule_names, "AWS-AWSManagedRulesAnonymousIpList")
+    error_message = "A regional web ACL on the load balancer (D292) with Ops's rules: their IP sets allowed, AWS's six managed rule groups, and the Host check (D316)."
   }
 
   assert {
@@ -180,6 +189,44 @@ run "no_waf" {
     condition     = length(module.waf) == 0 && length(aws_wafv2_web_acl_association.alb) == 0 && length(aws_vpc_security_group_ingress_rule.alb_https) == 5
     error_message = "WAF can be switched off; without Apache hosts only the ETL and campus ranges are admitted."
   }
+}
+
+run "waf_one_ip_set_and_no_host_check" {
+  command = plan
+
+  variables {
+    waf_allow_ip_sets = ["cspace_servers"]
+    waf_host_suffix   = ""
+  }
+
+  assert {
+    condition     = length(module.waf[0].test.rule_names) == 7 && contains(module.waf[0].test.rule_names, "allow-uc") && !contains(module.waf[0].test.rule_names, "block-bogus-host")
+    error_message = "One IP set is allowed on its own (WAF's or needs two); without a host suffix, no Host check (D316)."
+  }
+}
+
+run "waf_without_ops_rules" {
+  command = plan
+
+  variables {
+    waf_allow_ip_sets = []
+    waf_host_suffix   = ""
+  }
+
+  assert {
+    condition     = length(module.waf[0].test.rule_names) == 6 && !contains(module.waf[0].test.rule_names, "allow-uc") && module.waf[0].test.body_size_counted
+    error_message = "Without Ops's IP sets and host suffix, only AWS's managed rule groups, the Common rule set's body-size rule only counting so uploads pass (D316)."
+  }
+}
+
+run "a_waf_ip_set_name_waf_refuses" {
+  command = plan
+
+  variables {
+    waf_allow_ip_sets = ["ucb ipv4"]
+  }
+
+  expect_failures = [var.waf_allow_ip_sets]
 }
 
 run "open_images" {

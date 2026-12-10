@@ -116,20 +116,25 @@ load_env() {
   CSPACE_TENANTS="" OPEN_IMAGES="" WAF="" PROTECT_DATA="" WEB_COUNT="" ALERT_EMAIL=""
   TERRAFORM_ROOT="" APACHE_CIDRS="" VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" DOMAIN_NAME=""
   CERTIFICATE_ARN="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS="" REAL_DATA_ACCOUNT="" ETL_READER_ROLE_ARNS="" ALLOW_SELF_REVIEW=""
-  PREPRODUCTION=""
+  PREPRODUCTION="" WAF_ALLOW_IP_SETS="" WAF_HOST_SUFFIX=""
   # shellcheck disable=SC1090
   . "$CONF"
   # shellcheck disable=SC1090
   [ -f "$LOCAL" ] && . "$LOCAL"
   # D308: only the committed settings file may allow self-review, so allowing it is a reviewed change. The same for
-  # PREPRODUCTION, which the deploy workflow reads from the committed file.
+  # PREPRODUCTION, which the deploy workflow reads from the committed file, and for the WAF's rules from Ops (D316).
   local only_committed
-  for only_committed in ALLOW_SELF_REVIEW PREPRODUCTION; do
+  for only_committed in ALLOW_SELF_REVIEW PREPRODUCTION WAF_ALLOW_IP_SETS WAF_HOST_SUFFIX; do
     if [ -f "$LOCAL" ] && grep -q "^[[:space:]]*$only_committed=" "$LOCAL"; then
       die "$only_committed goes only in $CONF, the committed file: remove it from $LOCAL."
     fi
   done
   case "${ALLOW_SELF_REVIEW:=false}" in true|false) ;; *) die "ALLOW_SELF_REVIEW must be true or false ($CONF)." ;; esac
+  local ip_sets_re='^([A-Za-z0-9_-]+(, *[A-Za-z0-9_-]+)*)?$' host_re='^(([a-z0-9-]+\.)*[a-z0-9-]+)?$'
+  [[ "$WAF_ALLOW_IP_SETS" =~ $ip_sets_re ]] ||
+    die "WAF_ALLOW_IP_SETS in $CONF must be WAF IP set names separated by commas."
+  [[ "$WAF_HOST_SUFFIX" =~ $host_re ]] ||
+    die "WAF_HOST_SUFFIX in $CONF must be a domain name, such as berkeley.edu."
   if [ -n "$PREPRODUCTION" ]; then
     [ "$PREPRODUCTION" != "$ENV" ] && [ -f "$ENV_DIR/$PREPRODUCTION.conf" ] ||
       die "PREPRODUCTION in $CONF must name another environment in $ENV_DIR, not '$PREPRODUCTION'."
@@ -383,7 +388,8 @@ SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS ETL_CIDRS ADMIN_CIDRS SIMULATED_CSPACE SI
   OPEN_IMAGES WAF PROTECT_DATA WEB_COUNT ALERT_EMAIL TERRAFORM_ROOT APACHE_CIDRS VPC_ID APP_SUBNET_IDS LB_SUBNET_IDS
   CREATE_GATEWAY_ENDPOINTS DOMAIN_NAME CERTIFICATE_ARN REHEARSAL ETL_READER_ROLE_ARNS"
 # Always from the files: what says how to reach the account, and SETTINGS itself.
-FILE_SETTINGS="AWS_PROFILE AWS_REGION SERENA_ENV_NAME ADMIN_PROFILE SETTINGS ALLOW_SELF_REVIEW PREPRODUCTION"
+FILE_SETTINGS="AWS_PROFILE AWS_REGION SERENA_ENV_NAME ADMIN_PROFILE SETTINGS ALLOW_SELF_REVIEW PREPRODUCTION
+  WAF_ALLOW_IP_SETS WAF_HOST_SUFFIX"
 # In SSM only, a parameter of its own beside the document, written by ./serena aws pipeline (never by settings push,
 # never by the build): the account the administrator typed for an environment with real data (DP11).
 PIPELINE_SETTINGS="REAL_DATA_ACCOUNT"
@@ -955,6 +961,7 @@ app_vars() {
       -var "app_subnet_ids=$(cidr_list "$APP_SUBNET_IDS")" -var "lb_subnet_ids=$(cidr_list "$LB_SUBNET_IDS")"
       -var "create_gateway_endpoints=$CREATE_GATEWAY_ENDPOINTS" -var "domain_name=$DOMAIN_NAME"
       -var "certificate_arn=$(certificate_arn)" -var "etl_reader_role_arns=$(etl_readers_var)"
+      -var "waf_allow_ip_sets=$(cidr_list "$WAF_ALLOW_IP_SETS")" -var "waf_host_suffix=$WAF_HOST_SUFFIX"
     )
   else
     TF_VARS+=(-var "allowed_cidrs=$(cidr_list "$ALLOWED_CIDRS")")

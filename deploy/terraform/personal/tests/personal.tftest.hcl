@@ -232,7 +232,7 @@ run "waf" {
   }
 
   assert {
-    condition     = module.waf[0].test.scope == "CLOUDFRONT" && contains(module.waf[0].test.rule_names, "rate-limit-per-address") && !contains(module.waf[0].test.rule_names, "rate-limit-per-visitor-through-apache")
-    error_message = "WAF on the distribution (D186), one rate rule by source address."
+    condition     = module.waf[0].test.scope == "CLOUDFRONT" && length(module.waf[0].test.rule_names) == 6 && module.waf[0].test.body_size_counted && contains(module.waf[0].test.rule_names, "AWS-AWSManagedRulesCommonRuleSet") && !contains(module.waf[0].test.rule_names, "allow-uc")
+    error_message = "WAF on the distribution (D186): AWS's managed rule groups, without Ops's IP sets or Host check (D316)."
   }
 }

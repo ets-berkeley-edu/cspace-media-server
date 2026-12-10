@@ -1,26 +1,35 @@
-# AWS WAF (D186, D292): one web ACL with Serena's rules, for a CloudFront distribution (scope CLOUDFRONT, the personal
-# root, whose provider for this module is in us-east-1 as CloudFront requires) or a load balancer (scope REGIONAL,
-# the shared root). Bot Control counts at first, so we see how crawlers are treated before anything is blocked (the
-# catalog is crawled routinely). Logs redact the URI path and the query string (D16, D26).
+# AWS WAF (D186, D292, D316): one web ACL for a CloudFront distribution (scope CLOUDFRONT, the personal root, whose
+# provider for this module is in us-east-1 as CloudFront requires) or a load balancer (scope REGIONAL, the shared root).
+# Logs redact the URI path and the query string (D16, D26).
 #
-# The rate limit (D306): where the Apache hosts on the museums' webapps hosts proxy the image paths (D290), most
-# requests arrive from their few addresses, so requests from those addresses are counted by the visitor's address in
-# X-Forwarded-For, and every other request by its own source address. Without apache_cidrs, one rule counts every
-# request by its source address.
+# Its rules are Ops's (D316, decided December 10, 2026): UC Berkeley's Operations set them on QA's web ACL in the
+# console, and QA and production keep the same ones. In order: Ops's own IP sets allowed first (allow_ip_set_names,
+# which Ops maintains: the campus ranges and the CollectionSpace servers, the ETL's among them), then AWS's managed
+# rule groups, and last a block on any Host header not ending in host_suffix. The rule and metric names are the ones Ops
+# gave them. Without allow_ip_set_names or host_suffix (the personal environments), those two rules are left out, and
+# the Common rule set's body-size rule only counts, as before D316.
 
 data "aws_region" "current" {}
 
-locals {
-  apache = length(var.apache_cidrs) > 0
+# Ops's IP sets, read by name: Serena never changes them (the deployer may only reference them, D316).
+data "aws_wafv2_ip_set" "allow" {
+  for_each = toset(var.allow_ip_set_names)
+  name     = each.value
+  scope    = var.scope
 }
 
-resource "aws_wafv2_ip_set" "apache" {
-  count              = local.apache ? 1 : 0
-  name               = "${var.name}-apache"
-  description        = "The Apache hosts that proxy the legacy image paths to Serena, D290"
-  scope              = var.scope
-  ip_address_version = "IPV4"
-  addresses          = var.apache_cidrs
+locals {
+  allow_arns = [for n in var.allow_ip_set_names : data.aws_wafv2_ip_set.allow[n].arn]
+
+  # AWS's managed rule groups, by priority, each blocking what it matches.
+  managed = [
+    { priority = 1, name = "AWSManagedRulesKnownBadInputsRuleSet" },
+    { priority = 2, name = "AWSManagedRulesCommonRuleSet" },
+    { priority = 3, name = "AWSManagedRulesLinuxRuleSet" },
+    { priority = 4, name = "AWSManagedRulesUnixRuleSet" },
+    { priority = 5, name = "AWSManagedRulesAmazonIpReputationList" },
+    { priority = 6, name = "AWSManagedRulesAnonymousIpList" },
+  ]
 }
 
 resource "aws_wafv2_web_acl" "main" {
@@ -31,95 +40,80 @@ resource "aws_wafv2_web_acl" "main" {
     allow {}
   }
 
-  # Without the Apache hosts: every request by its source address.
+  # Ops's IP sets, allowed before any other rule: their requests skip every rule below, including the Common rule
+  # set's 8 KB body limit, which the ETL's servable lists and Manual refresh's uploads are over.
   dynamic "rule" {
-    for_each = local.apache ? [] : [1]
+    for_each = length(local.allow_arns) > 0 ? [1] : []
 
     content {
-      name     = "rate-limit-per-address"
+      name     = "allow-uc"
       priority = 0
 
       action {
-        block {}
+        allow {}
       }
 
       statement {
-        rate_based_statement {
-          limit              = var.rate_limit
-          aggregate_key_type = "IP"
-        }
-      }
+        # WAF's or_statement needs at least two statements: one IP set is referenced on its own.
+        dynamic "or_statement" {
+          for_each = length(local.allow_arns) > 1 ? [1] : []
 
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${var.name}-rate"
-        sampled_requests_enabled   = true
-      }
-    }
-  }
+          content {
+            dynamic "statement" {
+              for_each = local.allow_arns
 
-  # With them (D306): their requests by the visitor's address in X-Forwarded-For (a request without one isn't counted
-  # here; it is still checked by the rules below) ...
-  dynamic "rule" {
-    for_each = local.apache ? [1] : []
-
-    content {
-      name     = "rate-limit-per-visitor-through-apache"
-      priority = 0
-
-      action {
-        block {}
-      }
-
-      statement {
-        rate_based_statement {
-          limit              = var.rate_limit
-          aggregate_key_type = "FORWARDED_IP"
-
-          forwarded_ip_config {
-            header_name       = "X-Forwarded-For"
-            fallback_behavior = "NO_MATCH"
-          }
-
-          scope_down_statement {
-            ip_set_reference_statement {
-              arn = aws_wafv2_ip_set.apache[0].arn
+              content {
+                ip_set_reference_statement {
+                  arn = statement.value
+                }
+              }
             }
           }
         }
+
+        dynamic "ip_set_reference_statement" {
+          for_each = length(local.allow_arns) == 1 ? local.allow_arns : []
+
+          content {
+            arn = ip_set_reference_statement.value
+          }
+        }
       }
 
       visibility_config {
         cloudwatch_metrics_enabled = true
-        metric_name                = "${var.name}-rate-apache"
+        metric_name                = "allow-uc"
         sampled_requests_enabled   = true
       }
     }
   }
 
-  # ... and everything else by its source address.
   dynamic "rule" {
-    for_each = local.apache ? [1] : []
+    for_each = local.managed
 
     content {
-      name     = "rate-limit-per-address"
-      priority = 5
+      name     = "AWS-${rule.value.name}"
+      priority = rule.value.priority
 
-      action {
-        block {}
+      override_action {
+        none {}
       }
 
       statement {
-        rate_based_statement {
-          limit              = var.rate_limit
-          aggregate_key_type = "IP"
+        managed_rule_group_statement {
+          vendor_name = "AWS"
+          name        = rule.value.name
 
-          scope_down_statement {
-            not_statement {
-              statement {
-                ip_set_reference_statement {
-                  arn = aws_wafv2_ip_set.apache[0].arn
-                }
+          # Without Ops's IP sets nothing else lets the ETL's servable lists and Manual refresh's uploads past the
+          # Common rule set's 8 KB body limit, so there it only counts that rule (D186, D316).
+          dynamic "rule_action_override" {
+            for_each = rule.value.name == "AWSManagedRulesCommonRuleSet" && length(local.allow_arns) == 0 ? [1] : []
+
+            content {
+              name = "SizeRestrictions_BODY"
+
+              action_to_use {
+                count {}
               }
             }
           }
@@ -128,106 +122,51 @@ resource "aws_wafv2_web_acl" "main" {
 
       visibility_config {
         cloudwatch_metrics_enabled = true
-        metric_name                = "${var.name}-rate"
+        metric_name                = "AWS-${rule.value.name}"
         sampled_requests_enabled   = true
       }
     }
   }
 
-  rule {
-    name     = "ip-reputation"
-    priority = 1
+  # A Host header that isn't one of ours: scanners reaching the load balancer by its address or its AWS name.
+  dynamic "rule" {
+    for_each = var.host_suffix == "" ? [] : [1]
 
-    override_action {
-      none {}
-    }
+    content {
+      name     = "block-bogus-host"
+      priority = 25
 
-    statement {
-      managed_rule_group_statement {
-        vendor_name = "AWS"
-        name        = "AWSManagedRulesAmazonIpReputationList"
+      action {
+        block {}
       }
-    }
 
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name}-ip-reputation"
-      sampled_requests_enabled   = true
-    }
-  }
+      statement {
+        not_statement {
+          statement {
+            byte_match_statement {
+              positional_constraint = "ENDS_WITH"
+              search_string         = var.host_suffix
 
-  rule {
-    name     = "core"
-    priority = 2
+              field_to_match {
+                single_header {
+                  name = "host"
+                }
+              }
 
-    override_action {
-      none {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        vendor_name = "AWS"
-        name        = "AWSManagedRulesCommonRuleSet"
-
-        # Servable lists and other uploads are bigger than the rule set's 8 KB body limit.
-        rule_action_override {
-          name = "SizeRestrictions_BODY"
-
-          action_to_use {
-            count {}
+              text_transformation {
+                priority = 0
+                type     = "NONE"
+              }
+            }
           }
         }
       }
-    }
 
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name}-core"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  rule {
-    name     = "known-bad-inputs"
-    priority = 3
-
-    override_action {
-      none {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        vendor_name = "AWS"
-        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+      visibility_config {
+        cloudwatch_metrics_enabled = true
+        metric_name                = "block-bogus-host"
+        sampled_requests_enabled   = true
       }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name}-bad-inputs"
-      sampled_requests_enabled   = true
-    }
-  }
-
-  rule {
-    name     = "bot-control"
-    priority = 4
-
-    override_action {
-      count {}
-    }
-
-    statement {
-      managed_rule_group_statement {
-        vendor_name = "AWS"
-        name        = "AWSManagedRulesBotControlRuleSet"
-      }
-    }
-
-    visibility_config {
-      cloudwatch_metrics_enabled = true
-      metric_name                = "${var.name}-bots"
-      sampled_requests_enabled   = true
     }
   }
 

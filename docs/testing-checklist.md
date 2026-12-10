@@ -4638,3 +4638,99 @@ list update (about 22:00 to 22:15 Pacific).
   replaced only the web and worker task definitions, for the new image; approved and applied, and GitHub recorded the
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
+
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71)
+
+What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
+QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
+them instead of putting Serena's old ones back: Ops's IP sets (`ucb-ipv4`, `ucb-ipv6`, `cspace_servers`) allowed first,
+AWS's six managed rule groups, and a block on any `Host` not ending in `berkeley.edu`. Serena's rate limit, Bot Control
+and the Common rule set's body-size exception are dropped, as in Ops's rules. On QA the plan should change nothing in the
+WAF, since Ops's console rules are already there; on production it replaces Serena's old rules.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged, with your
+`deploy/environments/ucb-qa.local.conf` and `ucb-prod.local.conf`; `<QA hostname>` and `<production hostname>` are the
+two campus names. Run the commands signed in:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
+
+- [ ] **1. The deployer policy (Ops).** The deployer must be allowed to put Ops's IP sets in a web ACL (statement
+  `WafOpsIpSets`, the policy's last, in its third part; `deploy/iam/README.md`). Ops updates the third managed policy
+  of `rtl-SerenaQaDeployer` from `deploy/iam/serena-deployer-policy.json`, then, as the account's administrator, runs
+  the pipeline's Terraform for both environments, so their build roles get it too:
+
+  ```bash
+  cd <your clone> && ./serena aws pipeline --env ucb-qa
+  ```
+
+  ```bash
+  cd <your clone> && ./serena aws pipeline --env ucb-prod
+  ```
+
+  Expected: each plan changes only the build role's third deployer policy part (`…-3`), in place. Without this step,
+  the deploy in step 3 fails with `AccessDeniedException` on `UpdateWebACL`.
+- [ ] **2. The plan on ucb-qa.**
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: nothing about `module.waf[0]`, since Terraform now has the rules Ops set in the console. If the plan shows
+  the web ACL changing, read its rules: Ops may have changed the console since December 10, 15:10 (`allow-uc` first,
+  priorities 0 to 6 and 25). Stop and compare with Ops before deploying.
+- [ ] **3. Deploy ucb-qa.** Actions › Deploy › Run workflow, from `main`, with `ucb-qa`:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the plan job's plan (in the run's log) shows no WAF change, and the apply succeeds.
+- [ ] **4. QA still serves, and the Host check works.**
+
+  ```bash
+  cd <your clone> && curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://<QA hostname>/pahma/imageserver/blobs/<record 001's Blob CSID>/derivatives/Medium/content
+  ```
+
+  Expected: `302` to the files' CloudFront address. Then the Host check, by the load balancer's own name:
+
+  ```bash
+  cd <your clone> && curl -sk -o /dev/null -w '%{http_code}\n' "https://$(aws elbv2 describe-load-balancers --profile serena-qa-deploy --region us-west-2 --names serena-qa --query 'LoadBalancers[0].DNSName' --output text)/health"
+  ```
+
+  Expected: `403`, from WAF (`block-bogus-host`), from off campus. From campus or the VPN, `allow-uc` comes first, so
+  expect the app's answer instead (`200`). A timeout means the load balancer doesn't admit your address (`OPEN_IMAGES`
+  off): try from campus, where only the `200` is expected.
+- [ ] **5. The ETL's upload on ucb-qa.** The next morning, the Refreshes page in QA's admin app shows the night's list
+  update for PAHMA, passed and updated. A failed upload with `403` in the ETL's mail means blacklight-qa's address is
+  no longer in Ops's `cspace_servers`.
+- [ ] **6. The plan on ucb-prod.**
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-prod 2>&1 | tfsummary
+  ```
+
+  Expected: `module.waf[0].aws_wafv2_web_acl.main` updated in place (Serena's old rules out, Ops's in; the same
+  rules as QA's), and `module.waf[0].aws_wafv2_ip_set.apache[0]` destroyed (the old rate limit's list of the Apache
+  hosts; only if production has `APACHE_CIDRS`). Nothing else about the WAF.
+- [ ] **7. Deploy ucb-prod.** Only after step 3 (production takes only a commit already deployed to `ucb-qa`). Actions ›
+  Deploy › Run workflow, from `main`, with `ucb-prod`, approved by Ops:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the same plan as step 6, applied.
+- [ ] **8. Production still serves.** Open a few PAHMA images in PAHMA's production portal, and from off campus:
+
+  ```bash
+  cd <your clone> && curl -s -o /dev/null -w '%{http_code}\n' https://<production hostname>/health
+  ```
+
+  Expected: `200`, and the portal's images load. Visitors off campus now meet the anonymous IP list: one on a
+  commercial VPN or a cloud server gets a `403` from WAF instead of the image. WAF's sampled requests in the console
+  (web ACL `serena-prod`, the rule `AWS-AWSManagedRulesAnonymousIpList`) show how many are blocked; tell Ops if it's
+  more than a few.

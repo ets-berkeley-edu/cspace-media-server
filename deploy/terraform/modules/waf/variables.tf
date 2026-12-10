@@ -23,15 +23,16 @@ variable "scope" {
   }
 }
 
-variable "rate_limit" {
-  description = "Requests from one visitor in 5 minutes before WAF blocks it."
-  type        = number
-}
-
-variable "apache_cidrs" {
-  description = "The Apache hosts' outbound addresses, whose requests are counted by X-Forwarded-For (D306); empty: none."
+variable "allow_ip_set_names" {
+  description = "Names of Ops's IP sets (in the web ACL's scope and region) allowed before any other rule, D316; empty: none."
   type        = list(string)
   default     = []
+}
+
+variable "host_suffix" {
+  description = "Requests whose Host header doesn't end with this are blocked, D316; empty: no such rule."
+  type        = string
+  default     = ""
 }
 
 variable "log_retention_days" {
