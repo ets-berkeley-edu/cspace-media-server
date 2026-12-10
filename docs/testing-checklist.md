@@ -4446,7 +4446,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   at the rebuild's cutover. December 9, 2026: still held. At the cutover (section 82 step 9) DevOps pointed the old
   name at the new load balancer instead, so the new name still goes through it, and the old name's record stays.)
 
-## 82. Serena QA rebuilt as ucb-qa beside ucb-stage2, then the cutover (about 4 hours of work over a week or so, with Ops; after merging the pull request; steps 1 to 7, 10 and 11 done December 8 and 9, 2026; steps 8 and 9 done but for a few checks)
+## 82. Serena QA rebuilt as ucb-qa beside ucb-stage2, then the cutover (about 4 hours of work over a week or so, with Ops; after merging the pull request; steps 1 to 11 done December 8 and 9, 2026)
 
 What it does: QA's environment was built as stage 2, `ucb-stage2`, with resources named `serena-stage2-…`. This section
 builds it again as `ucb-qa` (`serena-qa-…`), the name of what it is, beside `ucb-stage2` in the same account and VPC,
@@ -4563,7 +4563,7 @@ list update (about 22:00 to 22:15 Pacific).
   from PAHMA's defaults (none on December 8, 2026). (December 9, 2026: the night's PAHMA ETL list uploaded through
   Manual refresh in `serena-qa`'s admin app that morning. DevOps moved the hostname the same morning (step 9), so the
   admin app was reached by name.)
-- [ ] **8. Check `serena-qa` before the hostname moves.** `<QA hostname>` still points at stage 2, so for this check
+- [x] **8. Check `serena-qa` before the hostname moves.** `<QA hostname>` still points at stage 2, so for this check
   point it at `serena-qa` on this computer only. Find the load balancer's addresses:
 
   ```bash
@@ -4596,9 +4596,12 @@ list update (about 22:00 to 22:15 Pacific).
   so it got the unavailable image. `--synthetic`: 20 passed and 10 skipped; section 63's look up, types and settings
   steps (1 to 14 and 26 to 31) passed. T123 failed and the changes cycle (steps 15 to 25) skipped: 7 of records
   021B to 032B had already been requested on `ucb-qa` after the cutover, so the cycle needs renewed copies (021C …)
-  before it can run there; the rename doesn't need it. Still to do by hand: section 63 step 13's alarm email (none
-  expected) and a few images in PAHMA's QA portal.)
-- [ ] **9. The cutover day.** First, export stage 2's audit log from its admin app and keep it with the Jira issue or in
+  before it can run there; the rename doesn't need it. By hand the same day: PAHMA's QA portal links its images to
+  `<QA hostname>`; at 14:35, SERENA-TEST-001's Medium was served (`302` to CloudFront, then `200 image/jpeg`), and three
+  ordinary PAHMA QA records got the unavailable image (`302` to `…/pahma/unavailable.svg`, `200 image/svg+xml`), as
+  expected, since PAHMA QA's copies of production records have no files. No `serena-qa` alarm email after section 63
+  step 13 (the RTL Ops list, checked December 9).)
+- [x] **9. The cutover day.** First, export stage 2's audit log from its admin app and keep it with the Jira issue or in
   an RTL-only Drive folder, never in a repository: it names staff. Then Ops (DevOps) points `<QA hostname>` straight at
   `<qa load balancer>`, in place of its CNAME to the name in Ops's own zone (section 81 step 8). Check:
 
@@ -4614,8 +4617,10 @@ list update (about 22:00 to 22:15 Pacific).
   own zone, and DevOps pointed that name at `<qa load balancer>` (A records, TTL 60), so the change spread within
   minutes and a rollback is as quick. That name now stays, since `<QA hostname>` goes through it (section 81 step 8
   stays held). No audit log export: QA doesn't need it (decided December 9, 2026). Checked the same day: `<QA
-  hostname>` answers with `<qa load balancer>`'s addresses, and served a synthetic record's image at 13:17. The next
-  morning's ETL list update: to come.)
+  hostname>` answers with `<qa load balancer>`'s addresses, and served a synthetic record's image at 13:17. In place
+  of waiting for the night's ETL list update, the ETL's Serena step was run by hand on QA's ETL server the same day at
+  16:34, to `<QA hostname>`: refresh `pahma-2026-12-09-2`, 969,419 rows from 759,839 documents of the public core,
+  check passed (0 added, removed or changed, delta 0%, 0 problems), updated, so it's the current refresh.)
 - [x] **10. Alerts.** When Ops forwards the AWS confirmation email for `serena-qa-alerts` (without clicking it):
 
   ```bash
