@@ -1757,7 +1757,7 @@ their hashed names, with no CDN (D296).
     `--first-row` maps onto new records for another cold one. It runs only against an environment with the simulator
     and closed image paths, so a miss never reaches a museum's CollectionSpace, and it ends with the web and worker
     services' CPU and memory from CloudWatch for the run.
-- **Front door in QA and production: the split (decided October 23 to 28, 2026, D289 to D301, D306, D307).**
+- **Front door in QA and production: the split (decided October 23 to 28, 2026, D289 to D301, D306, D307; WAF rules December 10, 2026, D316).**
   Operations chose this design on October 27, 2026 (D301), over sending browsers to S3 presigned URLs: CloudFront's
   URLs are the same for every web task within a window, so browsers reuse images; it serves HTTP/2 and HTTP/3; viewers'
   addresses never reach S3's logs and links don't show the account ID; and there is one signing path.
@@ -1771,12 +1771,22 @@ their hashed names, with no CDN (D296).
     rules as the address lists need (D291). With `OPEN_IMAGES=true` (D311, decided December 7, 2026), the security
     group admits anyone instead, so anyone reaches the image paths and `/health`, and the listener rules keep `/etl/`
     and `/admin` to their lists as before (the load balancer normalizes a request's path before it matches them).
-    Visitors' requests then come straight from their own addresses, and the WAF's rate limit counts them by source
-    address (D306). The security group keeps its description, which no longer lists everyone it admits: a new one
+    Visitors' requests then come straight from their own addresses (the WAF's rate limit counted them by source
+    address, D306, until D316 dropped it). The security group keeps its description, which no longer lists everyone it admits: a new one
     would replace the group.
-  - **AWS WAF** is a regional web ACL on the load balancer, with the same rules as on CloudFront (below), and none on
-    CloudFront (D292). Since most image requests come from the Apache hosts, the rate limit has two rules: requests
-    from the Apache hosts' addresses are limited by `X-Forwarded-For`, everything else by source address (D306).
+  - **AWS WAF** is a regional web ACL on the load balancer, and none on CloudFront (D292). Its rules are UC Berkeley
+    Operations' (D316, decided December 10, 2026): Ops set them on QA's web ACL in the console, and QA and production
+    keep the same ones, in Serena's Terraform so a deploy keeps them. In order: Ops's own IP sets (the campus ranges and
+    the CollectionSpace servers, the ETL's among them) allowed before any other rule; AWS's managed rule groups, each
+    blocking what it matches (known bad inputs, the Common rule set, the Linux and Unix rule sets, the IP reputation
+    list and the anonymous IP list); and last, a block on any `Host` header not ending in the campus domain. The ETL's
+    servable lists and Manual refresh's uploads are over the Common rule set's 8 KB body limit, so they pass only
+    because their senders are in Ops's IP sets. The IP sets are Ops's: Serena's Terraform reads them by name
+    (`WAF_ALLOW_IP_SETS`, with `WAF_HOST_SUFFIX` in the committed settings file only, as D308's), and the deployer may
+    put them in a web ACL but not change them. This replaced Serena's earlier rules, which had a rate limit per address
+    (by `X-Forwarded-For` for the Apache hosts' requests, D306), Bot Control counting and the Common rule set's body-size
+    rule counting; there is no rate limit since. A direct path for the ETL that skips the WAF was postponed until after
+    production (MON-70).
   - **The certificate** is requested by `deploy/terraform/registry` (applied first by `./serena aws deploy`), which
     prints its DNS validation record and stops while it isn't issued; once DevOps has added the record, the next deploy
     goes on (TQ4). With `CERTIFICATE_ARN` (D310, decided November 25, 2026), the load balancer takes instead a
@@ -1808,10 +1818,9 @@ their hashed names, with no CDN (D296).
   distribution delivers the museums' files and the unavailable images (see Signed URLs and Unavailable images). A CloudFront Function checks the
   visitor's address (D185): `/etl/` only from the ETL servers, `/admin` only from campus networks, the image paths
   and `/health` from anywhere where images are open (`open_images`), otherwise only from listed addresses. AWS WAF on the
-  distribution, where it's switched on (D186): AWS's common rule set (its body-size rule counting, not blocking, so a
-  ETL list can be uploaded), known bad inputs, the IP reputation list, a rate limit per address, and Bot
-  Control in count mode first, since the catalog is crawled routinely and blocking crawlers could hide images from
-  search engines.
+  distribution, where it's switched on (D186): AWS's managed rule groups as in QA and production (D316), without
+  Ops's IP sets or the `Host` check, and with the Common rule set's body-size rule counting, not blocking, so a ETL
+  list can be uploaded. (Until December 10, 2026, it also had a rate limit per address and Bot Control in count mode.)
 - **Network (D187).** The BMU's: a VPC across two zones, the tasks in public subnets with public addresses and no
   NAT gateway (their security groups take traffic only from the load balancer), the load balancer in private
   subnets, and gateway endpoints for S3 and DynamoDB. No fixed outbound addresses: Lyrasis doesn't restrict callers
@@ -1866,8 +1875,7 @@ their hashed names, with no CDN (D296).
       root's only removes `/<museum>` (D307).
     - `simulator`: the simulated CollectionSpace and the fake ETL, where `SIMULATED_CSPACE` is on (D189).
     - `waf`: the web ACL and its logs, for CloudFront (the personal root, where it's switched on) or for the load
-      balancer (the shared root); with the Apache hosts' addresses, its rate limit counts their requests by
-      `X-Forwarded-For` (D306).
+      balancer (the shared root), with Ops's rules (D316).
 
     Each root keeps its own network, load balancer and security groups. Each root's state is
     `serena/<env>/<root>.tfstate`; the personal environments were destroyed before the move, so it needed no `moved`

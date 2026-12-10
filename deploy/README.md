@@ -124,6 +124,7 @@ Why SSM, and not a SOPS file in this repository as Ops first suggested: [Why SSM
 | `PROTECT_DATA` | `true` where the data matters (D192): see "Protecting data". |
 | `WEB_COUNT` | Web tasks: 1 in personal-dev, 2 elsewhere (D188). |
 | `ENV_LABEL` | Shown in the admin app's header. |
+| `WAF_ALLOW_IP_SETS`, `WAF_HOST_SUFFIX` | QA and production (`ucb-qa.conf`, `ucb-prod.conf`, the same in both): the names of Ops's regional IP sets the web ACL allows before any other rule, and the domain a request's `Host` must end in (D316). Only in the committed `.conf`. Empty (elsewhere): neither rule. |
 | `PREPRODUCTION` | Production only (`ucb-prod.conf`): the environment whose successful deploy of a commit the deploy pipeline requires before it deploys that commit here. Only in the committed `.conf`. |
 | `ALERT_EMAIL` | Where alerts and alarms are emailed (D201). Only in the uncommitted `.local.conf`, so no address is in the repository: in personal-dev, your own; in QA and production, RTL Ops's mailing list (decided November 30, 2026). Empty: no email. After the deploy that subscribes it, `./serena aws confirm-alerts`. |
 
@@ -579,7 +580,7 @@ flowchart LR
     subgraph vpc["Ops's VPC across two availability zones (D303)"]
       subgraph public["Public subnets"]
         alb["Internet-facing load balancer: HTTPS only, ACM certificate (DevOps's wildcard, D310); listener rules for /etl/ and /admin (D291)"]
-        waf["Regional WAF web ACL (D292, D306)"]
+        waf["Regional WAF web ACL, Ops's rules (D292, D316)"]
         nat["Ops's NAT gateway"]
       end
       subgraph private["Private subnets: inbound only from the load balancer"]
@@ -644,7 +645,7 @@ and production by the shared root (D302); within a root, only the settings diffe
 | Front door | CloudFront in front of an internal load balancer | The same | A public load balancer on a campus name (D293, HTTPS only); CloudFront for the files only |
 | CollectionSpace | The simulator (`SIMULATED_CSPACE=true`) | The simulator | First the simulator museum only (D300); then PAHMA's QA records |
 | ETL | Fake ETL (`./serena aws etl`) | Fake ETL | Fake ETL for the simulator museum; then the ETL (Jira CSW-1027) |
-| WAF (`WAF`) | Off | Off | On, on the load balancer (D292, D306) |
+| WAF (`WAF`) | Off | Off | On, on the load balancer, with Ops's rules (D292, D316) |
 | Data protection (`PROTECT_DATA`) | Off: throwaway | Off: destroyed when stage 1 passes | Off with the simulator only; on with real data |
 | App tasks (`WEB_COUNT`) | 1 | 2 | 2 (D188) |
 | Who can reach it | Richard's addresses (`ALLOWED_CIDRS`) | Campus networks and the VPN | The Apache hosts (`APACHE_CIDRS`), the ETL servers for `/etl/` (`ETL_CIDRS`), campus and VPN for `/admin` (`ADMIN_CIDRS`); all of them for the image paths (TQ6), or anyone with `OPEN_IMAGES=true` (D311) |
@@ -662,9 +663,10 @@ and production by the shared root (D302); within a root, only the settings diffe
   `ALLOWED_CIDRS` reach everything, `ETL_CIDRS` `/etl/` too, `ADMIN_CIDRS` `/admin` too, and the rest (the image
   paths, `/health`) is open with `OPEN_IMAGES=true`. A domain later is an alternate name and a certificate on the
   same distribution.
-- **WAF (D186), with `WAF=true`.** AWS's common rule set, known bad inputs, the IP reputation list and a rate limit
-  per address, with Bot Control in count mode. The common rule set's body-size rule counts instead of blocking, so
-  a servable list can be uploaded. Its logs redact the path and the query string.
+- **WAF (D186, D316), with `WAF=true`.** AWS's managed rule groups: known bad inputs, the common rule set, the Linux
+  and Unix rule sets, the IP reputation list and the anonymous IP list. The common rule set's body-size rule counts
+  instead of blocking, so a servable list can be uploaded. Its logs redact the path and the query string. (QA and
+  production add Ops's rules: see `WAF_ALLOW_IP_SETS`.)
 - **ECS (D188).** The app (1 vCPU, 2 GB, 50 GB of ephemeral storage for fetches) and the worker (0.5 vCPU, 1 GB),
   on ARM, from one image. A deploy replaces the app's tasks one by one, stops the old worker before the new one
   starts, and rolls back if they don't start.
@@ -747,7 +749,7 @@ After changing a `.tf` file: `terraform fmt -recursive deploy/terraform`. After 
 | Paused | About **$0.60 a day** | The load balancer, the key and the secrets still bill. |
 | Destroyed | Nothing | — |
 
-WAF adds about $15 a month plus Bot Control's fee when it's on. Pause or destroy the environment between test sessions.
+WAF adds about $15 a month when it's on. Pause or destroy the environment between test sessions.
 
 Measured in stage 1 (UC Berkeley test account, two web tasks, October 27–30, 2026): ECS about $2.50 a day, about 10%
 below the estimate above. The account's other workloads hid the rest, so stage 1's total, about $3.60 a day, adds the

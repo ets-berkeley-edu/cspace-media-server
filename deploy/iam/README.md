@@ -26,6 +26,12 @@ workloads share the account. It can't write to them or delete them: their names 
 deployer can't remove the record of what it deployed. An environment that gets a pipeline later adds its log group
 here. The statement falls in the second of the three parts, and moves no other statement between parts.
 
+**Ops's IP sets in Serena's web ACL** (`WafOpsIpSets`, D316, decided December 10, 2026). QA's and production's web
+ACL allows Ops's own IP sets (`ucb-ipv4`, `ucb-ipv6`, `cspace_servers`) before any other rule. WAF checks
+`wafv2:CreateWebACL` and `wafv2:UpdateWebACL` against every IP set a web ACL references, so the deployer has those two
+actions on those three sets, by name, and nothing else on them: it can't change, tag or delete them. The statement is
+the policy's last, so adding it moved no other statement between parts; only the third part changed.
+
 ## Where the policies can't be narrower
 
 - CloudFront origin access controls, key groups, public keys, response headers policies and functions (and, in the

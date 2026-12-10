@@ -115,10 +115,21 @@ variable "waf" {
   default     = true
 }
 
-variable "waf_rate_limit" {
-  description = "Requests from one address in 5 minutes before WAF blocks it."
-  type        = number
-  default     = 3000
+variable "waf_allow_ip_sets" {
+  description = "Names of Ops's regional IP sets the web ACL allows before any other rule (WAF_ALLOW_IP_SETS, D316); empty: none."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for n in var.waf_allow_ip_sets : can(regex("^[A-Za-z0-9_-]{1,128}$", n))])
+    error_message = "waf_allow_ip_sets must be WAF IP set names (letters, digits, - and _)."
+  }
+}
+
+variable "waf_host_suffix" {
+  description = "The web ACL blocks a request whose Host header doesn't end with this (WAF_HOST_SUFFIX, D316); empty: no such rule."
+  type        = string
+  default     = ""
 }
 
 variable "cdn_keys" {

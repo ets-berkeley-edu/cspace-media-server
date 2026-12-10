@@ -109,11 +109,6 @@ variable "waf" {
   default     = false
 }
 
-variable "waf_rate_limit" {
-  description = "Requests from one address in 5 minutes before WAF blocks it."
-  type        = number
-  default     = 3000
-}
 
 variable "origin_read_timeout" {
   description = "Seconds CloudFront waits for Serena's answer (D184): 60 at most without a quota increase, up to 180 with one."

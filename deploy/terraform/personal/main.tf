@@ -72,7 +72,6 @@ module "waf" {
   account_id         = local.account_id
   partition          = local.partition
   scope              = "CLOUDFRONT"
-  rate_limit         = var.waf_rate_limit
   log_retention_days = var.log_retention_days
 }
 
