@@ -4639,7 +4639,7 @@ list update (about 22:00 to 22:15 Pacific).
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
 
-## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, and step 4 but for its off-campus check)
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11)
 
 What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
 QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
@@ -4714,11 +4714,12 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   off): try from campus, where only the `200` is expected. (December 10, 2026, 16:32, from campus: record 001's Medium
   `302` to the files' CloudFront address, signed; the load balancer's own name `200`, since `allow-uc` comes first
   for a campus address. The `403` from off campus, without the VPN, is still to check.)
-- [ ] **5. The ETL's upload on ucb-qa.** The next morning, the Refreshes page in QA's admin app shows the night's list
+- [x] **5. The ETL's upload on ucb-qa.** The next morning, the Refreshes page in QA's admin app shows the night's list
   update for PAHMA, passed and updated. A failed upload with `403` in the ETL's mail means blacklight-qa's address is
   no longer in Ops's `cspace_servers`. (December 10, 2026, 16:17, before step 3 and under the same rules: the ETL's
   Serena step run by hand on its server uploaded PAHMA's whole list, 969,419 rows, far over the Common rule set's 8 KB
-  body limit; refresh `pahma-2026-12-10-1` passed and updated. The night's run is still to check.)
+  body limit; refresh `pahma-2026-12-10-1` passed and updated. The night's run passed too: refresh `pahma-2026-12-10-2`, its list (969,419 rows, 64,368,356
+  bytes) received 2026-12-11 06:06:34 UTC, check passed (nothing changed), updated.)
 - [ ] **6. The plan on ucb-prod.**
 
   ```bash
@@ -4763,28 +4764,32 @@ Below, `<your clone>` is a clone of this repository on `main`, after this pull r
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. The plan on ucb-qa.**
+- [x] **1. The plan on ucb-qa.**
 
   ```bash
   cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
   ```
 
   Expected: one destroy, `module.core.aws_cloudwatch_metric_alarm.unserved["cspace-errors"]`, and nothing else
-  about alarms or metric filters (the metric filter `serena-qa-cspace-errors` stays).
-- [ ] **2. Deploy ucb-qa.** Actions › Deploy › Run workflow, from `main`, with `ucb-qa`:
+  about alarms or metric filters (the metric filter `serena-qa-cspace-errors` stays). (December 11, 2026: the
+  pipeline's plan for 6276088, approved and applied with step 2.)
+- [x] **2. Deploy ucb-qa.** Actions › Deploy › Run workflow, from `main`, with `ucb-qa`:
 
   ```bash
   cd <your clone> && ghwatch deploy.yml
   ```
 
-  Expected: the apply succeeds with that one destroy.
-- [ ] **3. QA has no cspace-errors alarm, and its other alarms still email.**
+  Expected: the apply succeeds with that one destroy. (December 11, 2026, 05:12 UTC, at 6276088: the alarm destroyed,
+  and the task definitions replaced for the new image; 2 added, 2 changed, 3 destroyed. Later QA deploys, 3f77ccc and
+  840e922, had nothing more to do to alarms.)
+- [x] **3. QA has no cspace-errors alarm, and its other alarms still email.**
 
   ```bash
   cd <your clone> && aws cloudwatch describe-alarms --profile serena-qa-deploy --region us-west-2 --alarm-name-prefix serena-qa --query 'MetricAlarms[].[AlarmName,ActionsEnabled]' --output text
   ```
 
-  Expected: six alarms, none named `serena-qa-cspace-errors`, each `True`.
+  Expected: six alarms, none named `serena-qa-cspace-errors`, each `True`. (December 11, 2026, 20:33 UTC, at 840e922:
+  `cspace-refused`, `cspace-unavailable`, `internal-errors`, `web-5xx`, `web-down` and `worker-down`, each `True`.)
 - [ ] **4. The plan on ucb-prod.**
 
   ```bash
@@ -4794,7 +4799,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: no change to `serena-prod-cspace-errors` or any other alarm. Production then takes the commit with its next
   pipeline deploy, as usual; nothing more to do there.
 
-## 85. The cspace error dialog on Past requests, locally, then on ucb-qa (30 minutes locally, 30 on ucb-qa; before merging the pull request, then after the next deploy; MON-74)
+## 85. The cspace error dialog on Past requests, locally, then on ucb-qa (30 minutes locally, 30 on ucb-qa; before merging the pull request, then after the next deploy; MON-74; steps 7 to 10 done on ucb-qa December 11, 2026, step 11 not reachable there yet)
 
 What it checks: on Past requests, "cspace error" opens a dialog with what CollectionSpace answered (the call, its
 status, how long it took, and the first line, type, length and fingerprint of its answer), where the request came from
@@ -4870,16 +4875,25 @@ On the local stack, from this pull request's branch (see "Testing a pull request
 On ucb-qa, after the deploy that brings this pull request (PAHMA QA lacks most production files, so a real Blob from
 the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
 
-- [ ] **7. A cspace error through a museum's Apache host.** In a browser, open a page of a PAHMA QA portal (or any page
-  on another site) that shows an image from PAHMA QA's webapps address, or open an image's webapps-address URL from a
-  link on such a page, so the browser sends a `Referer`. Then, in the admin app signed in to PAHMA, Past requests,
-  open that request's "cspace error". Expected: Came in through "A museum's Apache host (the legacy webapps
-  address)"; Linked from the page's host (scheme and host only), or "No referring site…" if Apache doesn't pass the
-  browser's `Referer` on; a Request ID like `Root=1-…`; "web task <ID>, build <the deploy's build>". Note which, for
-  Linked from: if Apache drops it, MON-73's summary needs Ops to pass it on.
-- [ ] **8. The same through Serena's own address.** Open the same image's URL on Serena QA's campus name from a page
+- [x] **7. A cspace error through the museum's webapps address.** In a browser, open a page of a PAHMA QA portal (or
+  any page on another site), and from it open an image's URL on PAHMA QA's webapps address, so the browser sends a
+  `Referer`; for example, in Chrome's console on the portal's page,
+  `location.href = 'https://<webapps address>/pahma/imageserver/blobs/<Blob CSID>/derivatives/Small/content'` (a size
+  not asked for in the last 10 minutes, so Serena asks CollectionSpace). Then, in the admin app signed in to PAHMA,
+  Past requests, open that request's "cspace error". In QA and production the webapps load balancer redirects image
+  URLs to Serena's campus name with a `302` (D311), and the browser then asks Serena itself. Expected: Came in through
+  "Serena's own address"; Linked from the portal's host (scheme and host only), which the browser keeps across the
+  redirect; a Request ID like `Root=1-…`; "web task <ID>, build <the deploy's build>". "A museum's Apache host (the
+  legacy webapps address)" appears only where an Apache host reverse-proxies to Serena, which neither does; if it
+  ever does, note whether Linked from survives it, for MON-73. (December 11, 2026, 20:51 UTC, at 840e922: from
+  `portal-qa`'s page, a Small Blob the webapps address redirected; "Serena's own address", Linked from
+  `https://portal-qa.hearstmuseum.berkeley.edu`, Chrome, a new request ID, build 840e922a5fac; "Around it" listed the
+  Medium's cspace error a few minutes before, and the fingerprint 4 times in 24 hours.)
+- [x] **8. The same through Serena's own address.** Open the same image's URL on Serena QA's campus name from a page
   that links to it. Expected: Came in through "Serena's own address", Linked from that page's host, a different
-  Request ID.
+  Request ID. (December 11, 2026: a request from `portal-qa` at 14:06:40 UTC, build 3f77ccce1049, a Medium; a `500`
+  after 0.558 s, "Index failed…", fingerprint `5ce12a82`; Linked from `https://portal-qa.hearstmuseum.berkeley.edu`,
+  Chrome, "Serena's own address", web task and request ID shown.)
 - [ ] **9. Find the request in CloudWatch by its ID.** Copy the Request ID (⧉) and search the app's log group for it:
 
   ```bash
@@ -4887,14 +4901,21 @@ the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
   ```
 
   Expected: the "unserved" line and the fetch's warning ("CollectionSpace answered the fetch with an error"), with the
-  same `request_id`.
-- [ ] **10. Check with CollectionSpace now, on QA.** In the dialog, click **Check with CollectionSpace now**. Expected:
+  same `request_id`. QA's log group is `/serena/qa/web`. (December 11, 2026, step 8's request, searched between 14:00 and
+  14:15 UTC: both lines with its request ID; the "unserved" line with `referrer` (the host only), `client`, `route`
+  `direct` and `build`; nothing personal.)
+- [x] **10. Check with CollectionSpace now, on QA.** In the dialog, click **Check with CollectionSpace now**. Expected:
   for a file missing from QA's storage, "Every size still fails: the file itself is probably missing or damaged in
-  CollectionSpace's storage." with each size's status.
+  CollectionSpace's storage." with each size's status. (December 11, 2026, 20:42 UTC, on step 8's request: "Every size
+  still fails…"; the Media record and the Blob's record `200`; Thumbnail, Small, Medium, OriginalJpeg and original
+  `500`, FullHD `404`.)
 - [ ] **11. A cspace error logged before this deploy.** In Past requests, choose **Last 24 hours** (or **Last 7
   days**) and open a "cspace error" from before the deploy's time. Expected: the dialog's title says "logged before
   the details"; it says "This request was logged before Serena began recording what CollectionSpace answered and
   where a request came from, so only the request itself is known"; there's no **What CollectionSpace answered**
   section, and no Linked from, Client, Came in through or Request ID under **The request**, only the time, size and
   path, and "web task <ID>"; **Around it** has the other sizes and the museum's count; and **Check with CollectionSpace
-  now** works as in step 10. A cspace error from after the deploy still opens the full dialog of step 7.
+  now** works as in step 10. A cspace error from after the deploy still opens the full dialog of step 7. (December 11,
+  2026: not reachable on QA. The table lists the newest 10,000 lines of the range (D107), and at 14:06 UTC nearly 10,000
+  cspace errors came from `portal-qa` within seconds, so even Last 7 days listed only lines logged after the details
+  began (3f77ccc, 07:29 UTC). The unit tests of #304 cover it; try again once newer requests push that burst out.)

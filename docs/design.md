@@ -1660,8 +1660,10 @@ their hashed names, with no CDN (D296).
     family from `User-Agent` ("Chrome", "Googlebot", "a script (curl)", "other"; never the whole string); and `route`,
     `apache` for a request a museum's Apache host reverse-proxied (it adds `X-Forwarded-Host` or `X-Forwarded-Server`,
     which the load balancer doesn't) or `direct` (Serena's own address, a redirect from the webapps load balancer
-    included, D311). Whatever arrives is logged: a browser may send no `Referer`, or only its origin, and whether
-    Apache passes the browser's on is checked by hand (testing checklist section 85). The referring sites are logged
+    included, D311). Whatever arrives is logged: a browser may send no `Referer`, or only its origin. In QA and
+    production the webapps load balancer redirects rather than an Apache host proxying, and the browser keeps its
+    `Referer` across the redirect (testing checklist section 85, December 11, 2026); where an Apache host proxies,
+    whether it passes the `Referer` on is still to check. The referring sites are logged
     for the cspace error dialog now; a summary of them over time is MON-73.
   - **Layout** (D105). At the top, the range's totals: "Served", with the served requests by size, smallest to largest
     ("by size: Thumbnail 9 · Medium 4 · original 1"; Richard, October 14, 2026), and "Unserved", with its reasons;
