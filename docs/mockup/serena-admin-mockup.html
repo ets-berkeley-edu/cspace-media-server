@@ -400,6 +400,7 @@
   <div class="notes">
     <h2>Notes for reviewers</h2>
     <ul>
+      <li><strong>Version 68 (December 11, 2026, MON-74):</strong> <strong>A cspace error logged before the details.</strong> Requests logged before the build that records what CollectionSpace answered (QA's and production's lines from before that deploy) have none of it: no call, status, answer, fingerprint, referring site, client, route or request ID, only the web task. Their dialog now says so ("logged before the details": "This request was logged before Serena began recording what CollectionSpace answered and where a request came from, so only the request itself is known") and shows only the request, the web task, the other sizes and the museum's count, and Check with CollectionSpace now, instead of empty rows, a cut-off "Tries" line and a guessed "Came in through". Try PAHMA, Last 24 hours: the cspace error at 15:12:40 (Medium).</li>
       <li><strong>Version 67 (December 10, 2026, MON-74; as built):</strong> <strong>The cspace error dialog as the app has it.</strong> <strong>Around it</strong> counts within the page's range (the lines the page already has), not always the last 24 hours, and needs no query of its own. <strong>Media record changed</strong> moves from Around it to the result of <strong>Check with CollectionSpace now</strong> ("200 OK: exists, not deleted; changed …"), since only CollectionSpace knows it; the Blob record says only whether it exists. A second check of the same file within 10 seconds says when to try again. "Linked from" says "No referring site: typed, bookmarked, a crawler or an app, or a site that sends none", since browsers may send none.</li>
       <li><strong>Version 66 (December 10, 2026, MON-72; for review, mockup only):</strong> <strong>More in the cspace error dialog.</strong> It's now in sections. <strong>What CollectionSpace answered</strong> adds the answer's content type and length (a Java error as text or XML, or an error page from a server in front of CollectionSpace as HTML), its <strong>first line</strong> in place of "its message" (markup stripped, scrubbed like every log line, at most 300 characters; the rest isn't kept), and a short <strong>fingerprint</strong> of the whole answer, so the dialog can say how often the same error came in the last 24 hours without keeping its text. <strong>The request</strong> adds where it came from: the <strong>referring site</strong> (its scheme and host only, never the path or query string, which can carry search terms), the <strong>client</strong> as a short family from User-Agent ("Safari", "Googlebot (a crawler)"; never the whole string), and the <strong>route in</strong> (a museum's Apache host, the legacy webapps address, or Serena's own); and which web task and build answered. No IP address or country, as the design says. The request ID is now the load balancer's <code>X-Amzn-Trace-Id</code>, which every request has in every environment: version 65 said CloudFront's, which QA and production don't have in front of the app. <strong>Around it</strong>, all from what Serena already has: the newest request for each other size of the same file in the last 24 hours (served Thumbnail and Small while Medium fails points to a missing derivative), how many cspace errors this Media record and the museum had in the last 24 hours, and when the Media record last changed in CollectionSpace. <strong>Check with CollectionSpace now</strong> asks CollectionSpace while you wait for the Media record, the Blob's own record (<code>GET /cspace-services/blobs/&lt;CSID&gt;</code>: its file name, type and length) and every size, serving and storing nothing and changing nothing Serena remembers, and says what it means: only some sizes failing (a derivative probably missing or damaged), every size failing (the file itself), or none (the error has passed). With "CollectionSpace unreachable" in Mockup settings, it says it can't check. Try PAHMA, Last hour: the failed Medium at 16:55:10 (Thumbnail and Small served, the check finds only Medium failing) and the failed Media record check at 16:47:20 (the check finds everything answering now). Sample sites are example.org and example.edu hosts. <strong>For the app:</strong> the "unserved" line also carries the content type, length, first line and fingerprint, and every request line the referring host, the client family and the route; the check is a new admin API call, a read like Media look up's, not audited, that asks each size for only the start of its answer; "Around it" is one more Logs Insights query over the request's Media record and Blob.</li>
       <li><strong>Version 65 (December 10, 2026, MON-72; for review, mockup only):</strong> <strong>What CollectionSpace answered, for a cspace error.</strong> On Past requests, "cspace error" in the Reason column is plain text until hovered or focused, then a link, like the Blob CSID beside it; it opens a dialog with what Serena knows about that failure. <strong>When Serena asked CollectionSpace</strong> on that request: which call failed (the Media record's check before every fetch, or the file itself) and the address it asked for, the status CollectionSpace answered and how long it took, CollectionSpace's message (plain text only, at most 300 characters), that a 500 isn't retried, until when Serena remembers the failure and how many requests it answered from memory, and the request's ID. <strong>When Serena answered from memory</strong> (the 10 minutes after a failure, MON-64): that it didn't ask CollectionSpace, when the failed request was ("Open it" shows that one), what CollectionSpace answered then, and until when. "Media look up" opens that path; the dialog changes nothing. Try PAHMA, Last hour: four cspace errors, a failed file fetch at 16:55:10 and two requests answered from memory after it, and a failed Media record check at 16:47:20, whose memory has run out. <strong>For the app:</strong> the "unserved" line would carry the failed call, the status, how long it took and the message (for a remembered failure, when it failed), and every line of a request its ID: CloudFront's (X-Amz-Cf-Id), which also reaches the fetch's own warning line. <strong>Open questions (MON-72):</strong> whether CollectionSpace's message is safe to log and show (it must never carry personal data or a secret; otherwise drop it, or keep a short list of known messages); whether cspace refused and cspace unavailable get the same dialog (refused: the status, or "no account"; unavailable: the statuses after each retry, or the timeout); and whether the CSV export gets the new fields.</li>
@@ -668,7 +669,10 @@
       cs: {blob: BLC, publish: "All", updated: "2026-09-02T18:10:00Z"},
       fetchErrors: [{at: "2026-10-13T16:47:20Z", size: "Thumbnail", step: "record", status: 500, took: "3.1 s",
         type: "text/html; charset=utf-8", length: "1.4 KB", print: "e2b95d13",
-        firstLine: "HTTP Status 500 – Internal Server Error"}],
+        firstLine: "HTTP Status 500 – Internal Server Error"},
+        // Version 68: a cspace error logged before Serena recorded the details (the build before MON-74's): only
+        // that it was one, and the web task that answered.
+        {at: "2026-10-13T15:12:40Z", size: "Medium", older: true}],
       live: {blob: {name: "9-10544_a.tif", type: "image/tiff", length: "48.9 MB"}, fail: {}}},
     {ex: "A video (a kind Serena doesn't serve)", input: BV, museum: "pahma", media: "b5c6d7e8-f9a0-4b1c-8d2e-3f4a5b6c7d8e",
       blobs: [{blob: BV, kind: "video", access: "public"}], cs: {blob: BV, publish: "All", updated: "2026-09-18T20:10:00Z"}},
@@ -694,7 +698,7 @@
     ["2026-10-13T16:30:00Z", "pahma", BR, "Medium"], ["2026-10-13T16:40:03Z", "pahma", B1, "Thumbnail"], ["2026-10-13T16:40:30Z", "pahma", BX, "Medium"],
     ["2026-10-13T16:52:10Z", "pahma", B1, "Thumbnail"], ["2026-10-13T16:55:00Z", "pahma", BD, "Thumbnail"], ["2026-10-13T16:56:00Z", "pahma", BD, "Medium"],
     ["2026-10-13T16:20:00Z", "pahma", BFF, "Thumbnail"], ["2026-10-13T16:21:05Z", "pahma", BFF, "Small"],
-    ["2026-10-13T16:47:20Z", "pahma", BLC, "Thumbnail"], ["2026-10-13T16:55:10Z", "pahma", BFF, "Medium"], ["2026-10-13T16:57:41Z", "pahma", BFF, "Medium"],
+    ["2026-10-13T15:12:40Z", "pahma", BLC, "Medium"], ["2026-10-13T16:47:20Z", "pahma", BLC, "Thumbnail"], ["2026-10-13T16:55:10Z", "pahma", BFF, "Medium"], ["2026-10-13T16:57:41Z", "pahma", BFF, "Medium"],
     ["2026-10-13T16:59:02Z", "pahma", BFF, "Medium"],
   ];
 
@@ -1145,7 +1149,7 @@
   }
 
   function signIn() {
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 67</span></div>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 68</span></div>
     <form class="login" id="loginForm">
       <h2>Sign in</h2>${S.timedOut ? `<div class="timeout">Your session timed out after 30 minutes without activity. Sign in again: you'll return to ${esc(S.page === "lookup" ? "Media look up" : S.page)}.</div>` : ""}<p class="secondary" style="margin:0 0 14px">With your own CollectionSpace account. You need the Serena admin role in the museum.</p>
       <div id="loginErr"></div>
@@ -1163,7 +1167,7 @@
 
   function frame() {
     const open = here(ALERTS).filter(a => !a.ack).length;
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 67</span><span class="spacer"></span>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 68</span><span class="spacer"></span>
       <button type="button" class="icon-btn bell" id="alertsBtn" data-go="alerts" ${open ? 'data-show="waiting"' : ""} aria-label="${open ? `Alerts: ${open} unacknowledged` : "Alerts"}" title="${open ? `${open} unacknowledged alert${open > 1 ? "s" : ""}` : "Alerts"}" ${S.page === "alerts" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>${open ? `<span class="badge" aria-hidden="true">${open > 99 ? "99+" : open}</span>` : ""}</button>
       <button type="button" class="icon-btn" id="settingsBtn" data-go="settings" aria-label="${esc(name())} settings" title="${esc(name())} settings" ${S.page === "settings" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.9 2h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.48a.49.49 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
       <div class="menu-wrap"><button type="button" id="museumBtn" aria-haspopup="menu" aria-expanded="${S.menu}">${esc(name())} · ${esc(S.user)} ▾</button>
@@ -2237,7 +2241,8 @@
     // Around it: the same Blob's other sizes (the newest request for each, last 24 hours), and the matching failures.
     const others = SIZES.filter(z => z !== l.size).map(z => [z, [...day].reverse().find(x => x.blob === l.blob && x.size === z)]).filter(([, x]) => x)
       .map(([z, x]) => `${esc(z)}: ${x.outcome === "served" ? `served ${hms(x.at)} (${x.cache === "hit" ? "from the cache" : "fetched from CollectionSpace"})` : `unserved ${hms(x.at)} (${esc(x.reason)})`}`);
-    const forRecord = day.filter(x => x.err && x.media === l.media), samePrint = day.filter(x => x.err && !x.remembered && x.err.print === e.print);
+    // An older line (version 68) has no Media record or fingerprint logged, so it counts only for the museum.
+    const forRecord = day.filter(x => x.err && !x.err.older && x.media === l.media), samePrint = day.filter(x => x.err && !x.remembered && x.err.print === e.print);
     const anyError = day.filter(x => x.err).length;
     const answer = dl(
       row("Serena asked for", `${CALLS[e.step]}${e.step === "file" ? ", after the Media record's check passed" : ""}<br>${mono(cspacePath(l, e))}`) +
@@ -2261,7 +2266,17 @@
       row("Other sizes of this file", others.length ? others.join("<br>") : `<span class="muted">No other size requested in the last 24 hours.</span>`) +
       row("Failures like this", `This Media record: ${forRecord.length} in the last 24 hours (${forRecord.filter(x => !x.remembered).length} asked, ${forRecord.filter(x => x.remembered).length} from memory) · this museum: ${anyError} cspace error${anyError === 1 ? "" : "s"}`));
     const live = `${head("Check with CollectionSpace now")}<p class="secondary" style="margin:0 0 8px">Asks CollectionSpace for the Media record, the Blob's own record and every size, without serving or storing anything. It doesn't change what Serena remembers.</p><button type="button" id="whyCheck">Check with CollectionSpace now</button><div id="whyLive" role="status" style="margin-top:8px"></div>`;
-    const body = !l.remembered
+    // Version 68: a line logged before the details has only the request and the web task: nothing is guessed.
+    const olderRequest = dl(
+      row("Request", `${when(l.at)} · ${esc(l.size)}<br>${mono(l.path)}${copyBtn(l.path)}`) +
+      row("Answered by", `web task <span class="mono">${taskOf(l)}</span>`));
+    const olderAround = dl(
+      row("Other sizes of this file", others.length ? others.join("<br>") : `<span class="muted">No other size requested in the last 24 hours.</span>`) +
+      row("Failures like this", `This museum: ${anyError} cspace error${anyError === 1 ? "" : "s"}`));
+    const body = e.older
+      ? `<p style="margin-top:0">Serena asked CollectionSpace for this file, and CollectionSpace answered with an error, so Serena sent the unavailable image. This request was logged before Serena began recording what CollectionSpace answered and where a request came from, so only the request itself is known. Check with CollectionSpace now, below, shows what CollectionSpace answers today.</p>
+        ${head("The request")}${olderRequest}${head("Around it")}${olderAround}${live}`
+      : !l.remembered
       ? `<p style="margin-top:0">Serena asked CollectionSpace for this file, and CollectionSpace answered with an error, so Serena sent the unavailable image. An error like this is a problem with this record or file in CollectionSpace, not with Serena's account (that would be "cspace refused"). In UC Berkeley's QA, it's usually a file that isn't in QA's storage.</p>
         ${head("What CollectionSpace answered")}${answer}${head("The request")}${request}${head("Around it")}${around}${live}`
       : `<p style="margin-top:0">Serena didn't ask CollectionSpace this time. ${ago(e.at, l.at)} earlier, CollectionSpace answered a request for this size with an error, and Serena remembers such a failure for 10 minutes, so that it doesn't ask CollectionSpace again for every request.</p>
@@ -2269,7 +2284,7 @@
           row("CollectionSpace answered then", `${status} for ${CALLS[e.step].replace(/^The/, "the").replace(/ \(.*\)$/, "")}: ${mono(e.firstLine)}`) +
           row("Remembered until", `${when(until)}`))}
         ${head("The request")}${request}${head("Around it")}${around}${live}`;
-    dialog(`cspace error <span style="font-weight:400;font-size:13px" class="muted">${l.remembered ? "remembered" : "from CollectionSpace"}</span>`, body,
+    dialog(`cspace error <span style="font-weight:400;font-size:13px" class="muted">${l.remembered ? "remembered" : e.older ? "logged before the details" : "from CollectionSpace"}</span>`, body,
       `<button type="button" id="viewLookup">Media look up</button><button type="button" class="primary" data-close>Dismiss</button>`);
     bindDialog();
     $("#viewLookup").onclick = () => { close(); leaving(); openLookup(l.path); };
