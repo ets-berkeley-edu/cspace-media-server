@@ -4879,3 +4879,10 @@ the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
 - [ ] **10. Check with CollectionSpace now, on QA.** In the dialog, click **Check with CollectionSpace now**. Expected:
   for a file missing from QA's storage, "Every size still fails: the file itself is probably missing or damaged in
   CollectionSpace's storage." with each size's status.
+- [ ] **11. A cspace error logged before this deploy.** In Past requests, choose **Last 24 hours** (or **Last 7
+  days**) and open a "cspace error" from before the deploy's time. Expected: the dialog's title says "logged before
+  the details"; it says "This request was logged before Serena began recording what CollectionSpace answered and
+  where a request came from, so only the request itself is known"; there's no **What CollectionSpace answered**
+  section, and no Linked from, Client, Came in through or Request ID under **The request**, only the time, size and
+  path, and "web task <ID>"; **Around it** has the other sizes and the museum's count; and **Check with CollectionSpace
+  now** works as in step 10. A cspace error from after the deploy still opens the full dialog of step 7.

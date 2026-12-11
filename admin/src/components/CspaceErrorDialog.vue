@@ -10,10 +10,18 @@
     <v-card v-if="line && d" id="cspace-error-dialog">
       <v-card-title class="text-subtitle-1">
         cspace error
-        <span class="text-caption text-medium-emphasis">{{ remembered ? 'remembered' : 'from CollectionSpace' }}</span>
+        <span class="text-caption text-medium-emphasis">{{ remembered ? 'remembered' : older ? 'logged before the details' : 'from CollectionSpace' }}</span>
       </v-card-title>
       <v-card-text>
-        <template v-if="!remembered">
+        <template v-if="older">
+          <p id="cspace-error-intro">
+            Serena asked CollectionSpace for this file, and CollectionSpace answered with an error, so Serena sent the
+            unavailable image. This request was logged before Serena began recording what CollectionSpace answered and
+            where a request came from, so only the request itself is known. Check with CollectionSpace now, below,
+            shows what CollectionSpace answers today.
+          </p>
+        </template>
+        <template v-else-if="!remembered">
           <p id="cspace-error-intro">
             Serena asked CollectionSpace for this file, and CollectionSpace answered with an error, so Serena sent the
             unavailable image. An error like this is a problem with this record or file in CollectionSpace, not with
@@ -81,13 +89,16 @@
             <dt>Media record</dt>
             <dd><span class="mono">{{ d.media }}</span> <span class="text-medium-emphasis">(from the ETL list)</span></dd>
           </template>
-          <dt>Linked from</dt>
-          <dd v-if="d.referrer">{{ d.referrer }} <span class="text-medium-emphasis">(the referring site: its host only)</span></dd>
-          <dd v-else class="text-medium-emphasis">No referring site: typed, bookmarked, a crawler or an app, or a site that sends none</dd>
-          <dt>Client</dt>
-          <dd>{{ d.client || 'Not known' }}</dd>
-          <dt>Came in through</dt>
-          <dd>{{ d.route === 'apache' ? 'A museum\'s Apache host (the legacy webapps address)' : 'Serena\'s own address' }}</dd>
+          <!-- Where it came from, for a line that recorded it (D318): an older line has none of it, so nothing is guessed. -->
+          <template v-if="!older">
+            <dt>Linked from</dt>
+            <dd v-if="d.referrer">{{ d.referrer }} <span class="text-medium-emphasis">(the referring site: its host only)</span></dd>
+            <dd v-else class="text-medium-emphasis">No referring site: typed, bookmarked, a crawler or an app, or a site that sends none</dd>
+            <dt>Client</dt>
+            <dd>{{ d.client || 'Not known' }}</dd>
+            <dt>Came in through</dt>
+            <dd>{{ d.route === 'apache' ? 'A museum\'s Apache host (the legacy webapps address)' : 'Serena\'s own address' }}</dd>
+          </template>
           <template v-if="d.task || d.build">
             <dt>Answered by</dt>
             <dd><template v-if="d.task">web task <span class="mono">{{ d.task }}</span></template><template v-if="d.task && d.build">, </template><template v-if="d.build">build {{ d.build }}</template></dd>
@@ -193,6 +204,9 @@ const RANGE_WORDS: Record<RequestRange, string> = {'1h': 'in the last hour', '24
 
 const d = computed(() => props.line?.details || null)
 const remembered = computed(() => d.value?.remembered === 'true')
+// A cspace error logged before the build that records the details (MON-74): in AWS its details hold only the web
+// task, from the log stream, so there is no answer to show and nothing to say where the request came from.
+const older = computed(() => !remembered.value && !d.value?.cspace_status)
 const inRange = computed(() => RANGE_WORDS[props.range])
 const statusText = (status: number | string | undefined) => status === undefined ? '' : `${status} ${STATUS_TEXT[String(status)] || ''}`.trim()
 const status = computed(() => statusText(d.value?.cspace_status))

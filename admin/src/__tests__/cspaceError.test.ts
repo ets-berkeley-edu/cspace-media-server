@@ -84,6 +84,29 @@ describe('the cspace error dialog', () => {
     wrapper.unmount()
   })
 
+  it('an error logged before the details says so, and guesses nothing', async () => {
+    // In AWS such a line's details hold only the web task, from its log stream.
+    const older = {...failed, at: '2026-10-12T15:00:00.000+00:00', details: {task: '9f8e7d6c5b4a'}}
+    fakeApi({'GET /museums/pahma/requests?range=24h': {body: {...REPORT, lines: [...REPORT.lines, older]}}})
+    const wrapper = await open()
+    const links = wrapper.findAll('#requests-table .cspace-error-link')
+    expect(links).toHaveLength(3)
+    await links[2].trigger('click')
+    await flushPromises()
+    expect(text('#cspace-error-dialog .v-card-title')).toContain('logged before the details')
+    expect(text('#cspace-error-intro')).toContain('logged before Serena began recording what CollectionSpace answered')
+    expect(document.querySelector('#cspace-error-answer')).toBeNull()
+    const request = text('#cspace-error-request')
+    expect(request).toContain('web task 9f8e7d6c5b4a')
+    for (const guess of ['Linked from', 'Client', 'Came in through', 'Serena\'s own address']) {
+      expect(request).not.toContain(guess)
+    }
+    expect(document.querySelector('#cspace-error-check')).not.toBeNull()
+    ;(document.querySelector('#cspace-error-dismiss') as HTMLElement).click()
+    await flushPromises()
+    wrapper.unmount()
+  })
+
   it('checks with CollectionSpace now, and says what it found', async () => {
     const sizes = REPORT.sizes.map(size => ({size, status: size === 'Medium' ? 500 : 200, type: 'image/jpeg', length: 10}))
     const calls = fakeApi({

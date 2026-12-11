@@ -1684,6 +1684,10 @@ their hashed names, with no CDN (D296).
       failure (see Image fetch) has `remembered` and that failure's details, so the dialog says when it failed and
       opens that request when it's in the list. With the line come the build (`SERENA_BUILD`) and, in AWS, the web
       task that answered, from the line's log stream.
+      A `cspace_error` line logged before the build that records these details (decided December 11, 2026; mockup
+      version 68) has none of them, nor the request's origin: in AWS, only the web task. Its dialog says it was
+      logged before the details and shows only the request, the web task, Around it and the check: it leaves out the
+      answer and the origin rather than show empty or guessed values.
     - **Around it.** From the lines the page already has (the range's, at most 10,000): the same file's other sizes
       (the newest request for each), how many cspace errors the Media record had (asked, and answered from memory),
       how many had the same fingerprint, and the museum's cspace errors in the range.
