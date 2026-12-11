@@ -29,13 +29,13 @@ defusedxml==0.7.1 \
     # via
     #   -c requirements.txt
     #   fakecspace
-fakecspace==0.3.0 \
-    --hash=sha256:4ed7a4d271581b7dd3d2c87be97c536c444f05d7241c47c2f73295db3f43b701 \
-    --hash=sha256:7324e70e4c017ac23858d984251fe5e7dde094b8c04824e7f2dbe2c7861a740d
+fakecspace==0.5.0 \
+    --hash=sha256:77ba0f03c3faf724b7d8b6aabdce14aabf948aa4b8b868aeaa7bb0f7e9fd14db \
+    --hash=sha256:f8d7d1dcd89f16b83b051e97f01888f121837dd55f7eecf98f58baf625666ec8
     # via -r requirements-sim.in
-fastapi==0.165.0 \
-    --hash=sha256:896f48462042bb4f162147eb8fac7e858753dc1f486765709baf105d70e4fc5b \
-    --hash=sha256:dd94d4128319c1e1d50535ab023ab698f850a4d2822f0e181747b46f4ff3c0ab
+fastapi==0.165.1 \
+    --hash=sha256:67064692e45839910709f7d39e1ebaafcc7af022e3b2e1d3a80eea6baceb3c8b \
+    --hash=sha256:d8c10e536963d61a40379cc9e7e3dc677b4be27061aa4c8b5332dea7ec30c4a8
     # via
     #   -c requirements.txt
     #   fakecspace
