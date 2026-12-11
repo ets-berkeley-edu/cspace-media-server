@@ -188,6 +188,15 @@ def messages_of(field_id: str) -> Locator:
                       "//div[contains(@class, 'v-messages')]")
 
 
+def xpath_text(text: str) -> str:
+    """The text as an XPath string, whichever quotes it holds (XPath 1.0 has no escapes: concat() joins the parts)."""
+    if '"' not in text:
+        return f'"{text}"'
+    if "'" not in text:
+        return f"'{text}'"
+    return "concat(" + ", '\"', ".join(f'"{part}"' for part in text.split('"')) + ")"
+
+
 def shortened(csid: str) -> str:
     """A CSID as the admin app shortens it in a table (admin/src/words.ts: short)."""
     return f"{csid[:8]}…{csid[-6:]}" if len(csid) > 20 else csid

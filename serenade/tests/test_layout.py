@@ -35,7 +35,8 @@ TITLES = {
 # Past requests' column descriptions (Requests.vue), for the columns the help test uses.
 HELP = {
     "Time": "When the request reached Serena (UTC).",
-    "Reason": "Why an unserved request wasn't served. Media look up says more for any one file.",
+    "Reason": "Why an unserved request wasn't served. Media look up says more for any one file. Click \"cspace error\" "
+              "for what CollectionSpace answered.",
 }
 # Keeping your place: Last 7 days, Unserved, sorted by Reason (checklist section 20).
 PLACE = ("range=7d", "outcome=unserved", "sort=reason.asc")

@@ -1,14 +1,15 @@
 """Past requests for PAHMA, checks T54 to T64 of the test inventory (serena-test-inventory.xlsx;
-docs/testing-checklist.md sections 16, 19 to 21 and 23).
+docs/testing-checklist.md sections 16, 19 to 21 and 23), T106 (section 37) and T155 (section 86).
 
 They read the lines the serving tests' requests made (test_serving.py runs first: conftest.py's FILE_ORDER) and only
-look. They check that lines are there, never exact totals, so later requests don't upset them."""
+look. They check that lines are there, never exact totals, so later requests don't upset them. T155 adds its own lines,
+older ones too, for the Botanical Garden, whose page no other test reads."""
 from __future__ import annotations
 
 import csv
 import io
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from selenium.webdriver.common.by import By
@@ -28,7 +29,7 @@ from serenade.pages.lookup_page import LookUpPage
 from serenade.pages.page import shortened
 from serenade.pages.requests_page import RequestsPage
 from serenade.pages.sign_in_page import SignInPage
-from serenade.stack import redirect_of
+from serenade.stack import add_request_lines, redirect_of
 
 pytestmark = pytest.mark.usefixtures("built_dataset")
 
@@ -206,3 +207,33 @@ def test_t106_refresh_reads_the_log_again(driver: WebDriver, base_url: str) -> N
     page.click(page.REFRESH)
     note = page.wait_for_text(page.REFRESH_NOTE, "Try again in").text
     assert note.startswith("Read again less than 10 seconds ago, so Serena gave the same numbers."), note
+
+
+def test_t155_a_new_range_starts_on_the_first_page(driver: WebDriver, base_url: str) -> None:
+    """Checklist section 86 (MON-75): far into a long range's pages, a shorter range shows its own lines from page 1,
+    not "No requests match" on a page past its end. 48 lines added to the log, unserved and not listed: 45 three hours
+    old, only in Last 24 hours, and 3 from ten minutes ago, in Last hour too."""
+    tenant, now = "botgarden", datetime.now(UTC)
+
+    def line(path: str, at: datetime) -> dict[str, str]:
+        return {"time": at.isoformat(timespec="milliseconds"), "level": "INFO", "logger": "serena.unserved",
+                "message": "unserved", "museum": tenant, "reason": "not_listed", "path": path}
+
+    older = [f"/{tenant}/imageserver/blobs/{uuid.uuid4()}/content" for _ in range(45)]
+    recent = [f"/{tenant}/imageserver/blobs/{uuid.uuid4()}/content" for _ in range(3)]
+    add_request_lines([line(p, now - timedelta(hours=3, seconds=n)) for n, p in enumerate(older)]
+                      + [line(p, now - timedelta(minutes=10, seconds=n)) for n, p in enumerate(recent)])
+    SignInPage(driver, base_url).sign_in("Botanical Garden", *ADMIN)
+    SignInPage(driver, base_url).wait_for_url(f"/admin/{tenant}")
+    page = RequestsPage(driver, base_url)
+    page.open(f"{tenant}/requests?range=24h&rows=10&page=5")  # the last of Last 24 hours' 5 pages (more on a rerun)
+    page.wait_for(page.TABLE, timeout=30)
+    page.wait_for(page.line_with("not listed"), timeout=30)
+    assert "page=5" in page.driver.current_url, "not on page 5 of Last 24 hours"
+    page.click(page.range_button("Last hour"))
+    page.wait_for_address("range=1h")
+    for p in recent:
+        page.wait_for(page.line_for(p), timeout=30)
+    assert "No requests match." not in page.text_of(page.TABLE)
+    assert "page=" not in page.driver.current_url, "the address kept a page"
+    assert not page.driver.find_elements(*page.line_for(older[0])), "a line older than the last hour"

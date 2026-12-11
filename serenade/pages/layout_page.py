@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from selenium.webdriver.common.by import By
 
-from .page import Locator, Page, by_id
+from .page import Locator, Page, by_id, xpath_text
 
 
 class LayoutPage(Page):
@@ -31,7 +31,7 @@ class LayoutPage(Page):
     def tooltip(text: str) -> Locator:
         """A column's description, while it shows (Vuetify keeps a closed one in the page, hidden)."""
         return (By.XPATH, "//div[contains(@class, 'v-tooltip')]//div[contains(@class, 'v-overlay__content') and "
-                          f"normalize-space()=\"{text}\"]")
+                          f"normalize-space()={xpath_text(text)}]")
 
     @staticmethod
     def overview_link(text: str) -> Locator:
