@@ -327,6 +327,12 @@ watch(outcome, value => {
   }
 })
 
+// New lines to page through start on the first page (MON-75): a page kept from another range or filter could be past
+// the end, showing none. The page in the address on first load stays, and so does a Refresh's.
+watch([museum, range, outcome, reason], () => {
+  table.page = 1
+})
+
 // Reading the log again (issue #100): see readAgain().
 const KEPT_MS = 60_000
 const refreshing = ref(false)
