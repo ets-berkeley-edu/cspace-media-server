@@ -21,6 +21,8 @@ read from Secrets Manager, never logged), timeouts, retries for transient failur
 calls per museum per task. A fetch never names a Blob CSID: the Media service returns the record's current file."""
 from __future__ import annotations
 
+import hashlib
+import html
 import logging
 import re
 import threading
@@ -35,10 +37,14 @@ from urllib.parse import quote
 import httpx
 from defusedxml import ElementTree
 
+from ..logs import scrub
+
 log = logging.getLogger("serena.cspace")
 SERVICES = "/cspace-services"
 TRANSIENT_STATUSES = frozenset({429, 502, 503, 504})
 CHUNK = 64 * 1024
+ANSWER_BYTES = 64 * 1024  # how much of an error answer is read, for its first line and fingerprint (MON-74)
+FIRST_LINE_MAX = 300
 
 
 class MediaState(StrEnum):
@@ -47,13 +53,53 @@ class MediaState(StrEnum):
     DELETED = "deleted"  # soft-deleted: the Media service still returns it, so the light check must catch it
 
 
-class CSpaceError(Exception):
-    """CollectionSpace answered with an error that isn't transient, or couldn't be asked."""
+@dataclass(frozen=True)
+class Answer:
+    """What Serena keeps of an error answer from CollectionSpace (MON-74): its content type and length, its first line
+    (markup stripped, scrubbed like every log line, at most FIRST_LINE_MAX characters) and a short fingerprint of what
+    was read of it (at most ANSWER_BYTES), so matching errors can be counted without keeping their text. The rest
+    isn't kept."""
 
-    def __init__(self, detail: str, status: int | None = None):
+    content_type: str
+    length: int | None
+    first_line: str
+    fingerprint: str
+
+
+_TAG = re.compile(r"<[^>]*>")
+_TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+_HIDDEN = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.IGNORECASE | re.DOTALL)
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def first_line(body: bytes, content_type: str) -> str:
+    text = body.decode("utf-8", errors="replace")
+    if "html" in content_type:
+        title = _TITLE.search(text)
+        text = title.group(1) if title else _HIDDEN.sub(" ", text)
+    text = html.unescape(_TAG.sub("\n", text))
+    line = next((" ".join(part.split()) for part in text.splitlines() if part.strip()), "")
+    line = scrub(_CONTROL.sub("", line))
+    return line if len(line) <= FIRST_LINE_MAX else line[:FIRST_LINE_MAX - 1] + "…"
+
+
+def describe(headers: httpx.Headers, body: bytes) -> Answer:
+    content_type = headers.get("content-type", "").strip()[:100]
+    length = headers.get("content-length")
+    return Answer(content_type, int(length) if length and length.isdigit() else len(body),
+                  first_line(body[:ANSWER_BYTES], content_type.lower()),
+                  hashlib.sha256(body[:ANSWER_BYTES]).hexdigest()[:8] if body else "")
+
+
+class CSpaceError(Exception):
+    """CollectionSpace answered with an error that isn't transient, or couldn't be asked. `answer`: what Serena keeps of
+    the error answer, when there was one (MON-74)."""
+
+    def __init__(self, detail: str, status: int | None = None, answer: Answer | None = None):
         super().__init__(detail)
         self.detail = detail
         self.status = status
+        self.answer = answer
 
 
 class CSpaceUnavailable(CSpaceError):
@@ -71,6 +117,15 @@ class Fetched:
 
     def chunks(self) -> Iterator[bytes]:
         yield from self.response.iter_bytes(CHUNK)
+
+    def answer(self) -> Answer:
+        """For an error status: what Serena keeps of the answer, reading at most ANSWER_BYTES of it (MON-74)."""
+        body = b""
+        for chunk in self.response.iter_bytes(CHUNK):
+            body += chunk
+            if len(body) >= ANSWER_BYTES:
+                break
+        return describe(self.response.headers, body)
 
 
 @dataclass(frozen=True)
@@ -128,7 +183,8 @@ class CSpaceClient:
         if response.status_code == 404:
             return MediaState.GONE
         if response.status_code != 200:
-            raise CSpaceError(f"GET {path} returned {response.status_code}", response.status_code)
+            raise CSpaceError(f"GET {path} returned {response.status_code}", response.status_code,
+                              describe(response.headers, response.content))
         try:
             root = ElementTree.fromstring(response.content)
         except ElementTree.ParseError as error:

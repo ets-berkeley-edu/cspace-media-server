@@ -4781,3 +4781,101 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Expected: no change to `serena-prod-cspace-errors` or any other alarm. Production then takes the commit with its next
   pipeline deploy, as usual; nothing more to do there.
+
+## 85. The cspace error dialog on Past requests, locally, then on ucb-qa (30 minutes locally, 30 on ucb-qa; before merging the pull request, then after the next deploy; MON-74)
+
+What it checks: on Past requests, "cspace error" opens a dialog with what CollectionSpace answered (the call, its
+status, how long it took, and the first line, type, length and fingerprint of its answer), where the request came from
+(the referring site's host, the client's family, whether it came through a museum's Apache host or to Serena's own
+address, the request ID, the build and the web task), what else the range's lines say about the file, and a button
+that checks with CollectionSpace now (design: Admin web app, The Past requests page; D318 to D320). The unit tests
+check each piece; only a deployed environment shows the load balancer's request ID, the web task and whether a
+museum's Apache host passes the browser's `Referer` on.
+
+On the local stack, from this pull request's branch (see "Testing a pull request locally" above), after
+`./serena etl pahma`, signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/:
+
+- [ ] **1. A size CollectionSpace answers with a 500.** In **Media look up**, look up the image's Medium URL that
+  `./serena etl pahma` printed, and note its Blob CSID (`<blob>`) and Media CSID (`<media>`) from the "In Serena"
+  panel's Details. Then make the simulator answer that Media record's Medium with a 500 until told otherwise:
+
+  ```bash
+  curl -s -X POST http://localhost:8380/_fake/fail -H 'Content-Type: application/json' -d '{"path": "/media/<media>/blob/derivatives/Medium/content", "status": 500, "times": 0}'
+  ```
+
+  Ask for the Medium as a browser on a portal would, then for the Thumbnail, then for the Medium again:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Referer: https://portal.example.edu/search?q=findme' -A 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Medium/content
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Thumbnail/content
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -A 'curl/8.7.1' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Medium/content
+  ```
+
+  Expected: `302 /unavailable/pahma.svg` for each Medium, and `302` for the Thumbnail (served).
+- [ ] **2. The request that asked CollectionSpace.** In **Past requests** (Refresh if the lines aren't there yet),
+  hover over the older "cspace error": it reads as a link, like the Blob CSID beside it. Click it. Expected: a dialog
+  titled "cspace error" with "from CollectionSpace"; under **What CollectionSpace answered**, "The file, after the
+  Media record's check passed", `GET /cspace-services/media/<media>/blob/derivatives/Medium/content`, "500 Internal
+  Server Error, after <a fraction of a second> s", "no content type, 0 bytes", First line "(empty)" (the simulator's
+  500 has no body), no Fingerprint, "Tries 1", and "Remembered until" 10 minutes after the request, "(1 in this
+  list)". Under **The request**: the time and "Medium", the path, the Media record, Linked from
+  `https://portal.example.edu` (its host only: no `/search` or `findme`), Client "Firefox", Came in through "Serena's
+  own address", and no Request ID or web task (local). Under **Around it**: "Thumbnail: served <time> (fetched from
+  CollectionSpace)", and "This Media record: 2 in the last 24 hours (1 asked, 1 from memory)".
+- [ ] **3. The remembered one.** Dismiss it, and open the newer "cspace error". Expected: "remembered"; "Serena didn't
+  ask CollectionSpace this time…"; The failed request with the first request's time and **Open it**; "CollectionSpace
+  answered then: 500 Internal Server Error for the file: (empty)"; Client "a script (curl)", "No referring site…".
+  **Open it** shows step 2's dialog.
+- [ ] **4. Check with CollectionSpace now.** Click **Check with CollectionSpace now**. Expected, in a moment: "Only
+  Medium still fails, and the other sizes answer: CollectionSpace's Medium derivative of this file is probably missing
+  or damaged. CollectionSpace staff can usually make it again."; Media record "200 OK: exists, not deleted; changed
+  <time>"; Blob record "200 OK: exists"; Sizes with Medium **500** and the others 200. Click it again at once.
+  Expected: "This file was just checked. Try again in <n> seconds." Then clear the simulator's failure:
+
+  ```bash
+  curl -s -X DELETE http://localhost:8380/_fake/fail
+  ```
+
+  Wait 10 seconds and click it again. Expected: "CollectionSpace answers everything now: the error has passed. Serena
+  asks again on the first request after it stops remembering the failure." (or, after the 10 minutes, "…the next
+  request is fetched."). Nothing new in the audit log.
+- [ ] **5. Other reasons and the export.** On Past requests, no other reason is a link, and **Export CSV** has the same
+  columns as before (time, outcome, reason, path, kind, cache, signed link).
+- [ ] **6. Nothing personal in the log.** The search term and the whole User-Agent aren't in the app's log:
+
+  ```bash
+  ./serena logs web 2>&1 | grep -cE 'findme|Gecko/20100101'
+  ```
+
+  Expected: `0` (press Ctrl-C if it waits).
+
+On ucb-qa, after the deploy that brings this pull request (PAHMA QA lacks most production files, so a real Blob from
+the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
+
+- [ ] **7. A cspace error through a museum's Apache host.** In a browser, open a page of a PAHMA QA portal (or any page
+  on another site) that shows an image from PAHMA QA's webapps address, or open an image's webapps-address URL from a
+  link on such a page, so the browser sends a `Referer`. Then, in the admin app signed in to PAHMA, Past requests,
+  open that request's "cspace error". Expected: Came in through "A museum's Apache host (the legacy webapps
+  address)"; Linked from the page's host (scheme and host only), or "No referring site…" if Apache doesn't pass the
+  browser's `Referer` on; a Request ID like `Root=1-…`; "web task <ID>, build <the deploy's build>". Note which, for
+  Linked from: if Apache drops it, MON-73's summary needs Ops to pass it on.
+- [ ] **8. The same through Serena's own address.** Open the same image's URL on Serena QA's campus name from a page
+  that links to it. Expected: Came in through "Serena's own address", Linked from that page's host, a different
+  Request ID.
+- [ ] **9. Find the request in CloudWatch by its ID.** Copy the Request ID (⧉) and search the app's log group for it:
+
+  ```bash
+  cd <your clone> && aws logs filter-log-events --profile serena-qa-deploy --region us-west-2 --log-group-name <the app's log group> --start-time $(( ($(date +%s) - 3600) * 1000 )) --filter-pattern '"<request ID>"' --query 'events[].message' --output text | head
+  ```
+
+  Expected: the "unserved" line and the fetch's warning ("CollectionSpace answered the fetch with an error"), with the
+  same `request_id`.
+- [ ] **10. Check with CollectionSpace now, on QA.** In the dialog, click **Check with CollectionSpace now**. Expected:
+  for a file missing from QA's storage, "Every size still fails: the file itself is probably missing or damaged in
+  CollectionSpace's storage." with each size's status.

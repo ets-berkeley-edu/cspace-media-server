@@ -181,7 +181,19 @@
           <ColumnHeader v-bind="slot" :help="h.help" />
         </template>
         <template #[`item.at`]="{item}"><WhenText :at="item.at" /></template>
-        <template #[`item.reason`]="{item}">{{ reasonOf(item.reason) }}</template>
+        <!-- A cspace error opens what CollectionSpace answered (MON-74): a link on hover or focus, like the Blob CSID. -->
+        <template #[`item.reason`]="{item}">
+          <FileLink
+            v-if="item.reason === 'cspace_error' && item.details"
+            class="cspace-error-link"
+            title="What CollectionSpace answered"
+            aria-label="cspace error: what CollectionSpace answered"
+            @open="why = item"
+          >
+            {{ reasonOf(item.reason) }}
+          </FileLink>
+          <template v-else>{{ reasonOf(item.reason) }}</template>
+        </template>
         <template #[`item.path`]="{item}"><RequestPath :path="item.path" @open="openPath(item.path, item)" /></template>
         <template #[`item.size`]="{item}"><SizeName :size="sizeOf(item.path)" :sizes="report.sizes" /></template>
         <template #[`item.kind`]="{item}">{{ item.kind ? kindWord(item.kind) : '' }}</template>
@@ -189,6 +201,14 @@
       </v-data-table>
     </template>
     <FileDialog :file="file" @close="file = null" />
+    <CspaceErrorDialog
+      :line="why"
+      :lines="report?.lines || []"
+      :range="range"
+      :museum="museum"
+      @close="why = null"
+      @open="(l: RequestLine) => why = l"
+    />
   </v-container>
 </template>
 
@@ -202,6 +222,8 @@ import {api, problem} from '@/api'
 import FileDialog from '@/components/FileDialog.vue'
 import type {ShownFile} from '@/components/FileDialog.vue'
 import CacheCounts from '@/components/CacheCounts.vue'
+import CspaceErrorDialog from '@/components/CspaceErrorDialog.vue'
+import FileLink from '@/components/FileLink.vue'
 import ColumnHeader from '@/components/ColumnHeader.vue'
 import LoadError from '@/components/LoadError.vue'
 import RequestPath from '@/components/RequestPath.vue'
@@ -217,7 +239,7 @@ const SIZE_HELP = 'The size asked for: a derivative (Thumbnail, Medium, …) or 
 const HEADERS = [
   {title: 'Time', key: 'at', help: 'When the request reached Serena (UTC).'},
   {title: 'Outcome', key: 'outcome', help: 'Served: Serena sent the file. Unserved: it sent the unavailable image instead, for the reason beside it.'},
-  {title: 'Reason', key: 'reason', help: 'Why an unserved request wasn\'t served. Media look up says more for any one file.'},
+  {title: 'Reason', key: 'reason', help: 'Why an unserved request wasn\'t served. Media look up says more for any one file. Click "cspace error" for what CollectionSpace answered.'},
   {title: 'Blob CSID', key: 'path', help: 'The file asked for, by its Blob CSID, shortened. Hover for the request\'s path; click it to see the file; ⧉ copies the path. A path that isn\'t a Blob path Serena serves shows the path itself, with "(not a Blob path)".'},
   {title: 'Size', key: 'size', help: SIZE_HELP},
   {title: 'Kind', key: 'kind', help: 'The file\'s kind, from the ETL list: blank only when Serena doesn\'t know the file.'},
@@ -242,6 +264,7 @@ const headers = computed(() => HEADERS.filter(h => h.key !== 'signed' || report.
 const loading = ref(false)
 const error = ref('')
 const file = ref<ShownFile | null>(null)
+const why = ref<RequestLine | null>(null) // a cspace error's details (MON-74)
 
 // A path opens its file in a dialog, with "Media look up" and "Dismiss" (D145).
 function openPath(path: string, line?: RequestLine) {

@@ -1,18 +1,21 @@
 """Requests answered with the unavailable image (design: Requests Serena doesn't serve).
 
-Each one is logged with the museum, its reason and the path (with the PDF link suffix removed): never an IP address,
-a header or an email address. The admin app's Past requests page reads these lines from the log (requests_log.py;
-decided October 12, 2026, D102, which replaced the Unserved requests table). Tests may pass a recorder
+Each one is logged with the museum, its reason and the path (with the PDF link suffix removed), where the request came
+from (request_origin.py: its request ID, referring host, client family and route; MON-74) and, for a cspace error, what
+CollectionSpace answered (fetch.py): never an IP address, a whole header or an email address. The admin app's Past
+requests page reads these lines from the log (requests_log.py; decided October 12, 2026, D102, which replaced the
+Unserved requests table). Tests may pass a recorder
 (MemoryRecorder) to see each one as it happens."""
 from __future__ import annotations
 
 import logging
 import threading
 from collections import Counter, deque
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import Any, Protocol
 
 log = logging.getLogger("serena.unserved")
 
@@ -83,11 +86,13 @@ class MemoryRecorder:
             self.counts[(entry.museum, entry.reason)] += 1
 
 
-def report(recorder: Recorder | None, museum: str | None, reason: Reason, path: str, kind: str | None = None) -> None:
+def report(recorder: Recorder | None, museum: str | None, reason: Reason, path: str, kind: str | None = None,
+           more: Mapping[str, Any] | None = None) -> None:
     """Log one unserved request, and hand it to the recorder if there is one (tests). `path` must come from
     paths.log_path(). The kind, when Serena found the Blob in its servable list (a recalled or restricted file, say),
-    so Past requests' Kind column is blank only for a file Serena doesn't know."""
-    extra: dict[str, str | None] = {"museum": museum, "reason": reason.value, "path": path}
+    so Past requests' Kind column is blank only for a file Serena doesn't know. `more`: the request's origin and, for
+    a cspace error, its details (MON-74)."""
+    extra: dict[str, Any] = {**(more or {}), "museum": museum, "reason": reason.value, "path": path}
     if kind:
         extra["kind"] = kind
     log.info("unserved", extra=extra)

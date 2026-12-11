@@ -251,6 +251,44 @@ export interface RequestLine {
   kind: string
   cache: string
   signed: boolean
+  details?: CspaceErrorDetails // a cspace error's only (MON-74)
+}
+
+/**
+ * What a cspace error's log line says (MON-74), as text from the log: where the request came from, and what
+ * CollectionSpace answered. A field the line doesn't have is missing; `remembered` is "true" for a request Serena
+ * answered from a remembered failure, whose other fields are that failure's.
+ */
+export interface CspaceErrorDetails {
+  request_id?: string
+  referrer?: string // scheme and host only; missing when the request had none
+  client?: string // a family: "Chrome", "Googlebot", "a script (curl)", "other"
+  route?: string // "apache" or "direct"
+  build?: string
+  task?: string // the web task that answered (AWS only)
+  cspace_step?: string // "record" (the check before every fetch) or "file"
+  cspace_status?: string
+  cspace_seconds?: string
+  cspace_type?: string
+  cspace_length?: string
+  cspace_first_line?: string
+  cspace_print?: string
+  media?: string
+  failed_at?: string
+  remembered?: string
+}
+
+/** Check with CollectionSpace now (MON-74): what CollectionSpace answers now, for a cspace error's file. */
+export interface CspaceCheck {
+  blob_csid: string
+  media_csid: string
+  kind: string
+  media: {status: number | string, state: string | null, updated_at: string | null}
+  blob: {status: number | string}
+  sizes: {size: string, status: number | string, type: string, length: number | null}[]
+  failing: string[]
+  verdict: 'all_pass' | 'all_fail' | 'some_fail'
+  checked_at: string
 }
 
 export type RequestRange = '1h' | '24h' | '7d'
@@ -425,6 +463,8 @@ export const api = {
   // fresh: Past requests' Refresh (issue #100), reading the log again now rather than taking the minute's kept answer
   requests: (museum: string, range: RequestRange, fresh = false) =>
     call<RequestsReport>('GET', `/museums/${museum}/requests?range=${range}${fresh ? '&fresh=1' : ''}`),
+  cspaceCheck: (museum: string, path: string) =>
+    call<CspaceCheck>('GET', `/museums/${museum}/requests/cspace-check?${new URLSearchParams({path})}`),
   requestCounts: (museum: string, by: CountsPeriod, fresh = false) =>
     call<RequestCounts>('GET', `/museums/${museum}/requests/counts?by=${by}${fresh ? '&fresh=1' : ''}`),
   // The lines matching the page's range and filters, as CSV: a plain link, so the browser saves the file (D113).

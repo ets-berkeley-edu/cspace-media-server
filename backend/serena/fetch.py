@@ -23,7 +23,7 @@ import pyvips
 from botocore.exceptions import ClientError
 
 from . import cache_index, fetch_failures
-from .cspace.client import CSpaceError, CSpaceUnavailable, MediaState
+from .cspace.client import Answer, CSpaceError, CSpaceUnavailable, MediaState
 from .cspace.clients import CSpaceClients
 from .museum import Museum
 from .museum_settings import MuseumSettings
@@ -52,15 +52,33 @@ REMEMBERED = frozenset({Reason.MEDIA_GONE, Reason.MEDIA_DELETED, Reason.NO_FILE,
                         Reason.CSPACE_ERROR, Reason.WRONG_CONTENT_TYPE, Reason.TOO_LARGE, Reason.NOT_DECODABLE})
 
 
-def _refusal(step: str, status: int | None, context: dict[str, Any]) -> Reason:
+Details = dict[str, Any]
+STEPS = {"the light check": "record", "the fetch": "file"}
+
+
+def _refusal(step: str, status: int | None, context: dict[str, Any], *, answer: Answer | None = None,
+             seconds: float | None = None, media_csid: str | None = None, at: str = "",
+             details: Details | None = None) -> Reason:
     """CollectionSpace's unexpected answer to the light check or the fetch. 401 or 403, or none Serena can read (no
     account, an answer that isn't XML): Serena's account or configuration, `cspace_refused`. Any other status, a 500
     included: an error for that record or file, `cspace_error` (in UC Berkeley's QA, usually a file not in its
-    storage)."""
+    storage).
+
+    For a cspace error, `details` gets what the request's "unserved" line carries for the admin app's cspace error
+    dialog (MON-74): which call failed, the status, how long CollectionSpace took, what Serena keeps of its answer,
+    the Media CSID and when it failed."""
     if status is None or status in (401, 403):
         log.warning(f"CollectionSpace refused {step}", extra={**context, "status": status})
         return Reason.CSPACE_REFUSED
-    log.warning(f"CollectionSpace answered {step} with an error", extra={**context, "status": status})
+    found: Details = {"cspace_step": STEPS[step], "cspace_status": status, "media": media_csid, "failed_at": at}
+    if seconds is not None:
+        found["cspace_seconds"] = round(seconds, 3)
+    if answer is not None:
+        found.update(cspace_type=answer.content_type, cspace_length=answer.length,
+                     cspace_first_line=answer.first_line, cspace_print=answer.fingerprint)
+    log.warning(f"CollectionSpace answered {step} with an error", extra={**context, **found})
+    if details is not None:
+        details.update(found)
     return Reason.CSPACE_ERROR
 
 
@@ -125,11 +143,15 @@ class Fetcher:
         self.disk_free = disk_free or (lambda path: shutil.disk_usage(path).free)
         self.now = now  # the time a remembered failure is written with, for Media look up (MON-64)
         self._locks = _KeyedLocks()
-        self._failures: dict[str, tuple[Reason, float]] = {}
+        # A remembered failure: its reason, until when (this task's clock), and, for a cspace error, its details
+        self._failures: dict[str, tuple[Reason, float, Details]] = {}
         self._failures_guard = threading.Lock()
 
-    def get(self, museum: Museum, record: ServabilityRecord, derivative: str | None) -> cache_index.Entry | Reason:
-        """The cache entry for a servable Blob that missed, fetched and stored now, or the reason it can't be."""
+    def get(self, museum: Museum, record: ServabilityRecord, derivative: str | None,
+            details: Details | None = None) -> cache_index.Entry | Reason:
+        """The cache entry for a servable Blob that missed, fetched and stored now, or the reason it can't be. For a
+        cspace error, `details` (when given) gets what the request's "unserved" line carries (MON-74); one answered
+        from a remembered failure gets that failure's, with `remembered`."""
         index_key = cache_index.key(museum.key, record.blob_csid, derivative)
         with self._locks.hold(index_key) as waited:
             if waited:  # another request fetched it (or failed) while this one waited
@@ -138,11 +160,16 @@ class Fetcher:
                     return entry
             remembered = self._remembered(index_key)
             if remembered is not None:
-                return remembered
-            result = self._fetch(museum, record, derivative)
+                if details is not None and remembered[1]:
+                    details.update(remembered[1], remembered=True)
+                return remembered[0]
+            found: Details = {}
+            result = self._fetch(museum, record, derivative, details=found)
+            if details is not None:
+                details.update(found)
             if isinstance(result, Reason) and result in REMEMBERED:
                 with self._failures_guard:
-                    self._failures[index_key] = (result, self.clock() + self.failure_seconds)
+                    self._failures[index_key] = (result, self.clock() + self.failure_seconds, found)
                 fetch_failures.record(self.store, museum.key, record.blob_csid, derivative, result, self.now(),
                                       self.failure_seconds)
             return result
@@ -165,7 +192,7 @@ class Fetcher:
                 self._failures.pop(cache_index.key(museum.key, record.blob_csid, size), None)
         return entries
 
-    def _remembered(self, index_key: str) -> Reason | None:
+    def _remembered(self, index_key: str) -> tuple[Reason, Details] | None:
         with self._failures_guard:
             found = self._failures.get(index_key)
             if found is None:
@@ -173,22 +200,25 @@ class Fetcher:
             if self.clock() >= found[1]:
                 del self._failures[index_key]
                 return None
-            return found[0]
+            return found[0], found[2]
 
     def _fetch(self, museum: Museum, record: ServabilityRecord, derivative: str | None,
-               index: bool = True) -> cache_index.Entry | Reason:
+               index: bool = True, details: Details | None = None) -> cache_index.Entry | Reason:
         tenant, kind = museum.key, record.kind
         context = {"museum": tenant, "blob": record.blob_csid, "derivative": derivative or cache_index.ORIGINAL}
         if record.media_csid is None:
             log.warning("a servable Blob without a Media CSID", extra=context)
             return Reason.MEDIA_GONE
+        asked = time.monotonic()
         try:
             client = self.clients.get(tenant)
             state = client.media_state(record.media_csid)
         except CSpaceUnavailable:
             return Reason.CSPACE_UNAVAILABLE
         except CSpaceError as error:
-            return _refusal("the light check", error.status, context)
+            return _refusal("the light check", error.status, context, answer=error.answer,
+                            seconds=time.monotonic() - asked if error.status else None,
+                            media_csid=record.media_csid, at=self._stamp(), details=details)
         if state is MediaState.GONE:
             return Reason.MEDIA_GONE
         if state is MediaState.DELETED:
@@ -203,7 +233,7 @@ class Fetcher:
         handle, path = tempfile.mkstemp(prefix="fetch-", dir=self.fetch_dir)
         try:
             with os.fdopen(handle, "wb") as out:
-                result = self._download(client, record.media_csid, derivative, kind, limit, out, context)
+                result = self._download(client, record.media_csid, derivative, kind, limit, out, context, details)
             if isinstance(result, Reason):
                 return result
             sha256, size, content_type = result
@@ -224,15 +254,27 @@ class Fetcher:
         finally:
             os.unlink(path)
 
+    def _stamp(self) -> str:
+        return self.now().strftime(cache_index.STAMP)
+
     def _download(self, client: Any, media_csid: str, derivative: str | None, kind: str, limit: int, out: Any,
-                  context: dict[str, Any]) -> tuple[str, int, str] | Reason:
+                  context: dict[str, Any], details: Details | None = None) -> tuple[str, int, str] | Reason:
         """Streams the file to `out`, hashing and counting it. Returns (sha256, size, content type) or a reason."""
+        asked = time.monotonic()
         try:
             with client.fetch(media_csid, derivative) as fetched:
                 if fetched.status == 404:
                     return Reason.NO_FILE
                 if fetched.status != 200:
-                    return _refusal("the fetch", fetched.status, context)
+                    seconds = time.monotonic() - asked
+                    answer = None
+                    if fetched.status not in (401, 403):
+                        try:
+                            answer = fetched.answer()
+                        except httpx.HTTPError:  # the error answer broke off: the status is enough
+                            answer = None
+                    return _refusal("the fetch", fetched.status, context, answer=answer, seconds=seconds,
+                                    media_csid=media_csid, at=self._stamp(), details=details)
                 if fetched.content_type not in ALLOWED_TYPES[kind]:
                     log.info("refused: content type", extra={**context, "content_type": fetched.content_type})
                     return Reason.WRONG_CONTENT_TYPE

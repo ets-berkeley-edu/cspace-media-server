@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from starlette.convertors import Convertor, register_url_convertor
 
-from . import cache_index, paths, servability, signed_links, signing
+from . import cache_index, logs, paths, request_origin, servability, signed_links, signing
 from .museum import Museum
 from .unserved import Reason, Recorder, report
 
@@ -68,10 +68,12 @@ def placeholder_url(base_url: str) -> str:
     return f"{base_url}/default/placeholder.svg" if base_url else "/placeholder.svg"
 
 
-def _unavailable(request: Request, tenant: str | None, reason: Reason, kind: str | None = None) -> RedirectResponse:
+def _unavailable(request: Request, tenant: str | None, reason: Reason, kind: str | None = None,
+                 details: dict[str, object] | None = None) -> RedirectResponse:
     """The unavailable image; for the placeholder image no Media record is named for, the generic picture (D168).
-    Either way no-store, so a change takes effect at once."""
-    report(_recorder(request), tenant, reason, paths.log_path(request.url.path), kind)
+    Either way no-store, so a change takes effect at once. `details`: a cspace error's, for its line (MON-74)."""
+    report(_recorder(request), tenant, reason, paths.log_path(request.url.path), kind,
+           {**request_origin.origin(request.headers), **(details or {})})
     base = request.app.state.settings.unavailable_base_url
     url = placeholder_url(base) if reason is Reason.PLACEHOLDER_NOT_SET else unavailable_url(base, tenant)
     return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", **CORS})
@@ -84,7 +86,7 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
 
     The "served" line is what the admin app's Past requests page reads (D103): the path (from paths.log_path(), so
     without the PDF link suffix or a query string), the size (a derivative, or "original"), the kind, the cache (hit,
-    or miss when it was just fetched) and whether a signed link was used."""
+    or miss when it was just fetched) and whether a signed link was used, and where the request came from (MON-74)."""
     signer: signing.Signer | None = request.app.state.signer
     if signer is None:
         log.warning("no signer configured: set SERENA_CDN_BASE_URL and SERENA_CLOUDFRONT_KEY_SECRET_ID")
@@ -96,8 +98,8 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
     except signing.KeyNotReady:
         log.warning("the CloudFront signing key has no key ID yet: ./serena aws cdn-key finishes it")
         return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind)
-    served = {"museum": tenant, "path": paths.log_path(request.url.path), "size": size, "kind": kind,
-              "cache": cache, "signed": signed_kid is not None}
+    served = {**request_origin.origin(request.headers), "museum": tenant, "path": paths.log_path(request.url.path),
+              "size": size, "kind": kind, "cache": cache, "signed": signed_kid is not None}
     if signed_kid is not None:
         log.info("served", extra={**served, "kid": signed_kid})
         return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", **CORS})
@@ -123,6 +125,15 @@ def _recorder(request: Request) -> Recorder | None:
 
 @router.api_route("/{tenant}/imageserver/{rest:anypath}", methods=["GET", "HEAD"], include_in_schema=False)
 def imageserver(request: Request, tenant: str, rest: str) -> Response:
+    # Every line logged while answering it carries its request ID (MON-74).
+    token = logs.REQUEST_ID.set(request_origin.request_id(request.headers))
+    try:
+        return _answer(request, tenant, rest)
+    finally:
+        logs.REQUEST_ID.reset(token)
+
+
+def _answer(request: Request, tenant: str, rest: str) -> Response:
     museums: dict[str, Museum] = request.app.state.museums
     museum = museums.get(tenant)
     if museum is None:
@@ -155,9 +166,11 @@ def imageserver(request: Request, tenant: str, rest: str) -> Response:
         cache = "hit"
         if entry is None and decision.record is not None:
             # A miss: the light check, then fetch, check and store (design: The steps, steps 4 and 5).
-            fetched = request.app.state.fetcher.get(museum, decision.record, parsed.derivative)
+            build = request.app.state.settings.build  # for a cspace error's line (MON-74)
+            details: dict[str, object] = {"build": build} if build else {}
+            fetched = request.app.state.fetcher.get(museum, decision.record, parsed.derivative, details)
             if isinstance(fetched, Reason):
-                return _unavailable(request, tenant, fetched, kind)
+                return _unavailable(request, tenant, fetched, kind, details if fetched is Reason.CSPACE_ERROR else None)
             entry = fetched
             cache = "miss"
         if entry is None:

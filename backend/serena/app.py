@@ -20,6 +20,7 @@ from . import (
     admin_refreshes,
     admin_requests,
     admin_settings,
+    cspace_check,
     etl_api,
     imageserver,
     logs,
@@ -120,6 +121,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, uns
         Refreshes(store, clock) if clock else Refreshes(store), app_alerts, s3)
     reader = log_reader or _log_reader(settings)
     app.state.requests_log = requests_log.Requests(reader)
+    app.state.cspace_checks = cspace_check.Throttle()  # MON-74
     # The Past requests page's counts from the cache or CollectionSpace (issue #96): the worker's daily counts, and
     # today's from the log.
     app.state.request_counts = RequestCounts(store, reader, settings.log_retention_days)

@@ -507,7 +507,8 @@ its own reason, so the admin app can say why a file isn't served:
 | `internal_error` | Serena couldn't decide (for example, DynamoDB unreachable) |
 
 The reasons for a miss were decided October 10, 2026 (see Image fetch). The "unserved" log line holds the museum, the
-reason and the path, with the PDF link suffix removed; never an IP address, a query string or an email address. A
+reason and the path, with the PDF link suffix removed, and where the request came from (D318); a `cspace_error` line
+also holds what CollectionSpace answered (D319). Never an IP address, a query string or an email address. A
 request under a museum Serena doesn't serve is logged with no museum, so no museum's admins see it. The admin app's
 Past requests page reads these lines, with the "served" ones (see Admin web app, The Past requests page). Until October 12,
 2026, each task also counted them in an Unserved requests table, for a page of its own; the Past requests page replaced
@@ -1651,6 +1652,17 @@ their hashed names, with no CDN (D296).
     Kind column is blank only for a file Serena doesn't know (see Requests Serena doesn't serve). Paths come without the PDF link suffix or a query string; no line holds
     an IP address, a signed link's `uid` or `sig`, or an email address. The page reads these two lines only, not the
     fetch lines: a failed fetch ends in an unserved request with its reason (D104).
+  - **Where a request came from** (decided December 10, 2026, D318, MON-74). Every line logged while answering a
+    file request, these two and the fetch's included, holds `request_id`, the load balancer's `X-Amzn-Trace-Id`, which
+    every request has in AWS, so the lines of one request can be found together (CloudFront's request ID isn't used:
+    QA and production have no CloudFront in front of the app). Both lines also hold `referrer`, the `Referer` header cut to its scheme and host (never its path or query string, which can
+    hold a search; a host that is an IP address is logged as "(an IP address)"; empty without one); `client`, a short
+    family from `User-Agent` ("Chrome", "Googlebot", "a script (curl)", "other"; never the whole string); and `route`,
+    `apache` for a request a museum's Apache host reverse-proxied (it adds `X-Forwarded-Host` or `X-Forwarded-Server`,
+    which the load balancer doesn't) or `direct` (Serena's own address, a redirect from the webapps load balancer
+    included, D311). Whatever arrives is logged: a browser may send no `Referer`, or only its origin, and whether
+    Apache passes the browser's on is checked by hand (testing checklist section 85). The referring sites are logged
+    for the cspace error dialog now; a summary of them over time is MON-73.
   - **Layout** (D105). At the top, the range's totals: "Served", with the served requests by size, smallest to largest
     ("by size: Thumbnail 9 · Medium 4 · original 1"; Richard, October 14, 2026), and "Unserved", with its reasons;
     then counts by day (served; unserved by reason) and the 10 most-requested paths; below, a table of lines, newest
@@ -1658,10 +1670,36 @@ their hashed names, with no CDN (D296).
     UTC. A Blob CSID (in the table and the most-requested list) reads as text until hovered or focused, then as a link
     that opens that size of the file in a dialog, with the request's outcome, "Media look up" (on that path) and
     "Dismiss"; a path whose CSID isn't one CollectionSpace makes stays text (D145).
+  - **The cspace error dialog** (decided December 10, 2026, D319, D320, MON-72 and MON-74; mockup versions 65 and
+    66). On a `cspace_error` line, the reason reads as text until hovered or focused, then as a link, like the Blob
+    CSID, that opens a dialog. Only that reason has one (the others say enough, and Media look up says more), and the
+    CSV export is unchanged.
+    - **What CollectionSpace answered** (D319). The `cspace_error` line holds, besides the request's origin:
+      `cspace_step` (`record`, the light check, or `file`, the fetch), `cspace_status`, `cspace_seconds` (how long
+      CollectionSpace took), `media` (the Media CSID, from the ETL list), `failed_at`, and what Serena keeps of the
+      error answer: `cspace_type`, `cspace_length`, `cspace_first_line` (its first line, or an HTML page's title, with
+      the markup and control characters removed, scrubbed like every log line, at most 300 characters) and
+      `cspace_print` (the first 8 hex digits of the SHA-256 of its first 64 KB, so matching errors can be counted
+      without keeping their text). The rest of the answer isn't read or kept. A request answered from a remembered
+      failure (see Image fetch) has `remembered` and that failure's details, so the dialog says when it failed and
+      opens that request when it's in the list. With the line come the build (`SERENA_BUILD`) and, in AWS, the web
+      task that answered, from the line's log stream.
+    - **Around it.** From the lines the page already has (the range's, at most 10,000): the same file's other sizes
+      (the newest request for each), how many cspace errors the Media record had (asked, and answered from memory),
+      how many had the same fingerprint, and the museum's cspace errors in the range.
+    - **Check with CollectionSpace now** (D320). `GET /admin/v1/museums/<museum>/requests/cspace-check?path=<logged
+      path>` asks CollectionSpace, now, for the Media record (its state and when it changed), the Blob's own record and
+      every size the kind has, the way a fetch asks (through the Media service, by Media CSID) but reading only each
+      answer's status, type and length; nothing is served, stored or remembered. The Media CSID and Blob come from the
+      ETL list, never from the admin. The answer says whether every size passes (the error has passed), every size
+      fails (the file is probably missing or damaged in CollectionSpace's storage) or only some fail (those
+      derivatives, which CollectionSpace staff can usually make again). A read, like Media look up, so not audited;
+      each web task allows one check per file every 10 seconds (429 inside that), and CollectionSpace unreachable is a
+      503 that says so.
   - **Range** (D106). The last hour, 24 hours or 7 days; 24 hours to start.
   - **More than 10,000 lines** (D107). A Logs Insights query returns at most 10,000 rows: the table lists the newest
     10,000 and says so; the counts and the most-requested paths cover every request.
-  - **Queries** (D108). The admin API runs six fixed queries (lines, served by day, unserved by day and reason, most
+  - **Queries** (D108). The admin API runs six fixed queries (lines, with a cspace error's details and the log stream (D319), served by day, unserved by day and reason, most
     requested, served by size, from the "served" line's size, and served by cache, hit or miss, issue #96) with CloudWatch Logs Insights on the app's log group, at the same time, and waits for them, polling
     every second, for up to 30 seconds; past that it stops them and asks the admin for a shorter range (504). Each
     report is kept a minute per museum and range, so reloads don't start new queries. The page shows a spinner while

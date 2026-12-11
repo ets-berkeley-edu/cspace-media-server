@@ -11,7 +11,10 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
+from . import cspace_check
 from .admin_api import SignedIn, csv_cell
+from .admin_recalls import Recalls_
+from .cspace.client import CSpaceError
 from .request_counts import RequestCounts
 from .requests_log import MAX_LINES, LogUnavailable, Report, Requests, TooSlow, lines_matching
 
@@ -25,6 +28,7 @@ Period = Annotated[Literal["day", "week", "month", "year"], Query(alias="by")]
 # Refresh (issue #100): read the log again now, skipping the minute a report is kept (D108), at most once per museum
 # every 10 seconds; inside that, the kept answer comes back with try_again_in.
 Fresh = Annotated[bool, Query()]
+LogPath = Annotated[str, Query(min_length=1, max_length=400)]
 
 
 def _report(request: Request, tenant: str, range_: str, fresh: bool = False) -> tuple[Report, int | None]:
@@ -74,8 +78,10 @@ def create_router() -> APIRouter:
             # The Served card's split (issue #96): served from Serena's cache (hit) or fetched from CollectionSpace
             # (miss).
             "served_by_cache": {"hit": report.by_cache.get("hit", 0), "miss": report.by_cache.get("miss", 0)},
+            # A cspace error's line has its details too, for the page's dialog (MON-74); no other line has them.
             "lines": [{"at": line.at, "outcome": line.outcome, "reason": line.reason, "path": line.path,
-                       "kind": line.kind, "cache": line.cache, "signed": line.signed} for line in report.lines],
+                       "kind": line.kind, "cache": line.cache, "signed": line.signed,
+                       **({"details": line.details} if line.details else {})} for line in report.lines],
         }
 
     @router.get("/requests/counts")
@@ -99,6 +105,28 @@ def create_router() -> APIRouter:
             "read_at": summary.read_at,  # when the days not counted yet were read from the log (issue #100)
             "try_again_in": summary.try_again_in,
         }
+
+    @router.get("/requests/cspace-check")
+    def cspace_check_now(request: Request, session: SignedIn, t: Recalls_, path: LogPath) -> dict[str, Any]:
+        """Check with CollectionSpace now (MON-74), for a cspace error's path on Past requests: what CollectionSpace
+        answers for the file's Media record, its Blob and every size, without serving or storing anything. A read,
+        so not audited."""
+        museum = request.app.state.museums[session.tenant]
+        try:
+            found = cspace_check.target(museum, path, t.store)
+        except cspace_check.NotChecked as problem:
+            raise HTTPException(422, str(problem)) from problem
+        throttle: cspace_check.Throttle = request.app.state.cspace_checks
+        wait = throttle.wait(f"{museum.key}#{found.blob_csid}", t.clock())
+        if wait is not None:
+            raise HTTPException(429, f"This file was just checked. Try again in {wait} seconds.")
+        try:
+            answer = cspace_check.check(t.cspace.get(museum.key) if t.cspace else None, found)
+        except CSpaceError as error:  # no account for the museum: nothing to ask with
+            raise HTTPException(503, "CollectionSpace isn't configured here.") from error
+        except cspace_check.Unreachable as unreachable:
+            raise HTTPException(503, str(unreachable)) from unreachable
+        return {**answer, "checked_at": t.clock().isoformat()}
 
     @router.get("/requests/export.csv")
     def requests_export(request: Request, session: SignedIn, range_: Range = "24h",
