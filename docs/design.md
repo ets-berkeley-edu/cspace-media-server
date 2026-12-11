@@ -1668,7 +1668,8 @@ their hashed names, with no CDN (D296).
   - **Layout** (D105). At the top, the range's totals: "Served", with the served requests by size, smallest to largest
     ("by size: Thumbnail 9 · Medium 4 · original 1"; Richard, October 14, 2026), and "Unserved", with its reasons;
     then counts by day (served; unserved by reason) and the 10 most-requested paths; below, a table of lines, newest
-    first, sorted by a column's name and paged like the other tables, filtered by outcome and by reason. Times are
+    first, sorted by a column's name and paged like the other tables, filtered by outcome and by reason; a new range,
+    outcome or reason starts the table on its first page, and a Refresh keeps the page (MON-75, December 11, 2026). Times are
     UTC. A Blob CSID (in the table and the most-requested list) reads as text until hovered or focused, then as a link
     that opens that size of the file in a dialog, with the request's outcome, "Media look up" (on that path) and
     "Dismiss"; a path whose CSID isn't one CollectionSpace makes stays text (D145).

@@ -4919,3 +4919,18 @@ the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
   2026: not reachable on QA. The table lists the newest 10,000 lines of the range (D107), and at 14:06 UTC nearly 10,000
   cspace errors came from `portal-qa` within seconds, so even Last 7 days listed only lines logged after the details
   began (3f77ccc, 07:29 UTC). The unit tests of #304 cover it; try again once newer requests push that burst out.)
+
+## 86. Past requests starts a new range or filter on the first page, on ucb-qa (5 minutes; after the next deploy; MON-75)
+
+What it checks: on Past requests, choosing another range, Outcome or Reason returns the table to page 1, so a page kept
+from a longer range can't show "No requests match" under counts that show requests. A Refresh keeps the page. The unit
+test (`admin/src/__tests__/requests.test.ts`) checks each case; this checks it in QA's admin app, signed in to PAHMA.
+
+- [ ] **1. A new range.** In **Past requests**, choose **Last 7 days**, set **Items per page** to 100 and go to the
+  last page (`>|`). Then choose **Last hour**. Expected: the pager starts at "1-…", and the table lists the last
+  hour's requests (if the counts show any), or "No requests match" only when the counts show none. The address no
+  longer has `page=`.
+- [ ] **2. A filter.** Go to page 2 or later of a range with more than one page, and choose an **Outcome** or a
+  **Reason**. Expected: page 1 of the filtered lines.
+- [ ] **3. Refresh keeps the page.** On page 2 or later, click **Refresh**. Expected: still that page, with the numbers
+  read again.

@@ -87,6 +87,40 @@ describe('the Past requests page', () => {
     wrapper.unmount()
   })
 
+  it('goes back to the first page for a new range or filter, and keeps it for a Refresh (MON-75)', async () => {
+    const many = Array.from({length: 30}, (_, i) =>
+      line(`2026-10-12T17:${String(i).padStart(2, '0')}:00.000+00:00`, 'unserved', 'cspace_error', i))
+    fakeApi({
+      'GET /museums/pahma/requests?range=24h': {body: {...REPORT, lines: many}},
+      'GET /museums/pahma/requests?range=24h&fresh=1': {body: {...REPORT, lines: many}},
+      'GET /museums/pahma/requests?range=1h': {body: {...REPORT, range: '1h', lines: many.slice(0, 2)}}
+    })
+    const router = createRouter({history: createMemoryHistory('/admin/'), routes})
+    await router.push('/pahma/requests?page=3') // the address's page stays on first load
+    const wrapper = mount(Requests as never, {global: {plugins: [router]}, attachTo: document.body})
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {table: {page: number}, outcome: string, reason: string}
+    expect(vm.table.page).toBe(3)
+    await wrapper.find('#requests-refresh').trigger('click')
+    await flushPromises()
+    expect(vm.table.page).toBe(3)
+    // A range with fewer lines than the page: page 1, and its lines shown (it said "No requests match" before).
+    await wrapper.findAll('#request-range button').find(b => b.text() === 'Last hour')!.trigger('click')
+    await flushPromises()
+    expect(vm.table.page).toBe(1)
+    expect(wrapper.findAll('#requests-table tbody tr')).toHaveLength(2)
+    expect(router.currentRoute.value.query.page).toBeUndefined()
+    vm.table.page = 2
+    vm.outcome = 'unserved'
+    await flushPromises()
+    expect(vm.table.page).toBe(1)
+    vm.table.page = 2
+    vm.reason = 'cspace_error'
+    await flushPromises()
+    expect(vm.table.page).toBe(1)
+    wrapper.unmount()
+  })
+
   it('says when the log can\'t be read', async () => {
     fakeApi({'GET /museums/pahma/requests?range=24h': {status: 504, body: {
       detail: 'Reading the log took too long. Choose a shorter range, or try again in a minute.'}}})
