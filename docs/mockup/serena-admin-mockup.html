@@ -399,6 +399,7 @@
   <div class="notes">
     <h2>Notes for reviewers</h2>
     <ul>
+      <li><strong>Version 65 (December 10, 2026, MON-72; for review, mockup only):</strong> <strong>What CollectionSpace answered, for a cspace error.</strong> On Past requests, "cspace error" in the Reason column is plain text until hovered or focused, then a link, like the Blob CSID beside it; it opens a dialog with what Serena knows about that failure. <strong>When Serena asked CollectionSpace</strong> on that request: which call failed (the Media record's check before every fetch, or the file itself) and the address it asked for, the status CollectionSpace answered and how long it took, CollectionSpace's message (plain text only, at most 300 characters), that a 500 isn't retried, until when Serena remembers the failure and how many requests it answered from memory, and the request's ID. <strong>When Serena answered from memory</strong> (the 10 minutes after a failure, MON-64): that it didn't ask CollectionSpace, when the failed request was ("Open it" shows that one), what CollectionSpace answered then, and until when. "Media look up" opens that path; the dialog changes nothing. Try PAHMA, Last hour: four cspace errors, a failed file fetch at 16:55:10 and two requests answered from memory after it, and a failed Media record check at 16:47:20, whose memory has run out. <strong>For the app:</strong> the "unserved" line would carry the failed call, the status, how long it took and the message (for a remembered failure, when it failed), and every line of a request its ID: CloudFront's (X-Amz-Cf-Id), which also reaches the fetch's own warning line. <strong>Open questions (MON-72):</strong> whether CollectionSpace's message is safe to log and show (it must never carry personal data or a secret; otherwise drop it, or keep a short list of known messages); whether cspace refused and cspace unavailable get the same dialog (refused: the status, or "no account"; unavailable: the statuses after each retry, or the timeout); and whether the CSV export gets the new fields.</li>
       <li><strong>Version 64 (December 8, 2026, MON-64; in the app's pull request):</strong> <strong>Media look up says when a failed fetch holds a size back.</strong> When a fetch fails in a way that would repeat (cspace error, wrong content type, too large and the like), the web task that tried remembers it for 10 minutes and answers with the unavailable image without asking CollectionSpace again. Media look up said "Served… the next request fetches it" all that time. Now it reads the failure, whichever web task answers it. Try "A size whose last fetch failed": "Served, but a fetch failed", naming Medium and its reason, and when Serena asks CollectionSpace again; in the sizes, Medium's "Why not" is "cspace error, until …". Then "The size whose last fetch failed" (Medium's path): "Not served: cspace error", when the fetch failed, and when Serena asks again. A size with a cached copy is served from it whatever a fetch did. <strong>For the app:</strong> each size's <code>fetch_failure</code> (when it failed, and until when), from a new table the fetcher writes.</li>
       <li><strong>Version 63 (December 8, 2026; in the app's pull request):</strong> <strong>Media look up says an unknown CSID once.</strong> Type a CSID nobody has (or an identification number such as SERENA-TEST-045, which Media look up reads as a CSID): under the verdict, "Check what you looked up: Media look up takes a Blob CSID, a Media CSID, a URL or a path, not an identification number…", and under "Serena and CollectionSpace" only "CollectionSpace has no Blob or Media record with this CSID either." There's no sizes table and no Last served or First cached, since every row would say "not listed" and "never" (a CSID with a copy cached from when it was listed keeps them). In the app, the line under the verdict no longer repeats "What the next refresh will do", and the note on the Media record's fields shows only when there's a record. Try "A video (a kind Serena doesn't serve)": its verdict has no second "Nothing has changed…" line.</li>
       <li><strong>Version 62 (December 7, 2026, MON-60; in the app's pull request):</strong> <strong>Serena serves audio files,</strong> as their original file only, like 3D models and PDFs. Try "An audio file (served as its original only)" in Media look up: the Kind check passes, only the original size is listed, and a derivative gets "no derivatives for kind" ("An audio file is served only as its original file…" in the app). Its file dialog says "An audio file: no preview." Video is still refused: "A video (a kind Serena doesn't serve)" now says only "Serena doesn't serve videos yet". <strong>Settings</strong> shows the size limits (the app always had them; the mockup now shows them too), with the new "Largest audio file fetched", 500 MB at every museum to start.</li>
@@ -455,7 +456,7 @@
       <li><strong>Try:</strong> the example buttons under the search box: a served image, the recalled image, a recall a refresh kept, a file not in the ETL list, files replaced or deleted in CollectionSpace today, a Media record with two Blobs, the placeholder image, a recall a refresh ended, and a path Serena refuses; Cinefiles' restricted PDF is under Cinefiles (Sign in to another museum). Typed CSIDs work too: an unknown one, the replaced image's new Blob (61f0e9d8-c7b6-4a59-8e4d-3c2b1a0f9e8d) or the unlisted file's Media record (7c1d9e20-3b4a-4f5e-8a6b-9c0d1e2f3a4b).</li>
       <li><strong>Frame:</strong> as in the app today: a top bar with the environment and build, the museum menu (switch museums or sign in to another), the alert banner, and a menu down the left. Pages are grouped: Daily refresh (Overview, Past refreshes; the page that lists refreshes is "Past refreshes", titled "PAHMA Past refreshes"), Media records (Past requests, Media look up, Recalls; the page is titled "PAHMA Past requests"), Admin (Manual refresh, Audit log, API documentation; Manual refresh replaced Start a refresh in version 49). The alert banner shows only while an alert waits to be acknowledged (one line: how many, and the newest one's title, with Open alerts). The bell at the top right is the way to Alerts (it's no longer in the left-hand menu); while alerts wait, it carries a red badge with their count (99+ above 99), and its label says how many. Try the counts with the Alerts scenarios in Mockup settings, or acknowledge the sample alert on the Alerts page. Settings is the gear button to the bell's right, beside the museum menu (its label, for screen readers and on hover, is "PAHMA settings"); it's highlighted while the Settings page is open.</li>
       <li><strong>Recalls:</strong> "Cancel recall…" undoes a recall still waiting for a later refresh (D148); "Recall…" opens the form; "Preview recall" shows the summary with thumbnails (click one for the full size); the button that recalls is never disabled: without a reason it says so under the field. "CollectionSpace unreachable" in Mockup settings shows how an unknown CSID is reported. Release appears only on a recall a refresh kept.</li>
-      <li><strong>Past requests:</strong> each path is plain text until you hover over it (or reach it with the keyboard); then it shows as a link. Clicking it opens the file in a dialog, with whether that request was served, a "Media look up" button (opens Media look up on that path) and a Dismiss button. Admins see the file even when the public isn't served it (a recalled image, for example), as on the recall form. A path with no CSID Serena could look up (a bad CSID) stays plain text.</li>
+      <li><strong>Past requests:</strong> each path is plain text until you hover over it (or reach it with the keyboard); then it shows as a link. Clicking it opens the file in a dialog, with whether that request was served, a "Media look up" button (opens Media look up on that path) and a Dismiss button. A "cspace error" reason works the same way and opens what CollectionSpace answered (version 65). Admins see the file even when the public isn't served it (a recalled image, for example), as on the recall form. A path with no CSID Serena could look up (a bad CSID) stays plain text.</li>
       <li><strong>Recalls:</strong> the Media record and Blob CSIDs work like Past requests' paths: plain text until hovered, then a link that opens the file in a dialog, with "Media look up" and Dismiss.</li>
       <li><strong>Simulated:</strong> sign-in (any username and password; "wrong" is refused), every table, the thumbnails (drawn stand-ins), the CSV exports and the API documentation page.</li>
     </ul>
@@ -599,7 +600,8 @@
     BN = "3e9a1b77-52d0-4c8f-a1e6-9f0b2d4c6e81", BX = "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c", BD = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091",
     BT = "aa11bb22-cc33-4d44-9e55-ff6677889900", BO = "aa11bb22-cc33-4d44-9e55-ff6677880001", BE = "c4d5e6f7-8a9b-4c0d-9e1f-2a3b4c5d6e7f",
     BL = "d9e8f7a6-5b4c-4d3e-8f2a-1b0c9d8e7f6a", BF = "f0e1d2c3-b4a5-4968-8776-655443322110", BP = "7d4c2a10-9b8e-4f6d-a3c2-1e0f9d8c7b6a",
-    BV = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5c", BA = "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d", BFF = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f";
+    BV = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5c", BA = "a7b8c9d0-e1f2-4a3b-8c4d-5e6f7a8b9c0d", BFF = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+    BLC = "2e3f4a5b-6c7d-4e8f-9a0b-1c2d3e4f5a6b";
   const BLOB = BR, MEDIA = "20349bfa-cad6-5f47-9acd-dcd34e3f0b98";
 
   // The Media records. `blobs`: the Blobs the ETL list has for the record (`until`: when a refresh dropped it).
@@ -607,6 +609,9 @@
   // last changed, and whether it's soft-deleted. `stored`: copies Serena stored before the log's sample lines (the
   // lines store the rest, on a miss). `recall`: the record's recall, active or ended. `ex`: an example button.
   // `fetchFailed`: sizes whose last fetch failed in a way a web task remembers (version 64, MON-64).
+  // `fetchErrors`: the fetches CollectionSpace answered with an error (cspace error), as the request's log line would
+  // record them (version 65, MON-72): when, the size, which call (`record`: the light check on the Media record;
+  // `file`: the file itself), the status, how long CollectionSpace took, and its message, cut short.
   const RECORDS = [
     {ex: "A served image", input: `/pahma/imageserver/blobs/${B1}/derivatives/Medium/content`, museum: "pahma", media: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
       blobs: [{blob: B1, kind: "image", access: "public"}], cs: {blob: B1, publish: "All", updated: "2026-09-30T17:12:00Z"},
@@ -646,7 +651,13 @@
       blobs: [{blob: BA, kind: "audio", access: "public"}], cs: {blob: BA, publish: "All", updated: "2026-09-20T18:40:00Z"}},
     {ex: "A size whose last fetch failed", input: BFF, museum: "pahma", media: "5d6e7f80-91a2-4b3c-8d4e-5f6a7b8c9d0e",
       blobs: [{blob: BFF, kind: "image", access: "public"}], cs: {blob: BFF, publish: "All", updated: "2026-09-28T17:30:00Z"},
-      fetchFailed: {Medium: {reason: "cspace error", at: "2026-10-13T16:55:10Z", until: "2026-10-13T17:05:10Z"}}},
+      fetchFailed: {Medium: {reason: "cspace error", at: "2026-10-13T16:55:10Z", until: "2026-10-13T17:05:10Z"}},
+      fetchErrors: [{at: "2026-10-13T16:55:10Z", size: "Medium", step: "file", status: 500, took: "0.4 s",
+        message: "Could not read the blob's content: the file isn't in the blob store."}]},
+    {museum: "pahma", media: "0f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f", blobs: [{blob: BLC, kind: "image", access: "public"}],
+      cs: {blob: BLC, publish: "All", updated: "2026-09-02T18:10:00Z"},
+      fetchErrors: [{at: "2026-10-13T16:47:20Z", size: "Thumbnail", step: "record", status: 500, took: "3.1 s",
+        message: "Internal Server Error"}]},
     {ex: "A video (a kind Serena doesn't serve)", input: BV, museum: "pahma", media: "b5c6d7e8-f9a0-4b1c-8d2e-3f4a5b6c7d8e",
       blobs: [{blob: BV, kind: "video", access: "public"}], cs: {blob: BV, publish: "All", updated: "2026-09-18T20:10:00Z"}},
   ];
@@ -670,12 +681,15 @@
     ["2026-10-13T15:12:44Z", "pahma", B1, "Thumbnail"], ["2026-10-13T15:58:00Z", "pahma", B1, "Medium"], ["2026-10-13T16:02:00Z", "pahma", BT, "Thumbnail"],
     ["2026-10-13T16:30:00Z", "pahma", BR, "Medium"], ["2026-10-13T16:40:03Z", "pahma", B1, "Thumbnail"], ["2026-10-13T16:40:30Z", "pahma", BX, "Medium"],
     ["2026-10-13T16:52:10Z", "pahma", B1, "Thumbnail"], ["2026-10-13T16:55:00Z", "pahma", BD, "Thumbnail"], ["2026-10-13T16:56:00Z", "pahma", BD, "Medium"],
+    ["2026-10-13T16:47:20Z", "pahma", BLC, "Thumbnail"], ["2026-10-13T16:55:10Z", "pahma", BFF, "Medium"], ["2026-10-13T16:57:41Z", "pahma", BFF, "Medium"],
+    ["2026-10-13T16:59:02Z", "pahma", BFF, "Medium"],
   ];
 
   // ---- Serena's rules, as servability.decide and the fetch apply them
   // Each reason as the app shows it: Serena's reason with its underscores as spaces.
   const REASON = {unknown_path: "unknown path", not_listed: "not listed", kind_not_served: "kind not served", restricted: "restricted", no_derivatives: "no derivatives for kind", recalled: "recalled",
-    placeholder: "placeholder not set", media_deleted: "media deleted", bad_csid: "bad csid", unknown_size: "derivative not served"};
+    placeholder: "placeholder not set", media_deleted: "media deleted", bad_csid: "bad csid", unknown_size: "derivative not served", cspace_error: "cspace error"};
+  const REMEMBER_MS = 10 * 60e3; // how long a web task remembers a failed fetch (MON-64)
   const STORE = {};  // Blob CSID → size → {at, type, bytes}: Serena's cached copies (the cache index)
   RECORDS.forEach(r => Object.entries(r.stored || {}).forEach(([blob, sizes]) => Object.entries(sizes).forEach(([size, at]) => {
     (STORE[blob] ||= {})[size] = {at, type: COPY[size][0], bytes: COPY[size][1]};
@@ -707,6 +721,10 @@
     if (csid === PLACEHOLDER && !S.placeholderMedia) return {reason: "placeholder", r, b}; // the generic picture (D168)
     if (storedAt(csid, size, t)) return {r, b, cache: "hit"};
     if (r.cs && r.cs.deleted && ms(r.cs.updated) <= ms(t)) return {reason: "media_deleted", r, b};
+    // A cspace error (version 65, MON-72): at its time, CollectionSpace was asked and answered with an error; for 10
+    // minutes after, Serena answers from its memory of that failure without asking again.
+    const err = (r.fetchErrors || []).find(e => e.size === size && ms(e.at) <= ms(t) && ms(t) < ms(e.at) + REMEMBER_MS);
+    if (err) return {reason: "cspace_error", r, b, err, remembered: err.at !== t};
     return {r, b, cache: "miss"};
   }
 
@@ -715,7 +733,8 @@
     const d = decide(museum, csid, size, at, signed);
     if (!d.reason && d.cache === "miss") (STORE[d.b.blob] ||= {})[size] = {at, type: d.b.kind === "pdf" ? "PDF" : d.b.kind === "audio" ? "WAV" : COPY[size][0], bytes: d.b.kind === "pdf" ? "2.4 MB" : d.b.kind === "audio" ? "8.6 MB" : COPY[size][1]};
     return {at, museum, csid, blob: d.b ? d.b.blob : csid, size, signed: !!signed, path: pathOf(museum, csid, size), outcome: d.reason ? "unserved" : "served",
-      reason: d.reason ? REASON[d.reason] : "", kind: d.b ? d.b.kind : "", cache: d.cache || ""};
+      reason: d.reason ? REASON[d.reason] : "", kind: d.b ? d.b.kind : "", cache: d.cache || "", err: d.err || null, remembered: !!d.remembered,
+      media: d.r ? d.r.media : null};
   });
   const lastServed = (museum, csid, size) => {
     const l = [...LOG].reverse().find(l => l.museum === museum && l.blob === csid && l.size === size && l.outcome === "served" && ms(l.at) > ms(NOW) - 30 * DAY);
@@ -1113,7 +1132,7 @@
   }
 
   function signIn() {
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 64</span></div>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 65</span></div>
     <form class="login" id="loginForm">
       <h2>Sign in</h2>${S.timedOut ? `<div class="timeout">Your session timed out after 30 minutes without activity. Sign in again: you'll return to ${esc(S.page === "lookup" ? "Media look up" : S.page)}.</div>` : ""}<p class="secondary" style="margin:0 0 14px">With your own CollectionSpace account. You need the Serena admin role in the museum.</p>
       <div id="loginErr"></div>
@@ -1131,7 +1150,7 @@
 
   function frame() {
     const open = here(ALERTS).filter(a => !a.ack).length;
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 64</span><span class="spacer"></span>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 65</span><span class="spacer"></span>
       <button type="button" class="icon-btn bell" id="alertsBtn" data-go="alerts" ${open ? 'data-show="waiting"' : ""} aria-label="${open ? `Alerts: ${open} unacknowledged` : "Alerts"}" title="${open ? `${open} unacknowledged alert${open > 1 ? "s" : ""}` : "Alerts"}" ${S.page === "alerts" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>${open ? `<span class="badge" aria-hidden="true">${open > 99 ? "99+" : open}</span>` : ""}</button>
       <button type="button" class="icon-btn" id="settingsBtn" data-go="settings" aria-label="${esc(name())} settings" title="${esc(name())} settings" ${S.page === "settings" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.9 2h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.48a.49.49 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
       <div class="menu-wrap"><button type="button" id="museumBtn" aria-haspopup="menu" aria-expanded="${S.menu}">${esc(name())} · ${esc(S.user)} ▾</button>
@@ -1289,7 +1308,7 @@
       ${table("lines", [
         {key: "at", title: "Time", help: "When the request reached Serena (UTC).", html: r => when(r.at)},
         {key: "outcome", title: "Outcome", help: "Served: Serena sent the file. Unserved: it sent the unavailable image instead, for the reason beside it."},
-        {key: "reason", title: "Reason", help: "Why an unserved request wasn't served. Media look up says more for any one file."},
+        {key: "reason", title: "Reason", help: "Why an unserved request wasn't served. Media look up says more for any one file. A cspace error opens what CollectionSpace answered.", html: r => reasonCell(r)},
         {key: "path", title: "Blob CSID", help: BLOB_CSID_HELP, html: r => pathCell(r)},
         {key: "size", title: "Size", help: SIZE_HELP, val: r => sizeRank(sizeOfPath(r.path)), html: r => sizeHtml(sizeOfPath(r.path))},
         {key: "kind", title: "Kind", help: "The file's kind, from the ETL list: blank only when Serena doesn't know the file.", html: r => r.kind ? esc(kindWord(r.kind)) : ""},
@@ -2070,6 +2089,7 @@
     });
     document.querySelectorAll("[data-csid]").forEach(b => b.onclick = () => showCsid(clean(b.dataset.csid), clean(b.dataset.what)));
     document.querySelectorAll("[data-view]").forEach(b => b.onclick = () => showPath(clean(b.dataset.view)));
+    document.querySelectorAll("main [data-why]").forEach(b => b.onclick = () => showWhy(LOG[+clean(b.dataset.why)]));
     document.querySelectorAll("[data-size-view]").forEach(b => b.onclick = () => showSize(clean(b.dataset.sizeBlob), clean(b.dataset.sizeView)));
     document.querySelectorAll("main [data-full]").forEach(b => b.onclick = () => showFull(+clean(b.dataset.full)));
   }
@@ -2163,6 +2183,52 @@
     if (onLookup) $("#viewLookup").remove();
     else $("#viewLookup").onclick = () => { close(); leaving(); openLookup(path); };
     return l;
+  }
+
+  // Version 65 (MON-72): a cspace error on Past requests opens what CollectionSpace answered. The reason is plain text
+  // until hovered or focused, then a link, like the Blob CSID beside it.
+  const reasonCell = r => !r.err ? esc(r.reason)
+    : `<button type="button" class="path-link" data-why="${LOG.indexOf(r)}" title="What CollectionSpace answered">${esc(r.reason)}</button>`;
+  const CALLS = {record: "The Media record (the check before every fetch)", file: "The file"};
+  const STATUS_TEXT = {500: "Internal Server Error", 400: "Bad Request", 409: "Conflict"};
+  const cspacePath = (l, e) => e.step === "record" ? `GET /cspace-services/media/${l.media}`
+    : `GET /cspace-services/media/${l.media}/blob/${l.size === "original" ? "" : `derivatives/${l.size}/`}content`;
+  // A made-up request ID for a sample line: in the app, CloudFront's ID for the request (X-Amz-Cf-Id), logged on
+  // every line of the request, the fetch's warning included.
+  const requestId = l => fakeSha([...(l.blob + l.size + l.at)].reverse().join("")).slice(0, 40);
+  const ago = (from, to) => { const s = Math.round((ms(to) - ms(from)) / 1000); return s < 60 ? `${s} seconds` : `${Math.floor(s / 60)} min ${s % 60} s`; };
+  function showWhy(l) {
+    const e = l.err, first = LOG.find(x => x.err === e && !x.remembered), until = new Date(ms(e.at) + REMEMBER_MS).toISOString().slice(0, 19) + "Z";
+    const since = LOG.filter(x => x.err === e && x.remembered);
+    const status = `<span class="num">${e.status}</span> ${esc(STATUS_TEXT[e.status] || "")}`;
+    const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+    const common = row("Request", `${when(l.at)} · ${esc(l.size)}<br><span class="mono" style="font-size:12px;overflow-wrap:anywhere">${esc(l.path)}</span>${copyBtn(l.path)}`) +
+      row("Media record", `${shortCopy(l.media)} <span class="muted">(from the ETL list)</span>`);
+    const body = !l.remembered
+      ? `<p style="margin-top:0">Serena asked CollectionSpace for this file, and CollectionSpace answered with an error, so Serena sent the unavailable image. An error like this is a problem with this record or file in CollectionSpace, not with Serena's account (that would be "cspace refused"). In UC Berkeley's QA, it's usually a file that isn't in QA's storage.</p>
+      <dl class="row-detail" style="font-size:14px;gap:8px 16px">${common}
+        ${row("Serena asked for", `${CALLS[e.step]}${e.step === "file" ? ", after the Media record's check passed" : ""}<br><span class="mono" style="font-size:12px;overflow-wrap:anywhere">${esc(cspacePath(l, e))}</span>`)}
+        ${row("CollectionSpace answered", `${status}, after ${esc(e.took)}`)}
+        ${row("Its message", `<span class="mono" style="font-size:12px">${esc(e.message)}</span><br><span class="muted">Plain text only, at most 300 characters, as CollectionSpace sent it.</span>`)}
+        ${row("Tries", `1: Serena doesn't retry a ${e.status}`)}
+        ${row("Remembered until", ms(until) > ms(NOW)
+          ? `${when(until)}: until then, Serena answers requests for this size with the unavailable image without asking CollectionSpace again${since.length ? ` (${since.length} so far)` : ""}. After that, the next request asks again.`
+          : `${when(until)}, now past: the next request asks CollectionSpace again${since.length ? ` (${since.length} answered from memory before then)` : ""}.`)}
+        ${row("Request ID", `${shortCopy(requestId(l))}<br><span class="muted">Every line the app logged for this request has it, in CloudWatch.</span>`)}
+      </dl>`
+      : `<p style="margin-top:0">Serena didn't ask CollectionSpace this time. ${ago(e.at, l.at)} earlier, CollectionSpace answered a request for this size with an error, and Serena remembers such a failure for 10 minutes, so that it doesn't ask CollectionSpace again for every request.</p>
+      <dl class="row-detail" style="font-size:14px;gap:8px 16px">${common}
+        ${row("The failed request", `${when(e.at)} · <button type="button" class="link" id="whyFirst">Open it</button>`)}
+        ${row("CollectionSpace answered then", `${status} for ${CALLS[e.step].replace(/^The/, "the").replace(/ \(.*\)$/, "")}`)}
+        ${row("Remembered until", `${when(until)}`)}
+        ${row("Request ID", `${shortCopy(requestId(l))}`)}
+      </dl>`;
+    dialog(`cspace error <span style="font-weight:400;font-size:13px" class="muted">${l.remembered ? "remembered" : "from CollectionSpace"}</span>`, body,
+      `<button type="button" id="viewLookup">Media look up</button><button type="button" class="primary" data-close>Dismiss</button>`);
+    bindDialog();
+    $("#viewLookup").onclick = () => { close(); leaving(); openLookup(l.path); };
+    const back = $("#whyFirst"); if (back) back.onclick = () => showWhy(first);
+    document.querySelectorAll("#dlg [data-copy]").forEach(b => b.onclick = () => { const t = clean(b.dataset.copy); Promise.resolve().then(() => navigator.clipboard.writeText(t)).then(() => { const was = b.textContent; b.textContent = "Copied"; setTimeout(() => { b.textContent = was; }, 1500); }, () => { b.textContent = "Select it"; }); });
   }
 
   function showFull(seed, kind) {
