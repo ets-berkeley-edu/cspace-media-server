@@ -2134,7 +2134,11 @@ their hashed names, with no CDN (D296).
   minutes, any `cspace_refused` (most often a changed service-account password), 20 or more `cspace_error` in 15
   minutes, and 20 or more `cspace_unavailable` in 15 minutes. `cspace_error` was split from `cspace_refused` on
   November 6, 2026: in QA, a reader asking for a record whose file isn't in QA's storage tripped the account's alarm,
-  and raising that alarm's threshold would have delayed it for a changed password (Richard). The thresholds are starting values, to tune in QA. CloudFront's own metrics (only in us-east-1) aren't
+  and raising that alarm's threshold would have delayed it for a changed password (Richard). The `cspace_error` alarm
+  is production's only (D317, decided December 10, 2026; `CSPACE_ERRORS_ALARM` in `ucb-prod.conf`): QA's
+  CollectionSpace (PAHMA QA) lacks most of the production files QA's readers ask for, so in QA it fired again and again
+  and emailed Operations about what is expected there. QA and the personal environments keep its metric. The
+  thresholds are starting values, to tune in QA. CloudFront's own metrics (only in us-east-1) aren't
   alarmed for now. While an environment is paused, the alarms send nothing.
 - **Configuration.** Settings come from environment variables prefixed `SERENA_` (never a secret: those are in Secrets
   Manager). Each museum has a YAML file in `backend/serena/museums/`: its derivatives, whether it serves the original

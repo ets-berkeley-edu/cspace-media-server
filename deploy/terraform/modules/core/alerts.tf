@@ -23,8 +23,10 @@ resource "aws_sns_topic_subscription" "email" {
 locals {
   metric_namespace = "Serena/${var.env_name}"
 
-  # Unserved requests worth an alarm (D202), by the reason the app logs with "unserved" (backend/serena/unserved.py).
-  unserved_alarms = {
+  # Unserved requests worth a metric (D202), by the reason the app logs with "unserved" (backend/serena/unserved.py).
+  # Each has an alarm, but cspace-errors only where cspace_errors_alarm is true (production, D317): QA's
+  # CollectionSpace lacks most of the files its readers ask for, so there the alarm would only repeat that.
+  unserved_metrics = {
     internal-errors = {
       reason      = "internal_error"
       metric      = "InternalErrors"
@@ -50,10 +52,11 @@ locals {
       description = "CollectionSpace didn't answer, or answered 429 or 5xx, for 20 or more of Serena's fetches in 15 minutes."
     }
   }
+  unserved_alarms = { for k, v in local.unserved_metrics : k => v if k != "cspace-errors" || var.cspace_errors_alarm }
 }
 
 resource "aws_cloudwatch_log_metric_filter" "unserved" {
-  for_each       = local.unserved_alarms
+  for_each       = local.unserved_metrics
   name           = "${local.name}-${each.key}"
   log_group_name = aws_cloudwatch_log_group.web.name
   pattern        = "{ $.message = \"unserved\" && $.reason = \"${each.value.reason}\" }"

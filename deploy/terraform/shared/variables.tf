@@ -149,6 +149,12 @@ variable "alert_email" {
   }
 }
 
+variable "cspace_errors_alarm" {
+  description = "true creates the alarm on 20 or more cspace_error in 15 minutes (CSPACE_ERRORS_ALARM, in production's committed .conf only, D317); false (QA, whose CollectionSpace lacks most files, and personal environments): the metric only."
+  type        = bool
+  default     = false
+}
+
 variable "protect_data" {
   description = "true where the data matters (QA, production; D192): tables can't be deleted, destroy won't empty buckets, secrets and the key are kept 30 days. false (personal-dev) lets ./serena aws destroy remove everything."
   type        = bool

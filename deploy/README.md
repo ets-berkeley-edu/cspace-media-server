@@ -125,6 +125,7 @@ Why SSM, and not a SOPS file in this repository as Ops first suggested: [Why SSM
 | `WEB_COUNT` | Web tasks: 1 in personal-dev, 2 elsewhere (D188). |
 | `ENV_LABEL` | Shown in the admin app's header. |
 | `WAF_ALLOW_IP_SETS`, `WAF_HOST_SUFFIX` | QA and production (`ucb-qa.conf`, `ucb-prod.conf`, the same in both): the names of Ops's regional IP sets the web ACL allows before any other rule, and the domain a request's `Host` must end in (D316). Only in the committed `.conf`. Empty (elsewhere): neither rule. |
+| `CSPACE_ERRORS_ALARM` | Production only (`ucb-prod.conf`): `true` creates the alarm on 20 or more `cspace_error` in 15 minutes (D317). Elsewhere (`false`, the default) only its metric is kept: QA's CollectionSpace lacks most of the files QA's readers ask for. Only in the committed `.conf`. |
 | `PREPRODUCTION` | Production only (`ucb-prod.conf`): the environment whose successful deploy of a commit the deploy pipeline requires before it deploys that commit here. Only in the committed `.conf`. |
 | `ALERT_EMAIL` | Where alerts and alarms are emailed (D201). Only in the uncommitted `.local.conf`, so no address is in the repository: in personal-dev, your own; in QA and production, RTL Ops's mailing list (decided November 30, 2026). Empty: no email. After the deploy that subscribes it, `./serena aws confirm-alerts`. |
 

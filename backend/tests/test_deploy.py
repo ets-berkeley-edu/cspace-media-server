@@ -375,6 +375,38 @@ def test_qa_and_production_have_ops_waf_rules() -> None:
     assert qa["WAF_ALLOW_IP_SETS"] and qa["WAF_HOST_SUFFIX"]
 
 
+def test_only_production_has_the_cspace_errors_alarm() -> None:
+    """D317: the alarm on CollectionSpace's unexpected errors only in production (QA's CollectionSpace lacks files)."""
+    on = {f.stem for f in committed_settings_files() if committed_setting(f, "CSPACE_ERRORS_ALARM") == "true"}
+    assert on == {"ucb-prod"}
+    assert '-var "cspace_errors_alarm=$CSPACE_ERRORS_ALARM"' in (DEPLOY / "aws.sh").read_text()
+
+
+@pytest.mark.parametrize(
+    ("committed", "local", "refusal"),
+    [
+        ("CSPACE_ERRORS_ALARM=true", "", None),
+        ("", "", None),
+        ("CSPACE_ERRORS_ALARM=yes", "", "must be true or false"),
+        ("", "CSPACE_ERRORS_ALARM=true", "goes only in"),  # production's only, a reviewed change
+    ],
+)
+def test_cspace_errors_alarm_is_checked_and_only_committed(
+        tmp_path: Path, committed: str, local: str, refusal: str | None) -> None:
+    (tmp_path / "prod.conf").write_text(f"AWS_PROFILE=p\nAWS_REGION=us-west-2\nSERENA_ENV_NAME=prod\n{committed}\n")
+    if local:
+        (tmp_path / "prod.local.conf").write_text(local + "\n")
+    load_env = shell_function((DEPLOY / "aws.sh").read_text(), "load_env")
+    script = (f'die() {{ echo "die: $*"; exit 1; }}\nENV_DIR="{tmp_path}"; ENV=prod; CMD=settings\n'
+              + load_env.replace('  : "${AWS_PROFILE:?', '  echo checked; return 0\n  : "${AWS_PROFILE:?', 1)
+              + "\nload_env\n")
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)  # noqa: S603, S607
+    if refusal:
+        assert result.returncode == 1 and refusal in result.stdout
+    else:
+        assert result.returncode == 0 and "checked" in result.stdout, result.stdout + result.stderr
+
+
 @pytest.mark.parametrize(
     ("committed", "local", "refusal"),
     [
