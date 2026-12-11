@@ -4894,7 +4894,7 @@ the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
   Request ID. (December 11, 2026: a request from `portal-qa` at 14:06:40 UTC, build 3f77ccce1049, a Medium; a `500`
   after 0.558 s, "Index failed…", fingerprint `5ce12a82`; Linked from `https://portal-qa.hearstmuseum.berkeley.edu`,
   Chrome, "Serena's own address", web task and request ID shown.)
-- [ ] **9. Find the request in CloudWatch by its ID.** Copy the Request ID (⧉) and search the app's log group for it:
+- [x] **9. Find the request in CloudWatch by its ID.** Copy the Request ID (⧉) and search the app's log group for it:
 
   ```bash
   cd <your clone> && aws logs filter-log-events --profile serena-qa-deploy --region us-west-2 --log-group-name <the app's log group> --start-time $(( ($(date +%s) - 3600) * 1000 )) --filter-pattern '"<request ID>"' --query 'events[].message' --output text | head
@@ -4920,17 +4920,22 @@ the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
   cspace errors came from `portal-qa` within seconds, so even Last 7 days listed only lines logged after the details
   began (3f77ccc, 07:29 UTC). The unit tests of #304 cover it; try again once newer requests push that burst out.)
 
-## 86. Past requests starts a new range or filter on the first page, on ucb-qa (5 minutes; after the next deploy; MON-75)
+## 86. Past requests starts a new range or filter on the first page, on ucb-qa (5 minutes; after the next deploy; MON-75; done on ucb-qa December 11, 2026)
 
 What it checks: on Past requests, choosing another range, Outcome or Reason returns the table to page 1, so a page kept
 from a longer range can't show "No requests match" under counts that show requests. A Refresh keeps the page. The unit
 test (`admin/src/__tests__/requests.test.ts`) checks each case; this checks it in QA's admin app, signed in to PAHMA.
 
-- [ ] **1. A new range.** In **Past requests**, choose **Last 7 days**, set **Items per page** to 100 and go to the
+- [x] **1. A new range.** In **Past requests**, choose **Last 7 days**, set **Items per page** to 100 and go to the
   last page (`>|`). Then choose **Last hour**. Expected: the pager starts at "1-…", and the table lists the last
   hour's requests (if the counts show any), or "No requests match" only when the counts show none. The address no
-  longer has `page=`.
-- [ ] **2. A filter.** Go to page 2 or later of a range with more than one page, and choose an **Outcome** or a
-  **Reason**. Expected: page 1 of the filtered lines.
-- [ ] **3. Refresh keeps the page.** On page 2 or later, click **Refresh**. Expected: still that page, with the numbers
-  read again.
+  longer has `page=`. (December 11, 2026, 22:36 UTC, at ccc879f: from page 100 of Last 7 days (9901-10000 of
+  10000), Last hour went to page 1, `page=` gone; QA had no requests that hour (Served 0, Unserved 0), so "No requests
+  match" was right. Again from page 100, **Last 24 hours** went to page 1 with requests listed (1-100 of 10000), `page=`
+  gone. Opening an address with `page=100` still opened page 100.)
+- [x] **2. A filter.** Go to page 2 or later of a range with more than one page, and choose an **Outcome** or a
+  **Reason**. Expected: page 1 of the filtered lines. (December 11, 2026: on page 3 of Last 24 hours (201-300),
+  Outcome **Unserved** went to page 1, 1-100 of 9987, `page=` gone.)
+- [x] **3. Refresh keeps the page.** On page 2 or later, click **Refresh**. Expected: still that page, with the numbers
+  read again. (December 11, 2026: on page 3 of Unserved, Refresh read the log again (Read 22:37:05 then 22:37:31 UTC)
+  and stayed on page 3, 201-300 of 9987.)
