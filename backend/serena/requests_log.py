@@ -40,6 +40,12 @@ CACHE_SECONDS = 60.0  # D108: reloads within a minute don't start new queries
 FRESH_SECONDS = 10.0  # issue #100: Refresh reads the log again at most once per museum in this time
 WAIT_SECONDS = 30.0  # D108: past this, the queries are stopped and the admin is asked for a shorter range
 LOGGERS = {"served": "serena.imageserver", "unserved": "serena.unserved"}
+# A cspace error's line also carries where the request came from and what CollectionSpace answered (MON-74): the
+# Past requests page's cspace error dialog shows them. Logs Insights leaves out a field a line doesn't have.
+DETAILS = ("request_id", "referrer", "client", "route", "build", "cspace_step", "cspace_status", "cspace_seconds",
+           "cspace_type", "cspace_length", "cspace_first_line", "cspace_print", "media", "failed_at", "remembered")
+TASK = "task"  # the web task that answered: the end of its log stream's name, in AWS
+CSPACE_ERROR = "cspace_error"
 _MUSEUM = re.compile(r"^[a-z]+$")
 
 
@@ -69,6 +75,7 @@ class Line:
     kind: str  # "" when not known (an unserved request)
     cache: str  # hit or miss; "" when unserved
     signed: bool
+    details: dict[str, str] = field(default_factory=dict)  # a cspace error's (MON-74); empty for any other line
 
 
 @dataclass(frozen=True)
@@ -134,7 +141,8 @@ def query_text(kind: QueryKind, museum: str) -> str:
     an admin types can change a query."""
     base = _base(museum)
     if kind is QueryKind.LINES:
-        return (f"fields time, message, reason, path, kind, cache, signed | {base} "
+        return (f"fields time, message, reason, path, kind, cache, signed, {', '.join(DETAILS)}, @logStream "
+                f"| {base} "
                 f"| sort @timestamp desc | limit {MAX_LINES}")
     if kind is QueryKind.SERVED_BY_DAY:
         return f'{base} | filter message = "served" | stats count(*) as requests by datefloor(@timestamp, 1d) as day'
@@ -296,7 +304,7 @@ class FileReader:
     def run(self, museum: str, start: datetime, end: datetime) -> dict[QueryKind, list[Row]]:
         chosen = self._chosen(museum, start, end)
         lines = [{key: _text(entry.get(key)) for key in ("time", "message", "reason", "path", "kind", "cache",
-                                                          "signed") if entry.get(key) is not None}
+                                                          "signed", *DETAILS) if entry.get(key) is not None}
                  for _, entry in chosen[:MAX_LINES]]
         served: Counter[str] = Counter()
         unserved: Counter[tuple[str, str]] = Counter()
@@ -336,6 +344,18 @@ def _day(value: str) -> str:
     return value[:10]  # "2026-10-12 00:00:00.000" from datefloor
 
 
+def _details(row: Row) -> dict[str, str]:
+    """A cspace error line's details (MON-74), with the web task from its log stream (ECS names a stream
+    <prefix>/<container>/<task ID>); nothing for any other line."""
+    if row.get("reason") != CSPACE_ERROR:
+        return {}
+    found = {key: row[key] for key in DETAILS if row.get(key)}
+    stream = row.get("@logStream", "")
+    if stream:
+        found[TASK] = stream.rsplit("/", 1)[-1]
+    return found
+
+
 def build(museum: str, range_: str, start: datetime, end: datetime, rows: dict[QueryKind, list[Row]]) -> Report:
     days: dict[str, tuple[int, dict[str, int]]] = {}
     for row in rows[QueryKind.SERVED_BY_DAY]:
@@ -351,7 +371,7 @@ def build(museum: str, range_: str, start: datetime, end: datetime, rows: dict[Q
     lines = [Line(
         at=row.get("time", ""), outcome=row.get("message", ""), reason=row.get("reason", ""),
         path=row.get("path", ""), kind=row.get("kind", ""), cache=row.get("cache", ""),
-        signed=row.get("signed", "").lower() in ("true", "1")) for row in rows[QueryKind.LINES]]
+        signed=row.get("signed", "").lower() in ("true", "1"), details=_details(row)) for row in rows[QueryKind.LINES]]
     return Report(
         museum=museum, range=range_, start=start, end=end,
         days=[Day(day, served, dict(sorted(unserved.items()))) for day, (served, unserved) in sorted(days.items(),

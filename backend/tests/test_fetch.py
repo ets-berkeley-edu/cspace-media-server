@@ -18,7 +18,7 @@ from fakecspace.app import app as fake_app
 from fakecspace.app import store as fake
 from fastapi.testclient import TestClient
 
-from serena import cache_index, fetch, fetch_failures, tables
+from serena import cache_index, fetch, fetch_failures, logs, tables
 from serena.app import create_app
 from serena.config import Settings
 from serena.cspace.client import CSpaceClient
@@ -295,6 +295,62 @@ def test_collectionspace_errs_on_one_file(client: TestClient, store: Store, reco
     assert len(content_calls()) == 1  # not retried
     assert unavailable(client, recorder, path()) == Reason.CSPACE_ERROR  # remembered: CollectionSpace not asked again
     assert len(content_calls()) == 1
+
+
+def unserved_lines(caplog: pytest.LogCaptureFixture) -> list[Any]:
+    return [r for r in caplog.records if r.name == "serena.unserved" and r.getMessage() == "unserved"]
+
+
+def test_a_cspace_error_is_logged_with_its_details_and_origin(app: Any, client: TestClient, store: Store,
+                                                               recorder: MemoryRecorder,
+                                                               caplog: pytest.LogCaptureFixture) -> None:
+    """MON-74: the "unserved" line of a cspace error says which call failed and what CollectionSpace answered, and every
+    request line says where the request came from; a remembered failure repeats the failure's details."""
+    caplog.set_level(logging.INFO)
+    app.state.fetcher.now = lambda: datetime(2026, 12, 7, 19, 12, 57, tzinfo=UTC)
+    add_blob(store, "pahma", BLOB, MEDIA)
+    fake.add(MEDIA)
+    fake.fail("/content", 500, times=1)
+    headers = {"referer": "https://portal.example.edu/search?q=a+name", "user-agent": "curl/8.7.1",
+               "x-amzn-trace-id": "Root=1-67a1b2c3-0123456789abcdef01234567"}
+    client.get(path(), headers=headers)
+    line = unserved_lines(caplog)[-1]
+    assert line.reason == "cspace_error"
+    assert (line.cspace_step, line.cspace_status, line.media, line.failed_at) == ("file", 500, MEDIA,
+                                                                                  "2026-12-07T19:12:57Z")
+    assert line.cspace_seconds >= 0 and line.cspace_length == 0 and line.cspace_print == ""  # the simulator's empty 500
+    assert (line.referrer, line.client, line.route) == ("https://portal.example.edu", "a script (curl)", "direct")
+    assert line.request_id == headers["x-amzn-trace-id"]
+    warning = next(r for r in caplog.records if r.getMessage() == "CollectionSpace answered the fetch with an error")
+    assert json.loads(logs.JsonFormatter().format(warning))["request_id"] == headers["x-amzn-trace-id"]  # every line
+    assert not hasattr(line, "remembered")
+    client.get(path(), headers={"x-forwarded-host": "webapps.example.edu"})
+    again = unserved_lines(caplog)[-1]
+    assert again.remembered is True and again.failed_at == "2026-12-07T19:12:57Z" and again.cspace_status == 500
+    # (the test client sends its own User-Agent, "testclient")
+    assert (again.referrer, again.client, again.route) == ("", "other", "apache")
+    assert not hasattr(again, "request_id")  # none without a load balancer
+
+
+def test_the_light_checks_error_is_the_record_step(client: TestClient, store: Store, recorder: MemoryRecorder,
+                                                   caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    add_blob(store, "pahma", BLOB, MEDIA)
+    fake.add(MEDIA)
+    fake.fail(f"/media/{MEDIA}", 500)
+    assert unavailable(client, recorder, path()) == Reason.CSPACE_ERROR
+    assert unserved_lines(caplog)[-1].cspace_step == "record"
+
+
+def test_other_reasons_carry_no_cspace_details(client: TestClient, store: Store, recorder: MemoryRecorder,
+                                               caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO)
+    add_blob(store, "pahma", BLOB, MEDIA)
+    fake.add(MEDIA)
+    fake.fail(f"/media/{MEDIA}", 403)
+    assert unavailable(client, recorder, path()) == Reason.CSPACE_REFUSED
+    line = unserved_lines(caplog)[-1]
+    assert not hasattr(line, "cspace_status") and line.route == "direct"
 
 
 @pytest.mark.parametrize("status", [401, 500])

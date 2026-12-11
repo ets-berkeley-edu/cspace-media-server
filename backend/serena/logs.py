@@ -13,10 +13,27 @@ import logging
 import logging.handlers
 import re
 import sys
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
 
 REMOVED = "[removed]"
+# The file request being answered: its load balancer request ID (request_origin.py), set by the image paths' route, so
+# every line logged while answering it carries it, the fetch's included (MON-74). "" outside one.
+REQUEST_ID: ContextVar[str] = ContextVar("request_id", default="")
+_make_record = logging.getLogRecordFactory()
+
+
+def _with_request_id(*args: Any, **kwargs: Any) -> logging.LogRecord:
+    """Each record gets the request ID when it's made, in the request's thread, whatever handler formats it later."""
+    record = _make_record(*args, **kwargs)
+    request_id = REQUEST_ID.get()
+    if request_id:
+        record.request_id = request_id
+    return record
+
+
+logging.setLogRecordFactory(_with_request_id)
 _VALUE = r"[^\s'\",)}\]&]+"
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Cinefiles' PDF link suffix carries the signed-in visitor's email address: keep the marker, drop the rest of
