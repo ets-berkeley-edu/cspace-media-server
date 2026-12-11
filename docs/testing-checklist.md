@@ -4639,7 +4639,7 @@ list update (about 22:00 to 22:15 Pacific).
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
 
-## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71)
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, and step 4 but for its off-campus check)
 
 What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
 QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
@@ -4672,8 +4672,10 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   ```
 
   Expected: each plan changes only the build role's third deployer policy part (`…-3`), in place. Without this step,
-  the deploy in step 3 fails with `AccessDeniedException` on `UpdateWebACL`.
-- [ ] **2. The plan on ucb-qa.**
+  the deploy in step 7 fails with `AccessDeniedException` on `UpdateWebACL`. (December 10, 2026: not done yet, and not
+  needed for `ucb-qa`: its web ACL didn't change (steps 2 and 3), so its deploy made no WAF call. It's needed before
+  step 7, which rewrites production's web ACL.)
+- [x] **2. The plan on ucb-qa.**
 
   ```bash
   cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
@@ -4681,14 +4683,20 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
 
   Expected: nothing about `module.waf[0]`, since Terraform now has the rules Ops set in the console. If the plan shows
   the web ACL changing, read its rules: Ops may have changed the console since December 10, 15:10 (`allow-uc` first,
-  priorities 0 to 6 and 25). Stop and compare with Ops before deploying.
-- [ ] **3. Deploy ucb-qa.** Actions › Deploy › Run workflow, from `main`, with `ucb-qa`:
+  priorities 0 to 6 and 25). Stop and compare with Ops before deploying. (December 10, 2026, 15:45, from the pull
+  request's branch at the same code: "No changes. Your infrastructure matches the configuration." Terraform read Ops's
+  three IP sets by name and found the web ACL as it describes it.)
+- [x] **3. Deploy ucb-qa.** Actions › Deploy › Run workflow, from `main`, with `ucb-qa`:
 
   ```bash
   cd <your clone> && ghwatch deploy.yml
   ```
 
-  Expected: the plan job's plan (in the run's log) shows no WAF change, and the apply succeeds.
+  Expected: the plan job's plan (in the run's log) shows no WAF change, and the apply succeeds. (December 10, 2026, at
+  18bf97d: the plan (read with `pipeline-log --env ucb-qa`) changed only the web and worker task definitions and
+  services, for the new image; the web ACL appeared only in Terraform's "changed outside of Terraform" note, Ops's
+  console edits now matching the code. Approved and applied: 2 added, 2 changed, 2 destroyed; the web service settled
+  in 2m26s, the worker in 3m58s.)
 - [ ] **4. QA still serves, and the Host check works.**
 
   ```bash
@@ -4703,10 +4711,14 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
 
   Expected: `403`, from WAF (`block-bogus-host`), from off campus. From campus or the VPN, `allow-uc` comes first, so
   expect the app's answer instead (`200`). A timeout means the load balancer doesn't admit your address (`OPEN_IMAGES`
-  off): try from campus, where only the `200` is expected.
+  off): try from campus, where only the `200` is expected. (December 10, 2026, 16:32, from campus: record 001's Medium
+  `302` to the files' CloudFront address, signed; the load balancer's own name `200`, since `allow-uc` comes first
+  for a campus address. The `403` from off campus, without the VPN, is still to check.)
 - [ ] **5. The ETL's upload on ucb-qa.** The next morning, the Refreshes page in QA's admin app shows the night's list
   update for PAHMA, passed and updated. A failed upload with `403` in the ETL's mail means blacklight-qa's address is
-  no longer in Ops's `cspace_servers`.
+  no longer in Ops's `cspace_servers`. (December 10, 2026, 16:17, before step 3 and under the same rules: the ETL's
+  Serena step run by hand on its server uploaded PAHMA's whole list, 969,419 rows, far over the Common rule set's 8 KB
+  body limit; refresh `pahma-2026-12-10-1` passed and updated. The night's run is still to check.)
 - [ ] **6. The plan on ucb-prod.**
 
   ```bash
