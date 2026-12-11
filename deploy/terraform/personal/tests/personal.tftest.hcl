@@ -107,7 +107,25 @@ run "names_and_sizes" {
 
   assert {
     condition     = length(module.core.test.unserved_patterns) == 4 && module.core.test.unserved_patterns["cspace-refused"] == "{ $.message = \"unserved\" && $.reason = \"cspace_refused\" }" && module.core.test.unserved_patterns["cspace-errors"] == "{ $.message = \"unserved\" && $.reason = \"cspace_error\" }"
-    error_message = "Four alarms on unserved requests, from metric filters on the app's log lines (D202, D203; cspace_error split from cspace_refused November 6, 2026)."
+    error_message = "Four metric filters on unserved requests, from the app's log lines (D202, D203; cspace_error split from cspace_refused November 6, 2026)."
+  }
+
+  assert {
+    condition     = !contains(keys(module.core.test.alarms_enabled), "cspace-errors") && contains(keys(module.core.test.alarms_enabled), "cspace-refused")
+    error_message = "No cspace-errors alarm without cspace_errors_alarm (production only, D317); its metric stays."
+  }
+}
+
+run "cspace_errors_alarm" {
+  command = plan
+
+  variables {
+    cspace_errors_alarm = true
+  }
+
+  assert {
+    condition     = length(module.core.test.alarms_enabled) == 6 && module.core.test.alarms_enabled["cspace-errors"]
+    error_message = "cspace_errors_alarm (production, D317) adds the alarm on 20 or more cspace_error in 15 minutes."
   }
 }
 
@@ -159,7 +177,7 @@ run "paused_alarms_are_silent" {
   }
 
   assert {
-    condition     = length(module.core.test.alarms_enabled) == 6 && alltrue([for enabled in values(module.core.test.alarms_enabled) : !enabled])
+    condition     = length(module.core.test.alarms_enabled) == 5 && alltrue([for enabled in values(module.core.test.alarms_enabled) : !enabled])
     error_message = "A paused environment sends no alarm (D204)."
   }
 }

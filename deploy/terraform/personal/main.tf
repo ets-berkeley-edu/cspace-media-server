@@ -3,25 +3,26 @@
 module "core" {
   source = "../modules/core"
 
-  name               = local.name
-  env_name           = var.env_name
-  region             = var.region
-  account_id         = local.account_id
-  partition          = local.partition
-  tenants            = var.tenants
-  env_label          = var.env_label
-  simulated_cspace   = var.simulated_cspace
-  image_uri          = var.image_uri
-  running            = var.running
-  protect_data       = var.protect_data
-  alert_email        = var.alert_email
-  log_retention_days = var.log_retention_days
-  web_count          = var.web_count
-  web_cpu            = var.web_cpu
-  web_memory         = var.web_memory
-  web_disk_gib       = var.web_disk_gib
-  worker_cpu         = var.worker_cpu
-  worker_memory      = var.worker_memory
+  name                = local.name
+  env_name            = var.env_name
+  region              = var.region
+  account_id          = local.account_id
+  partition           = local.partition
+  tenants             = var.tenants
+  env_label           = var.env_label
+  simulated_cspace    = var.simulated_cspace
+  image_uri           = var.image_uri
+  running             = var.running
+  protect_data        = var.protect_data
+  alert_email         = var.alert_email
+  cspace_errors_alarm = var.cspace_errors_alarm
+  log_retention_days  = var.log_retention_days
+  web_count           = var.web_count
+  web_cpu             = var.web_cpu
+  web_memory          = var.web_memory
+  web_disk_gib        = var.web_disk_gib
+  worker_cpu          = var.worker_cpu
+  worker_memory       = var.worker_memory
 
   # Tasks in the public subnets with public addresses, no NAT gateway (D187). Taken from the route table associations,
   # so the services start only once the subnets have their route out, and from the listener, so the app's service is

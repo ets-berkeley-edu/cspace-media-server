@@ -77,6 +77,11 @@ run "the_split" {
   command = plan
 
   assert {
+    condition     = !contains(keys(module.core.test.alarms_enabled), "cspace-errors") && contains(keys(module.core.test.unserved_patterns), "cspace-errors")
+    error_message = "QA (no cspace_errors_alarm) has the cspace-errors metric but not its alarm (D317)."
+  }
+
+  assert {
     condition     = !aws_lb.main.internal && aws_lb.main.idle_timeout == 300
     error_message = "An internet-facing load balancer whose idle timeout lets a first fetch finish (D289, D295)."
   }

@@ -4734,3 +4734,50 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   commercial VPN or a cloud server gets a `403` from WAF instead of the image. WAF's sampled requests in the console
   (web ACL `serena-prod`, the rule `AWS-AWSManagedRulesAnonymousIpList`) show how many are blocked; tell Ops if it's
   more than a few.
+
+## 84. The cspace-errors alarm only in production, on ucb-qa, then ucb-prod (20 minutes; after merging the pull request)
+
+What it does: in QA, Serena's CollectionSpace is PAHMA QA, which lacks most of the production files QA's readers ask for,
+so the `serena-qa-cspace-errors` alarm (20 or more `cspace_error` in 15 minutes) fired again and again on December 10,
+2026 and emailed Ops about what is expected there. Its actions were turned off by hand that evening
+(`aws cloudwatch disable-alarm-actions`). This pull request creates that alarm only where `CSPACE_ERRORS_ALARM=true`,
+which only `ucb-prod.conf` sets (D317). Every environment keeps the metric (`Serena/<env>`, `CollectionSpaceErrors`).
+Until this is deployed to QA, a QA deploy from an older commit turns the alarm's actions back on.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged, with your
+`deploy/environments/ucb-qa.local.conf` and `ucb-prod.local.conf`. Run the commands signed in:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. The plan on ucb-qa.**
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: one destroy, `module.core.aws_cloudwatch_metric_alarm.unserved["cspace-errors"]`, and nothing else
+  about alarms or metric filters (the metric filter `serena-qa-cspace-errors` stays).
+- [ ] **2. Deploy ucb-qa.** Actions › Deploy › Run workflow, from `main`, with `ucb-qa`:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the apply succeeds with that one destroy.
+- [ ] **3. QA has no cspace-errors alarm, and its other alarms still email.**
+
+  ```bash
+  cd <your clone> && aws cloudwatch describe-alarms --profile serena-qa-deploy --region us-west-2 --alarm-name-prefix serena-qa --query 'MetricAlarms[].[AlarmName,ActionsEnabled]' --output text
+  ```
+
+  Expected: six alarms, none named `serena-qa-cspace-errors`, each `True`.
+- [ ] **4. The plan on ucb-prod.**
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-prod 2>&1 | tfsummary
+  ```
+
+  Expected: no change to `serena-prod-cspace-errors` or any other alarm. Production then takes the commit with its next
+  pipeline deploy, as usual; nothing more to do there.

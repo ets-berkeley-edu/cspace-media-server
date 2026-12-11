@@ -61,6 +61,11 @@ variable "alert_email" {
   type        = string
 }
 
+variable "cspace_errors_alarm" {
+  description = "true creates the cspace-errors alarm (production only, D317)."
+  type        = bool
+}
+
 variable "log_retention_days" {
   description = "How long the app's and the worker's logs are kept."
   type        = number
