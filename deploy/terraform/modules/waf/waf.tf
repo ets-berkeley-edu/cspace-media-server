@@ -11,6 +11,19 @@
 
 data "aws_region" "current" {}
 
+# The Apache hosts' IP set (D290), which D316 replaced with Ops's IP sets. Deleting it in the same apply as the web
+# ACL's change can't work: Terraform destroys a removed resource before it updates what referred to it, and AWS WAF
+# refuses to delete an IP set a web ACL still uses (production's apply of December 12, 2026 stopped there). So
+# Terraform forgets it instead, and the set, unused once the web ACL has Ops's rules, is deleted by hand afterwards
+# (deploy/README.md). Where there was none (QA, the personal environments without apache_cidrs), this does nothing.
+removed {
+  from = aws_wafv2_ip_set.apache
+
+  lifecycle {
+    destroy = false
+  }
+}
+
 # Ops's IP sets, read by name: Serena never changes them (the deployer may only reference them, D316).
 data "aws_wafv2_ip_set" "allow" {
   for_each = toset(var.allow_ip_set_names)

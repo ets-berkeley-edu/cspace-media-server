@@ -4727,8 +4727,12 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   ```
 
   Expected: `module.waf[0].aws_wafv2_web_acl.main` updated in place (Serena's old rules out, Ops's in; the same
-  rules as QA's), and `module.waf[0].aws_wafv2_ip_set.apache[0]` destroyed (the old rate limit's list of the Apache
-  hosts; only if production has `APACHE_CIDRS`). Nothing else about the WAF.
+  rules as QA's), and `module.waf[0].aws_wafv2_ip_set.apache[0]` no longer managed by Terraform but not destroyed
+  ("will no longer be managed by Terraform", the old rate limit's list of the Apache hosts). Nothing else about the
+  WAF. (The first production apply, December 12, 2026, at 38d42b8, tried to destroy that IP set before changing the
+  web ACL, and AWS WAF refused: it stopped there with `WAFAssociatedItemException`, after the image, the new table,
+  CORS and the alert subscription were applied, and with Serena's old WAF rules still in place. The `removed` block in
+  `deploy/terraform/modules/waf/waf.tf` fixes it; the next plan has only the WAF's two lines above and the new image.)
 - [ ] **7. Deploy ucb-prod.** Only after step 3 (production takes only a commit already deployed to `ucb-qa`). Actions ›
   Deploy › Run workflow, from `main`, with `ucb-prod`, approved by Ops:
 
@@ -4747,6 +4751,12 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   commercial VPN or a cloud server gets a `403` from WAF instead of the image. WAF's sampled requests in the console
   (web ACL `serena-prod`, the rule `AWS-AWSManagedRulesAnonymousIpList`) show how many are blocked; tell Ops if it's
   more than a few.
+- [ ] **9. Delete the old Apache IP set.** Terraform left it in AWS (step 6). In the AWS console, signed in to
+  production's account: **AWS WAF › IP sets**, region **US West (Oregon)**, open `serena-prod-apache`. Expected: its
+  **Associated AWS resources** (or web ACLs) list is empty, since the web ACL now uses only Ops's IP sets. Then
+  **Delete**, typing `delete` to confirm. If the list isn't empty, stop: the web ACL still has the old rules, so
+  step 7 didn't apply them. Whoever deletes it needs `wafv2:DeleteIPSet` on it: the deployer role has it, Richard's
+  profiles may not, so ask Ops if the console refuses.
 
 ## 84. The cspace-errors alarm only in production, on ucb-qa, then ucb-prod (20 minutes; after merging the pull request)
 
