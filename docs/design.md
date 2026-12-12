@@ -1831,7 +1831,10 @@ their hashed names, with no CDN (D296).
     put them in a web ACL but not change them. This replaced Serena's earlier rules, which had a rate limit per address
     (by `X-Forwarded-For` for the Apache hosts' requests, D306), Bot Control counting and the Common rule set's body-size
     rule counting; there is no rate limit since. A direct path for the ETL that skips the WAF was postponed until after
-    production (MON-70).
+    production (MON-70). The Apache hosts' IP set that the earlier rules allowed (`<name>-apache`, D290) isn't deleted
+    by the deploy that changes the rules: Terraform would delete it before changing the web ACL that still uses it,
+    which AWS WAF refuses (production's first apply, December 12, 2026). Terraform forgets it instead (a `removed`
+    block), and it is deleted by hand once the web ACL no longer refers to it (`deploy/README.md`).
   - **The certificate** is requested by `deploy/terraform/registry` (applied first by `./serena aws deploy`), which
     prints its DNS validation record and stops while it isn't issued; once DevOps has added the record, the next deploy
     goes on (TQ4). With `CERTIFICATE_ARN` (D310, decided November 25, 2026), the load balancer takes instead a

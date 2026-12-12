@@ -667,7 +667,10 @@ and production by the shared root (D302); within a root, only the settings diffe
 - **WAF (D186, D316), with `WAF=true`.** AWS's managed rule groups: known bad inputs, the common rule set, the Linux
   and Unix rule sets, the IP reputation list and the anonymous IP list. The common rule set's body-size rule counts
   instead of blocking, so a servable list can be uploaded. Its logs redact the path and the query string. (QA and
-  production add Ops's rules: see `WAF_ALLOW_IP_SETS`.)
+  production add Ops's rules: see `WAF_ALLOW_IP_SETS`.) The Apache hosts' IP set from before D316
+  (`serena-<env>-apache`) is left in AWS when Ops's rules replace Serena's: Terraform forgets it rather than deleting
+  it while the web ACL still uses it. Once the deploy has finished, delete it in the WAF console (AWS WAF, IP sets,
+  us-west-2), after checking that it lists no associated web ACL. Production's is `serena-prod-apache`; QA had none.
 - **ECS (D188).** The app (1 vCPU, 2 GB, 50 GB of ephemeral storage for fetches) and the worker (0.5 vCPU, 1 GB),
   on ARM, from one image. A deploy replaces the app's tasks one by one, stops the old worker before the new one
   starts, and rolls back if they don't start.
