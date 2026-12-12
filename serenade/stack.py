@@ -25,6 +25,9 @@ WEB_START = os.environ.get("SERENADE_WEB_START", "docker compose -p serena-test 
 # The test stack's worker container, where the fake ETL and the failed-update tool run, as ./serena etl and
 # ./serena failed-update run them on a tester's stack (test_refresh_pages.py makes its own refreshes with them).
 WORKER = os.environ.get("SERENADE_WORKER", "docker compose -p serena-test exec -T worker")
+# Appends what it reads to the test stack's request log (SERENA_LOG_FILE, which the Past requests page reads), for
+# the test that needs requests older than the last hour (T155). Override it for a stack run without Docker.
+WEB_LOG = os.environ.get("SERENADE_WEB_LOG", "docker compose -p serena-test exec -T web sh -c 'cat >> /tmp/serena.log'")
 # Only the local stack, over plain http: never QA or production.
 for _url in (SERENA_URL, SIM_URL):
     if not _url.startswith(("http://localhost:", "http://127.0.0.1:")):
@@ -51,6 +54,14 @@ def redirect_of(path: str) -> str:
             return str(answer.headers["Location"])
         raise
     raise AssertionError(f"{path} wasn't answered with a redirect")
+
+
+def add_request_lines(lines: list[dict[str, Any]]) -> None:
+    """Adds lines to the test stack's request log as the app writes them (one JSON object a line), with the times
+    they carry: requests a test can't make now, since Serena logs each request at the time it answers."""
+    text = "".join(json.dumps(line) + "\n" for line in lines)
+    subprocess.run(shlex.split(WEB_LOG), input=text, check=True, capture_output=True,  # noqa: S603 (our own command)
+                   text=True, timeout=60)
 
 
 def simulator(method: str, path: str, body: dict[str, Any] | None = None) -> Any:
