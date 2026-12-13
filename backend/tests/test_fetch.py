@@ -481,6 +481,92 @@ def test_too_large_while_streaming(fetch_dir: Path) -> None:
     assert (fetch_dir / "out").stat().st_size <= fetch.MB
 
 
+def test_a_file_that_trickles_in_is_stopped(fetch_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """Each chunk comes within the read timeout, but the whole fetch runs past its limit (MON-35)."""
+    clock = Clock()
+
+    class Fetched:
+        status, content_type, content_length = 200, "application/pdf", None
+
+        def chunks(self) -> Iterator[bytes]:
+            while True:
+                clock.now += 30  # a chunk every 30 seconds
+                yield b"0" * 1024
+
+    class Client:
+        @contextmanager
+        def fetch(self, media: str, derivative: str | None) -> Iterator[Fetched]:
+            yield Fetched()
+
+    fetcher = fetch.Fetcher(Any, None, {}, Any, Any, fetch_dir=str(fetch_dir),  # type: ignore[arg-type]
+                            max_seconds=600, clock=clock)
+    with caplog.at_level(logging.WARNING, "serena.fetch"), open(fetch_dir / "out", "wb") as out:
+        assert fetcher._download(Client(), MEDIA, None, "pdf", fetch.MB, out, {}) == Reason.CSPACE_UNAVAILABLE
+    assert clock.now == 1000 + 630  # stopped at the first chunk past the limit
+    assert (fetch_dir / "out").stat().st_size == 20 * 1024
+    stopped = [r for r in caplog.records if r.message == "refused: too slow"]
+    assert len(stopped) == 1 and stopped[0].size == 20 * 1024  # type: ignore[attr-defined]
+
+
+def test_a_fetch_within_its_limit_isnt_stopped(fetch_dir: Path) -> None:
+    clock = Clock()
+
+    class Fetched:
+        status, content_type, content_length = 200, "application/pdf", None
+
+        def chunks(self) -> Iterator[bytes]:
+            for _ in range(20):
+                clock.now += 30
+                yield b"%PDF-" if clock.now == 1030 else b"0" * 1024
+
+    class Client:
+        @contextmanager
+        def fetch(self, media: str, derivative: str | None) -> Iterator[Fetched]:
+            yield Fetched()
+
+    fetcher = fetch.Fetcher(Any, None, {}, Any, Any, fetch_dir=str(fetch_dir),  # type: ignore[arg-type]
+                            max_seconds=600, clock=clock)
+    with open(fetch_dir / "out", "wb") as out:
+        result = fetcher._download(Client(), MEDIA, None, "pdf", fetch.MB, out, {})
+    assert not isinstance(result, Reason) and result[1] == 5 + 19 * 1024
+
+
+def test_a_fetch_stopped_as_too_slow_isnt_remembered(app: Any, client: TestClient, store: Store,
+                                                     recorder: MemoryRecorder, fetch_dir: Path,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:
+    """Through the app: the unavailable image, cspace_unavailable, no local file, nothing stored, and the next
+    request fetches again."""
+    clock = app.state.fetcher.clock
+    original = CSpaceClient.fetch
+
+    @contextmanager
+    def slow(self: CSpaceClient, media_csid: str, derivative: str | None) -> Iterator[Any]:
+        with original(self, media_csid, derivative) as fetched:
+            chunks = fetched.chunks
+
+            def trickle() -> Iterator[bytes]:
+                for chunk in chunks():
+                    clock.now += app.state.fetcher.max_seconds + 1
+                    yield chunk
+            fetched.chunks = trickle  # type: ignore[method-assign]
+            yield fetched
+
+    add_blob(store, "pahma", BLOB, MEDIA)
+    fake.add(MEDIA)
+    monkeypatch.setattr(CSpaceClient, "fetch", slow)
+    assert unavailable(client, recorder, path()) == Reason.CSPACE_UNAVAILABLE
+    assert cache_index.lookup(store, "pahma", BLOB, "Medium") is None
+    assert list(fetch_dir.iterdir()) == []
+    monkeypatch.setattr(CSpaceClient, "fetch", original)
+    assert client.get(path()).headers["location"].startswith("/local-cdn/")  # not remembered
+
+
+def test_the_fetch_limit_is_a_setting() -> None:
+    assert Settings(_env_file=None).cspace_fetch_max_seconds == 600
+    with pytest.raises(ValueError):
+        Settings(cspace_fetch_max_seconds=0, _env_file=None)
+
+
 def test_not_enough_local_disk(app: Any, client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
     app.state.fetcher.disk_free = lambda path: 10 * fetch.MB
     add_blob(store, "pahma", BLOB, MEDIA)

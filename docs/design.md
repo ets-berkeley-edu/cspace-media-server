@@ -495,7 +495,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `media_gone` | A miss: the Media record isn't in CollectionSpace (404 on the light check) |
 | `media_deleted` | A miss: the Media record is soft-deleted |
 | `no_file` | A miss: the Media record exists, but CollectionSpace has no such file or size (404) |
-| `cspace_unavailable` | A miss: CollectionSpace didn't answer, or answered 429, 502, 503 or 504 after the retries, or the file broke off part-way |
+| `cspace_unavailable` | A miss: CollectionSpace didn't answer, or answered 429, 502, 503 or 504 after the retries, or the file broke off part-way or took longer than the limit on a whole fetch |
 | `cspace_refused` | A miss: CollectionSpace answered 401 or 403, or Serena has no account for the museum, or no answer it can read: a problem with Serena's account or configuration |
 | `cspace_error` | A miss: CollectionSpace answered any other unexpected status (a 500 included, which isn't retried): a problem with that record or file. In UC Berkeley's QA instances, a 500 for a file usually means its file isn't in QA's storage (seen November 5, 2026). Split from `cspace_refused` on November 6, 2026, so that its alarm stays for the account |
 | `wrong_content_type` | A miss: a content type the kind doesn't allow, or a "PDF" without `%PDF-` in its first 1024 bytes |
@@ -1288,6 +1288,14 @@ October 14, 2026, D166 to D173, Richard's idea; they replace the upload decided 
   5 seconds to connect and 60 seconds between bytes (not for a whole file). Retries, 2 by default with backoff of 0.5
   and 1 second, are for transient failures only: no answer, 429, 502, 503 and 504. Any other status, a 401 included,
   isn't retried. After the last retry the call fails as CollectionSpace unavailable.
+- **A limit on the whole fetch.** Since the read timeout counts only the wait between bytes, a file that arrives
+  slowly but steadily is stopped once its fetch has run 600 seconds (`SERENA_CSPACE_FETCH_MAX_SECONDS`), so it can't
+  hold one of the museum's CollectionSpace calls, local disk and the file's lock indefinitely. 600 seconds is twice
+  the front door's 300, so a large original the visitor gave up on still finishes (see Waiting on a large fetch), and
+  allows the largest size limit, 1 GB, at about 1.7 MB a second. The request gets `cspace_unavailable`, so it counts
+  toward the CollectionSpace unavailable alarm and isn't remembered: the next request tries again. The log says
+  `refused: too slow`, with the seconds and bytes so far, and the local file is deleted. (Decided December 12, 2026,
+  MON-35.)
 - **Concurrency limit.** A cap on simultaneous calls per museum, per task (`SERENA_CSPACE_CONCURRENCY`, 4 by default),
   with no shared state. Tasks times the cap
   stays within what Lyrasis agrees to. Decided October 8, 2026; to revisit once Lyrasis confirms (a per-second rate

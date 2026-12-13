@@ -128,7 +128,8 @@ def is_pdf(path: str) -> bool:
 class Fetcher:
     def __init__(self, clients: CSpaceClients, s3: Any, buckets: dict[str, str], museum_settings: MuseumSettings,
                  store: Store, *, fetch_dir: str | None = None, free_margin_mb: int = 1024,
-                 failure_seconds: float = 600.0, clock: Callable[[], float] = time.monotonic,
+                 failure_seconds: float = 600.0, max_seconds: float = 600.0,
+                 clock: Callable[[], float] = time.monotonic,
                  disk_free: Callable[[str], int] | None = None,
                  now: Callable[[], datetime] = lambda: datetime.now(UTC)):
         self.clients = clients
@@ -139,6 +140,7 @@ class Fetcher:
         self.fetch_dir = fetch_dir or tempfile.gettempdir()
         self.free_margin = free_margin_mb * MB
         self.failure_seconds = failure_seconds
+        self.max_seconds = max_seconds  # the longest one fetch may run, start to end (MON-35)
         self.clock = clock
         self.disk_free = disk_free or (lambda path: shutil.disk_usage(path).free)
         self.now = now  # the time a remembered failure is written with, for Media look up (MON-64)
@@ -259,8 +261,13 @@ class Fetcher:
 
     def _download(self, client: Any, media_csid: str, derivative: str | None, kind: str, limit: int, out: Any,
                   context: dict[str, Any], details: Details | None = None) -> tuple[str, int, str] | Reason:
-        """Streams the file to `out`, hashing and counting it. Returns (sha256, size, content type) or a reason."""
+        """Streams the file to `out`, hashing and counting it. Returns (sha256, size, content type) or a reason.
+
+        The read timeout counts only the wait between bytes, so a file that arrives slowly but steadily is stopped
+        once the fetch has run `max_seconds` (MON-35): `cspace_unavailable`, not remembered, so the next request
+        tries again. The caller removes what was written."""
         asked = time.monotonic()
+        deadline = self.clock() + self.max_seconds
         try:
             with client.fetch(media_csid, derivative) as fetched:
                 if fetched.status == 404:
@@ -283,6 +290,10 @@ class Fetcher:
                     return Reason.TOO_LARGE
                 digest, size = hashlib.sha256(), 0
                 for chunk in fetched.chunks():
+                    if self.clock() > deadline:
+                        log.warning("refused: too slow", extra={**context, "size": size,
+                                                                "seconds": round(time.monotonic() - asked, 3)})
+                        return Reason.CSPACE_UNAVAILABLE
                     size += len(chunk)
                     if size > limit:
                         log.info("refused: too large", extra={**context, "size": f">{limit}"})
