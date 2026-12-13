@@ -7,7 +7,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     cspace_concurrency: int = 4
     cspace_connect_timeout_seconds: float = 5.0
     cspace_read_timeout_seconds: float = 60.0  # between bytes, not for a whole file
+    # The longest one fetch of a file may run (MON-35, decided December 12, 2026): twice the front door's 300 seconds,
+    # so a large original the visitor gave up on still finishes, but a file that trickles in can't hold a slot forever.
+    cspace_fetch_max_seconds: float = Field(default=600.0, gt=0)
     cspace_retries: int = 2  # for transient failures only: no answer, 429, 502, 503, 504
     # Every museum's CollectionSpace is the simulator (the fakecspace package): the local stack, or an AWS environment
     # with simulated_cspace. The admin app's Manual refresh then offers an ETL list made from the simulator's records.

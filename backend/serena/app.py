@@ -91,7 +91,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, uns
     app.state.fetcher = Fetcher(
         CSpaceClients(settings, secret_cache, cspace_http), s3, settings.buckets, app.state.museum_settings, store,
         fetch_dir=settings.fetch_dir, free_margin_mb=settings.fetch_free_margin_mb,
-        failure_seconds=settings.fetch_failure_memory_seconds)
+        failure_seconds=settings.fetch_failure_memory_seconds, max_seconds=settings.cspace_fetch_max_seconds)
     for key, configured in museums.items():
         if configured.signed_access_kinds and key not in settings.signing_key_secret_ids:
             log.warning("no signing key secret for a museum with signed access: its restricted files aren't served",
