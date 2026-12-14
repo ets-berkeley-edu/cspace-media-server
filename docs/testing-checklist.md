@@ -4953,27 +4953,28 @@ test (`admin/src/__tests__/requests.test.ts`) checks each case; this checks it i
 ## 87. The AWS tests serve a SERENA-TEST record on ucb-qa (10 minutes; after merging the pull request)
 
 What it checks: on QA, T95 to T98 (a file request's signed address, its delivery and CloudFront's cache, a bad
-signature refused, the bucket only through CloudFront) take SERENA-TEST-001's Medium as their sample, not the first
+signature refused, the bucket only through CloudFront), T101 (Past requests lists it as served, a cache hit) and T102
+(Media look up says served and cached) take SERENA-TEST-001's Medium as their sample, not the first
 public image in Serena's servable list: that is a production PAHMA QA Blob, which has no file in PAHMA QA, so they
 failed at its redirect to the unavailable image (December 14, 2026, on ucb-qa at 6c2cbcc: `5 failed, 6 passed,
-8 skipped`, T90 for the alert email and T95 to T98). Elsewhere they keep the servable list's sample. Nothing is
+8 skipped`, T90 for the alert email and T95 to T98; once T95 to T98 passed, T101 and T102 failed the same way). Elsewhere they keep the servable list's sample. Nothing is
 deployed for this: the change is only in the tests.
 
 - [ ] **1. Without the script's path, the four skip.** Signed in to QA's AWS account (`aws sso login --sso-session
   berkeley`), from the repository:
 
   ```bash
-  cd <your clone> && SERENADE_ADMIN_USER=<a PAHMA admin> ./serena aws test --env ucb-qa -k "t95 or t96 or t97 or t98"
+  cd <your clone> && SERENADE_ADMIN_USER=<a PAHMA admin> ./serena aws test --env ucb-qa -k "t95 or t96 or t97 or t98 or t101 or t102"
   ```
 
-  Expected: `4 skipped`, each saying to set `SERENADE_TEST_MEDIA_SCRIPT` (run with `-rs` to see the reasons).
+  Expected: `6 skipped`, each saying to set `SERENADE_TEST_MEDIA_SCRIPT` (run with `-rs` to see the reasons).
 - [ ] **2. With it, they pass.**
 
   ```bash
   cd <your clone> && SERENADE_ADMIN_USER=<a PAHMA admin> SERENADE_TEST_MEDIA_SCRIPT=<absolute path to make-test-media.py> ./serena aws test --env ucb-qa
   ```
 
-  Expected: T95 to T98 pass. Every other test as before: T90 fails until the alert email is confirmed
+  Expected: T95 to T98, T101 and T102 pass (T101 waits up to 5 minutes for Logs Insights). Every other test as before: T90 fails until the alert email is confirmed
   (`./serena aws confirm-alerts --env ucb-qa`). If T95 still gets `…/pahma/unavailable.svg`, look up `<001>` in
   **Media look up**: an uncached Medium whose file PAHMA QA lost (found December 7, 2026) gets `cspace error` until
   its file is uploaded again and the next ETL run lists it; the synthetic-record tests (section 63) need the same.

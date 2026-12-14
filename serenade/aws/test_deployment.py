@@ -260,14 +260,14 @@ def test_t100_the_header_and_past_refreshes(driver: WebDriver, base_url: str, ta
 
 @pytest.mark.after("test_t96_the_signed_address_delivers_the_file")
 def test_t101_past_requests_reads_cloudwatch(driver: WebDriver, base_url: str, target: Target,
-                                             admin: tuple[str, str], sample: str) -> None:
+                                             admin: tuple[str, str], served_sample: str) -> None:
     """Checklist section 24, step 5; section 25, step 5: Past requests (CloudWatch Logs Insights) lists the sample's
     requests as served, the last from the stored copy (cache "hit"). The log reaches Logs Insights within a few
     minutes."""
-    get(sample)  # one more, certainly a hit: T96 stored it
+    get(served_sample)  # one more, certainly a hit: T96 stored it
     signed_in(driver, base_url, target, admin)
     page = RequestsPage(driver, base_url)
-    path = sample.removeprefix(target.url)
+    path = served_sample.removeprefix(target.url)
 
     def listed() -> None:
         page.open_page(target.museum)
@@ -280,11 +280,11 @@ def test_t101_past_requests_reads_cloudwatch(driver: WebDriver, base_url: str, t
 
 @pytest.mark.after("test_t96_the_signed_address_delivers_the_file")
 def test_t102_media_look_up_says_served_and_cached(driver: WebDriver, base_url: str, target: Target,
-                                                   admin: tuple[str, str], sample: str) -> None:
+                                                   admin: tuple[str, str], served_sample: str) -> None:
     """Checklist section 24, step 6: Media look up says served, with the size cached."""
     signed_in(driver, base_url, target, admin)
     page = LookUpPage(driver, base_url)
-    page.look_up(target.museum, sample.removeprefix(target.url))
+    page.look_up(target.museum, served_sample.removeprefix(target.url))
     assert page.wait_for_text(page.VERDICT, "Served", timeout=30).text.startswith("Served")
     assert "Serena has a cached copy" in page.text_of(page.NEXT)
 

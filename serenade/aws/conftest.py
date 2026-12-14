@@ -77,9 +77,10 @@ def sample(target: Target, request: pytest.FixtureRequest) -> str:
 
 @pytest.fixture(scope="session")
 def served_sample(target: Target, sample: str) -> str:
-    """An image Serena serves a file for, as its address (T95 to T98). On QA, PAHMA QA's production Blobs have no files,
-    so the sample from ./serena aws list gets the unavailable image: there it's SERENA-TEST-001's Medium, read from
-    make-test-media.py's out/ (SERENADE_TEST_MEDIA_SCRIPT, as for --synthetic). Elsewhere, the sample."""
+    """An image Serena serves a file for, as its address (T95 to T98, T101, T102). On QA, PAHMA QA's production Blobs
+    have no files, so the sample from ./serena aws list gets the unavailable image: there it's SERENA-TEST-001's
+    Medium, read from make-test-media.py's out/ (SERENADE_TEST_MEDIA_SCRIPT, as for --synthetic). Elsewhere, the
+    sample."""
     if target.env not in QA_ENVS or target.simulated:
         return sample
     script = Path(os.environ.get("SERENADE_TEST_MEDIA_SCRIPT", ""))
