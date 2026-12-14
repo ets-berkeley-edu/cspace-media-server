@@ -6,6 +6,7 @@ run locally (serenade/conftest.py: collect_ignore)."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -14,6 +15,9 @@ from serenade.aws.target import Target, fake_etl, from_environment, serena_aws
 from serenade.secret import Secret
 
 TARGET = from_environment()
+# QA, where PAHMA QA's production Blobs have no files: a file is served there only for a record made in QA.
+QA_ENVS = ("ucb-qa", "ucb-stage2")
+QA_SAMPLE = 1  # SERENA-TEST-001: a public JPEG never changed, whose Medium the synthetic tests serve every run
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -69,3 +73,21 @@ def sample(target: Target, request: pytest.FixtureRequest) -> str:
         if words and words[0] == "image" and words[1] == "public":
             return words[-1]
     pytest.skip(f"Serena has no public image for {target.museum} yet")
+
+
+@pytest.fixture(scope="session")
+def served_sample(target: Target, sample: str) -> str:
+    """An image Serena serves a file for, as its address (T95 to T98). On QA, PAHMA QA's production Blobs have no files,
+    so the sample from ./serena aws list gets the unavailable image: there it's SERENA-TEST-001's Medium, read from
+    make-test-media.py's out/ (SERENADE_TEST_MEDIA_SCRIPT, as for --synthetic). Elsewhere, the sample."""
+    if target.env not in QA_ENVS or target.simulated:
+        return sample
+    script = Path(os.environ.get("SERENADE_TEST_MEDIA_SCRIPT", ""))
+    if not script.is_absolute() or not script.is_file():
+        pytest.skip(f"on {target.env} a file is served only for a SERENA-TEST record: set SERENADE_TEST_MEDIA_SCRIPT "
+                    "to make-test-media.py's absolute path")
+    if target.museum != "pahma":
+        pytest.skip(f"the SERENA-TEST records are PAHMA's, and {target.env}'s first museum is {target.museum}")
+    from serenade.qa.records import record  # only here: it reads make-test-media.py's out/
+    blob = record(QA_SAMPLE).blob
+    return f"{target.url}/{target.museum}/imageserver/blobs/{blob}/derivatives/Medium/content"

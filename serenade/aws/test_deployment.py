@@ -119,18 +119,18 @@ def test_t94_a_failed_refresh_sends_nothing(target: Target) -> None:
 
 # ---- what Serena serves through CloudFront (plain HTTP) -------------------------------------------------------------
 
-def test_t95_a_file_request_redirects_to_a_signed_address(target: Target, sample: str) -> None:
+def test_t95_a_file_request_redirects_to_a_signed_address(target: Target, served_sample: str) -> None:
     """Checklist section 24, step 6; section 25, step 6.1: a 302 to a signed address, kept 15 to 30 minutes."""
-    answer = get(sample)
+    answer = get(served_sample)
     signed_address(answer, target)
     assert 900 <= max_age(answer) <= 1800, answer.header("Cache-Control")
 
 
-def test_t96_the_signed_address_delivers_the_file(target: Target, sample: str) -> None:
+def test_t96_the_signed_address_delivers_the_file(target: Target, served_sample: str) -> None:
     """Checklist section 25, steps 5 and 6.3: the image itself, then again from CloudFront's cache (the signature
     isn't part of the cache key, D197). Its file was fetched and stored in the museum's bucket. A distribution created
     minutes ago may miss more than once before it hits (seen October 29, 2026), so the repeat is tried for a minute."""
-    signed = signed_address(get(sample), target)
+    signed = signed_address(get(served_sample), target)
 
     def delivered() -> Answer:
         answer = get(signed)
@@ -148,9 +148,9 @@ def test_t96_the_signed_address_delivers_the_file(target: Target, sample: str) -
     eventually(from_the_cache, seconds=60, every=5)
 
 
-def test_t97_a_bad_or_missing_signature_is_refused(target: Target, sample: str) -> None:
+def test_t97_a_bad_or_missing_signature_is_refused(target: Target, served_sample: str) -> None:
     """Checklist section 25, step 7."""
-    signed = signed_address(get(sample), target)
+    signed = signed_address(get(served_sample), target)
     signature = re.search(r"Signature=([^&]+)", signed)
     assert signature
     value = signature.group(1)
@@ -160,10 +160,10 @@ def test_t97_a_bad_or_missing_signature_is_refused(target: Target, sample: str) 
     assert get(signed.split("?")[0]).status == 403
 
 
-def test_t98_the_bucket_only_through_cloudfront(target: Target, sample: str) -> None:
+def test_t98_the_bucket_only_through_cloudfront(target: Target, served_sample: str) -> None:
     """Checklist section 25, step 8 (D196): the bucket refuses a direct request, and only /<museum>/objects/… goes to
     it (anything else under the museum is Serena's plain-text 404)."""
-    found = SIGNED.search(signed_address(get(sample), target))
+    found = SIGNED.search(signed_address(get(served_sample), target))
     assert found
     region = os.environ["AWS_REGION"]
     direct = get(f"https://{target.bucket}.s3.{region}.amazonaws.com/objects/{found.group('sha')}")
