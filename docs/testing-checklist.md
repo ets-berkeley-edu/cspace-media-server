@@ -4639,7 +4639,7 @@ list update (about 22:00 to 22:15 Pacific).
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
 
-## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11)
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; steps 6 and 7 on ucb-prod December 15)
 
 What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
 QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
@@ -4720,7 +4720,7 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   Serena step run by hand on its server uploaded PAHMA's whole list, 969,419 rows, far over the Common rule set's 8 KB
   body limit; refresh `pahma-2026-12-10-1` passed and updated. The night's run passed too: refresh `pahma-2026-12-10-2`, its list (969,419 rows, 64,368,356
   bytes) received 2026-12-11 06:06:34 UTC, check passed (nothing changed), updated.)
-- [ ] **6. The plan on ucb-prod.**
+- [x] **6. The plan on ucb-prod.**
 
   ```bash
   cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-prod 2>&1 | tfsummary
@@ -4733,14 +4733,23 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   web ACL, and AWS WAF refused: it stopped there with `WAFAssociatedItemException`, after the image, the new table,
   CORS and the alert subscription were applied, and with Serena's old WAF rules still in place. The `removed` block in
   `deploy/terraform/modules/waf/waf.tf` fixes it; the next plan has only the WAF's two lines above and the new image.)
-- [ ] **7. Deploy ucb-prod.** Only after step 3 (production takes only a commit already deployed to `ucb-qa`). Actions ›
+  (December 15, 2026, at f0ab6dc, the plan job of the deploy pipeline's run: 4 to add, 3 to change, 2 to destroy. The
+  web ACL updated in place to Ops's rules and the Apache IP set no longer managed, as expected; besides those and the
+  new image (the web and worker task definitions replaced, their services updated), the alert email's subscription
+  created, since the earlier one was no longer in AWS, and the new dashboard (`serena-prod`, D328). Before approving,
+  the build role's third deployer policy part, `pipeline-ucb-prod-build-3`, was checked to have both `WafOpsIpSets`
+  and `Dashboard`, so step 1 is done for production.)
+- [x] **7. Deploy ucb-prod.** Only after step 3 (production takes only a commit already deployed to `ucb-qa`). Actions ›
   Deploy › Run workflow, from `main`, with `ucb-prod`, approved by Ops:
 
   ```bash
   cd <your clone> && ghwatch deploy.yml
   ```
 
-  Expected: the same plan as step 6, applied.
+  Expected: the same plan as step 6, applied. (December 15, 2026: approved and applied, the run's three jobs passing.
+  Afterwards production's web ACL, read with `aws wafv2 get-web-acl`, was the same as QA's but for its name: the same
+  rules in the same order, the same three Ops IP sets, a capacity of 1,280, and the URI path and query string
+  redacted in its logs.)
 - [ ] **8. Production still serves.** Open a few PAHMA images in PAHMA's production portal, and from off campus:
 
   ```bash
