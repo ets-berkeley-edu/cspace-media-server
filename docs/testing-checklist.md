@@ -4639,7 +4639,7 @@ list update (about 22:00 to 22:15 Pacific).
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
 
-## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; steps 6 to 9 (step 8 but for its off-campus check) on ucb-prod December 15; step 1 for both by December 15)
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; step 4's off-campus check December 15; steps 6 to 9 (step 8 but for its off-campus check) on ucb-prod December 15; step 1 for both by December 15)
 
 What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
 QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
@@ -4701,7 +4701,7 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   services, for the new image; the web ACL appeared only in Terraform's "changed outside of Terraform" note, Ops's
   console edits now matching the code. Approved and applied: 2 added, 2 changed, 2 destroyed; the web service settled
   in 2m26s, the worker in 3m58s.)
-- [ ] **4. QA still serves, and the Host check works.**
+- [x] **4. QA still serves, and the Host check works.**
 
   ```bash
   cd <your clone> && curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://<QA hostname>/pahma/imageserver/blobs/<record 001's Blob CSID>/derivatives/Medium/content
@@ -4717,7 +4717,11 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   expect the app's answer instead (`200`). A timeout means the load balancer doesn't admit your address (`OPEN_IMAGES`
   off): try from campus, where only the `200` is expected. (December 10, 2026, 16:32, from campus: record 001's Medium
   `302` to the files' CloudFront address, signed; the load balancer's own name `200`, since `allow-uc` comes first
-  for a campus address. The `403` from off campus, without the VPN, is still to check.)
+  for a campus address. The `403` from off campus, without the VPN, is still to check.) (December 15, 2026, off campus
+  and off the VPN, with QA's `OPEN_IMAGES` on: the load balancer's own name `403`, from `block-bogus-host`; and
+  `./serena aws test --env ucb-qa` T108 passed (`/health` `200`, `/etl/` and `/admin` the listener's `403`), as did T95
+  and T96 (a servable PAHMA Blob's signed `302`, then the file) and T106 and T107. From AWS CloudShell, an AWS
+  address, `/health` answered `200`: the anonymous IP list doesn't block AWS's own addresses.)
 - [x] **5. The ETL's upload on ucb-qa.** The next morning, the Refreshes page in QA's admin app shows the night's list
   update for PAHMA, passed and updated. A failed upload with `403` in the ETL's mail means blacklight-qa's address is
   no longer in Ops's `cspace_servers`. (December 10, 2026, 16:17, before step 3 and under the same rules: the ETL's
