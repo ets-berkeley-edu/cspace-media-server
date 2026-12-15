@@ -4639,7 +4639,7 @@ list update (about 22:00 to 22:15 Pacific).
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
 
-## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; steps 6 to 9 (step 8 but for its off-campus check) on ucb-prod December 15)
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; steps 6 to 9 (step 8 but for its off-campus check) on ucb-prod December 15; step 1 for both by December 15)
 
 What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
 QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
@@ -4658,7 +4658,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
 Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
 
-- [ ] **1. The deployer policy (Ops).** The deployer must be allowed to put Ops's IP sets in a web ACL (statement
+- [x] **1. The deployer policy (Ops).** The deployer must be allowed to put Ops's IP sets in a web ACL (statement
   `WafOpsIpSets`, the policy's last, in its third part; `deploy/iam/README.md`). Ops updates the third managed policy
   of `rtl-SerenaQaDeployer` from `deploy/iam/serena-deployer-policy.json`, then, as the account's administrator, runs
   the pipeline's Terraform for both environments, so their build roles get it too:
@@ -4674,7 +4674,11 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   Expected: each plan changes only the build role's third deployer policy part (`…-3`), in place. Without this step,
   the deploy in step 7 fails with `AccessDeniedException` on `UpdateWebACL`. (December 10, 2026: not done yet, and not
   needed for `ucb-qa`: its web ACL didn't change (steps 2 and 3), so its deploy made no WAF call. It's needed before
-  step 7, which rewrites production's web ACL.)
+  step 7, which rewrites production's web ACL.) (December 15, 2026: done for both, with MON-77's `Dashboard`
+  statement, which is in the same third part. Ops updated `SerenaQaDeployerPolicy-3` and ran the pipeline's Terraform
+  for both environments: QA's third part was already at 4,987 characters, and production's went from 4,801 to 4,987,
+  in place. Production's `pipeline-ucb-prod-build-3`, read with `aws iam get-policy-version`, has both `WafOpsIpSets`
+  and `Dashboard`, and step 7's apply updated the web ACL without an `AccessDeniedException`.)
 - [x] **2. The plan on ucb-qa.**
 
   ```bash
