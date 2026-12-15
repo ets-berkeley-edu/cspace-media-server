@@ -876,6 +876,18 @@
         "arn:aws:wafv2:us-west-2:*:regional/ipset/ucb-ipv6/*",
         "arn:aws:wafv2:us-west-2:*:regional/ipset/cspace_servers/*"
       ]
+    },
+    {
+      "Sid": "Dashboard",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:DeleteDashboards",
+        "cloudwatch:GetDashboard",
+        "cloudwatch:PutDashboard"
+      ],
+      "Resource": [
+        "arn:aws:cloudwatch::*:dashboard/serena-*"
+      ]
     }
   ]
 }

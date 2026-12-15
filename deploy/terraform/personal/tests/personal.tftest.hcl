@@ -114,6 +114,11 @@ run "names_and_sizes" {
     condition     = !contains(keys(module.core.test.alarms_enabled), "cspace-errors") && contains(keys(module.core.test.alarms_enabled), "cspace-refused")
     error_message = "No cspace-errors alarm without cspace_errors_alarm (production only, D317); its metric stays."
   }
+
+  assert {
+    condition     = module.core.test.dashboard.name == "serena-dev" && length(module.core.test.dashboard.alarms) == 6 && contains(module.core.test.dashboard.alarms, "arn:aws:cloudwatch:us-west-2:123456789012:alarm:serena-dev-web-5xx") && module.core.test.dashboard.metrics == 4
+    error_message = "The dashboard serena-<env> shows every alarm (the 5xx alarm too) and all four unserved metrics, cspace-errors' included (D328)."
+  }
 }
 
 run "cspace_errors_alarm" {
@@ -126,6 +131,11 @@ run "cspace_errors_alarm" {
   assert {
     condition     = length(module.core.test.alarms_enabled) == 6 && module.core.test.alarms_enabled["cspace-errors"]
     error_message = "cspace_errors_alarm (production, D317) adds the alarm on 20 or more cspace_error in 15 minutes."
+  }
+
+  assert {
+    condition     = length(module.core.test.dashboard.alarms) == 7 && contains(module.core.test.dashboard.alarms, "arn:aws:cloudwatch:us-west-2:123456789012:alarm:serena-dev-cspace-errors")
+    error_message = "The dashboard shows the cspace-errors alarm where there is one (D328)."
   }
 }
 

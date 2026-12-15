@@ -30,7 +30,7 @@ and alarms (pull request 18). The simulated CollectionSpace and the fake ETL, as
 | --- | --- |
 | `./serena aws deploy` | Builds the image (and, with the simulator, the simulator's image) and pushes it, then shows Terraform's plan and, after you type `yes`, applies it and waits until the app and the worker are running. Prints the address and saves it in `deploy/environments/<env>.url`. |
 | `./serena aws plan` | Shows what a deploy of the running image would change, without changing anything. |
-| `./serena aws status` | The address, the running tasks, the deployed image, the allowed addresses, whether files are delivered (and the trusted signing keys), the alert email and whether it's confirmed, the alarms (and any firing), and each museum with its server and whether each of its secrets is set. |
+| `./serena aws status` | The address, the running tasks, the deployed image, the allowed addresses, whether files are delivered (and the trusted signing keys), the alert email and whether it's confirmed, the alarms (and any firing), the dashboard's link, and each museum with its server and whether each of its secrets is set. |
 | `./serena aws url` | Prints the address. |
 | `./serena aws logs web` / `worker` / `devtools` | Follows a service's logs, starting with the last 30 minutes. `devtools` (the simulator and the fake ETL) only with the simulator. |
 | `./serena aws pause` / `resume` | Stops or starts every service to save money, and switches the alarms' emails off or on (D204). The data stays. Terraform shows the change and asks first. |
@@ -695,6 +695,9 @@ and production by the shared root (D302); within a root, only the settings diffe
   minutes; and, from metric filters on the app's log, 5 or more internal errors, any refusal by CollectionSpace (most
   often a changed password), or 20 or more fetches CollectionSpace didn't answer, each in 15 minutes. Paused, they
   send nothing.
+- **Dashboard (D328).** The CloudWatch dashboard `serena-<env>` (`dashboard.tf`): the alarms' states, then the app's
+  healthy tasks, its answers, the app's and the worker's CPU, and the unserved requests by reason. `./serena aws
+  status` prints its link.
 - **Logs.** `/serena/<env>/web`, `/worker` (and `/devtools`), kept 30 days, encrypted with the key. The load
   balancer's and CloudFront's access logs are off (design: Infrastructure and operations).
 - **IAM.** One role for the app and one for the worker, with only what each needs (`iam.tf` has the table), and one
@@ -749,7 +752,7 @@ After changing a `.tf` file: `terraform fmt -recursive deploy/terraform`. After 
 
 | State | Cost | Main items |
 | --- | --- | --- |
-| Running | About **$2.75 a day** (about $82 a month) | The app's task (about $31 a month, its extra storage included), the worker (about $14), the simulator (about $7), the load balancer (about $16), three public IPv4 addresses (about $11), the KMS key and secrets (about $2), six alarms (about $0.60). CloudFront, DynamoDB, S3, SNS and the logs cost cents at test volumes. |
+| Running | About **$2.75 a day** (about $82 a month) | The app's task (about $31 a month, its extra storage included), the worker (about $14), the simulator (about $7), the load balancer (about $16), three public IPv4 addresses (about $11), the KMS key and secrets (about $2), six alarms (about $0.60), the dashboard (free for an account's first three, then $3 a month). CloudFront, DynamoDB, S3, SNS and the logs cost cents at test volumes. |
 | Paused | About **$0.60 a day** | The load balancer, the key and the secrets still bill. |
 | Destroyed | Nothing | — |
 

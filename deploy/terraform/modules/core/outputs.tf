@@ -64,6 +64,11 @@ output "test" {
       { web-down = aws_cloudwatch_metric_alarm.web_down.actions_enabled, worker-down = aws_cloudwatch_metric_alarm.worker_down.actions_enabled },
     )
     unserved_patterns = { for k, f in aws_cloudwatch_log_metric_filter.unserved : k => f.pattern }
+    dashboard = {
+      name    = aws_cloudwatch_dashboard.main.dashboard_name
+      alarms  = local.dashboard_widgets[0].properties.alarms
+      metrics = length(local.dashboard_widgets[4].properties.metrics)
+    }
     etl_reader_policies = { for m, p in aws_secretsmanager_secret_policy.etl_reader : m => {
       policy = jsondecode(p.policy), block_public_policy = p.block_public_policy, secret = p.secret_arn
     } }

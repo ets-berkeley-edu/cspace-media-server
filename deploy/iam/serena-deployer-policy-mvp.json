@@ -542,6 +542,18 @@
         "servicediscovery:UpdateService"
       ],
       "Resource": "*"
+    },
+    {
+      "Sid": "Dashboard",
+      "Effect": "Allow",
+      "Action": [
+        "cloudwatch:DeleteDashboards",
+        "cloudwatch:GetDashboard",
+        "cloudwatch:PutDashboard"
+      ],
+      "Resource": [
+        "arn:aws:cloudwatch::*:dashboard/serena-*"
+      ]
     }
   ]
 }

@@ -4978,3 +4978,82 @@ deployed for this: the change is only in the tests.
   (`./serena aws confirm-alerts --env ucb-qa`). If T95 still gets `…/pahma/unavailable.svg`, look up `<001>` in
   **Media look up**: an uncached Medium whose file PAHMA QA lost (found December 7, 2026) gets `cspace error` until
   its file is uploaded again and the next ETL run lists it; the synthetic-record tests (section 63) need the same.
+
+## 88. The CloudWatch dashboard, on ucb-qa, then ucb-prod (30 minutes, plus Ops's policy update; after merging the pull request; MON-77)
+
+What it does: each environment gets a CloudWatch dashboard, `serena-<env>` (D328). At the top, an alarm widget
+shows the state of each of the environment's alarms (six in QA, seven in production, which also has `cspace-errors`).
+Below it are graphs of the app's healthy tasks, its answers (requests, 4xx, 5xx), the app's and the worker's CPU, and
+the unserved requests by reason. `./serena aws status` prints the dashboard's link. The dashboard only reads metrics
+and sends nothing. The deployer needs a new statement, `Dashboard`, the policy's last, in its third part
+(`deploy/iam/README.md`). Without it, the deploy fails to create the dashboard, and once the dashboard exists, a plan
+fails to read it.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged, with your
+`deploy/environments/ucb-qa.local.conf` and `ucb-prod.local.conf`. Run the commands signed in:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. The deployer policy (Ops).** Ops updates the third managed policy of `rtl-SerenaQaDeployer` (and of
+  production's deployer permission set) from `deploy/iam/serena-deployer-policy.json`. This is the same part that
+  section 83's step 1 changes (`WafOpsIpSets`), so a single update covers both. Then, as the account's administrator,
+  Ops runs the pipeline's Terraform for both environments, so that their build roles get the statement too:
+
+  ```bash
+  cd <your clone> && ./serena aws pipeline --env ucb-qa
+  ```
+
+  ```bash
+  cd <your clone> && ./serena aws pipeline --env ucb-prod
+  ```
+
+  Expected: each plan changes only the build role's third deployer policy part (`…-3`), in place.
+- [ ] **2. The plan on ucb-qa.**
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: one add, `module.core.aws_cloudwatch_dashboard.main`, and no change to any alarm. Other changes may come
+  from commits merged since QA's last deploy.
+- [ ] **3. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the apply succeeds and creates the dashboard. If it fails with `AccessDenied` on `cloudwatch:PutDashboard`,
+  the build role doesn't have step 1's statement yet.
+- [ ] **4. The status prints the link.**
+
+  ```bash
+  cd <your clone> && ./serena aws status --env ucb-qa
+  ```
+
+  Expected: after the `Alarms:` line, a line
+  `Dashboard: https://us-west-2.console.aws.amazon.com/cloudwatch/home?region=us-west-2#dashboards/dashboard/serena-qa`.
+- [ ] **5. The dashboard shows the alarms and the graphs.** Open that link, signed in to QA's AWS account.
+
+  Expected: the **Alarms** widget lists six alarms (`serena-qa-web-down`, `-worker-down`, `-web-5xx`,
+  `-internal-errors`, `-cspace-refused`, `-cspace-unavailable`), each with its state (normally OK). Below it:
+  - **Healthy app tasks** shows the app's task count (2 while QA runs).
+  - **App answers** and **CPU (%)** show lines for the last few hours.
+  - **Unserved requests, by reason** has four series. `cspace_error` usually has the most points in QA (PAHMA QA
+    lacks most production files), and it has no alarm there (D317).
+
+  A graph with no data in a quiet period is fine.
+- [ ] **6. A plan reads the dashboard with your own sign-in.**
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: no changes. An `AccessDenied` on `cloudwatch:GetDashboard` means your permission set doesn't have step 1's
+  statement yet.
+- [ ] **7. Production.** Run steps 2 to 6 with `ucb-prod`. The pipeline deploy of production is approved by a
+  reviewer, as usual.
+
+  Expected: the same results, with seven alarms in the widget (`serena-prod-cspace-errors` too), and the link ending
+  in `serena-prod`.

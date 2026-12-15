@@ -41,6 +41,8 @@ file Serena couldn't check.
 - **`./serena aws status --env <env>`**: the running tasks, the image, image delivery, the alert email's subscription,
   the alarms and any firing, each museum's secrets (set or NOT SET) and the ETL server's role that reads its token (if one does),
   and whether the pipeline deploys the environment.
+- **The dashboard** `serena-<env>` (CloudWatch › Dashboards; `status` prints its link): the alarms' states, and graphs
+  of the app's healthy tasks, its answers, CPU and the unserved requests by reason.
 - **`./serena aws settings show --env <env>`**: the environment's settings, which a pipeline environment reads from
   SSM Parameter Store, not from the files on your computer (D273). It marks any the files there disagree with.
 - **`./serena aws logs web --env <env>`** (or `worker`): the last 30 minutes, then follows. Logs carry no personal
