@@ -3,8 +3,9 @@
 
 They run in this order (D222 to D231): the environment's status, the fake ETL's refreshes, then what Serena serves
 through CloudFront (plain HTTP), the admin app (Selenium), a recall that's cancelled at the end, and last, the logs'
-permission errors. What they change they undo (D227): the refreshes (personal-dev only) and the recall. Against a real
-CollectionSpace only the tests that look run (conftest.py). Never: a deploy, pause, cdn-key, a setting or an alarm."""
+permission errors. What they change they undo (D227): the refreshes (with the simulator only) and the recall. Against a
+real CollectionSpace only the tests that look run, except on QA against PAHMA QA, where the recall runs too, on
+SERENA-TEST-001 (conftest.py; decided December 15, 2026). Never: a deploy, pause, cdn-key, a setting or an alarm."""
 from __future__ import annotations
 
 import os
@@ -92,6 +93,7 @@ def test_t91_health_and_the_running_commit(target: Target) -> None:
 
 # ---- the fake ETL's refreshes (personal-dev) ------------------------------------------------------------------------
 
+@pytest.mark.simulator
 @pytest.mark.changes
 def test_t92_a_daily_refresh_by_the_fake_etl(refresh: dict[str, Any]) -> None:
     """Checklist section 24, step 3; section 25, step 4; section 27, step 3 (the fake ETL runs from the devtools
@@ -100,6 +102,7 @@ def test_t92_a_daily_refresh_by_the_fake_etl(refresh: dict[str, Any]) -> None:
     assert refresh["samples"].get("image"), refresh
 
 
+@pytest.mark.simulator
 @pytest.mark.changes
 @pytest.mark.after("test_t92_a_daily_refresh_by_the_fake_etl")
 def test_t93_the_same_refresh_again_changes_nothing(target: Target) -> None:
@@ -109,6 +112,7 @@ def test_t93_the_same_refresh_again_changes_nothing(target: Target) -> None:
     assert (again["update"]["written"], again["update"]["deleted"]) == (0, 0), again["update"]
 
 
+@pytest.mark.simulator
 @pytest.mark.changes
 @pytest.mark.after("test_t92_a_daily_refresh_by_the_fake_etl")
 def test_t94_a_failed_refresh_sends_nothing(target: Target) -> None:
@@ -289,29 +293,29 @@ def test_t102_media_look_up_says_served_and_cached(driver: WebDriver, base_url: 
     assert "Serena has a cached copy" in page.text_of(page.NEXT)
 
 
-# ---- a recall, then cancelled (personal-dev, D227) ------------------------------------------------------------------
+# ---- a recall, then cancelled (D227; on QA too, against PAHMA QA) ----------------------------------------------------
 
 @pytest.mark.changes
 @pytest.mark.after("test_t95_a_file_request_redirects_to_a_signed_address")
 def test_t103_a_recall_stops_the_address_but_not_a_signed_one(driver: WebDriver, base_url: str, target: Target,
-                                                              admin: tuple[str, str], sample: str) -> None:
+                                                              admin: tuple[str, str], served_sample: str) -> None:
     """Checklist section 24, step 7; section 25, step 10: the recall's preview names one Media record; then the
     address gets the unavailable image at once, while a signed address handed out before keeps working."""
-    signed = signed_address(get(sample), target)
+    signed = signed_address(get(served_sample), target)
     signed_in(driver, base_url, target, admin)
     page = RecallsPage(driver, base_url)
-    page.preview(target.museum, sample)
+    page.preview(target.museum, served_sample)
     assert page.count(page.SUMMARY_ROWS) == 1, "the preview doesn't name exactly one Media record"
     page.type(page.REASON, RECALL_REASON)
     page.click(page.CONFIRM)
     page.wait_for(page.row_with("active-recalls", RECALL_REASON), timeout=30)
-    eventually(lambda: unavailable(get(sample), target))
+    eventually(lambda: unavailable(get(served_sample), target))
     assert get(signed).status == 200, "a signed address handed out before the recall stopped working"
 
 
 @pytest.mark.changes
 def test_t104_cancelling_the_recall_serves_it_again(driver: WebDriver, base_url: str, target: Target,
-                                                    admin: tuple[str, str], sample: str) -> None:
+                                                    admin: tuple[str, str], served_sample: str) -> None:
     """Checklist section 24, step 7; section 25, step 10.4. Puts the sample back as it started. It runs whenever T103
     made its recall, even if T103 then failed, so the run never leaves the recall in place."""
     signed_in(driver, base_url, target, admin)
@@ -323,7 +327,7 @@ def test_t104_cancelling_the_recall_serves_it_again(driver: WebDriver, base_url:
         pytest.skip("T103 made no recall")
     page.cancel(target.museum, RECALL_REASON, CANCEL_REASON)
     assert "Cancelled" in page.wait_for(page.row_with("ended-recalls", CANCEL_REASON), timeout=30).text
-    eventually(lambda: signed_address(get(sample), target))
+    eventually(lambda: signed_address(get(served_sample), target))
     audit = AuditLogPage(driver, base_url)
     audit.open_page(target.museum)
     audit.wait_for(audit.entry("recall", RECALL_REASON))
