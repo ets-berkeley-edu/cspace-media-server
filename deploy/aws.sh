@@ -1574,11 +1574,15 @@ secret_line() {  # secret_line LABEL ID FIX
   esac
 }
 
-alert_subscription() {  # confirmed, pending or none: the alert topic's email subscription
-  local topic arn
-  topic="$(applied alert_topic_arn)"
-  [ -n "$topic" ] || { echo none; return 0; }
-  arn="$(aws_ sns list-subscriptions-by-topic --topic-arn "$topic" --query 'Subscriptions[0].SubscriptionArn' --output text 2>/dev/null || true)"
+alert_subscription() {  # confirmed, pending or none: the alert topic's subscription for the deployed alert email.
+  # Only that address's: after ALERT_EMAIL changes, the old address's subscription can stay on the topic, pending for
+  # up to 3 days, and must not hide the new one's state (nor, once confirmed elsewhere, stand in for it).
+  local topic email arn
+  topic="$(applied alert_topic_arn)" email="$(applied alert_email)"
+  [ -n "$topic" ] && [ -n "$email" ] || { echo none; return 0; }
+  case "$email" in *"'"*|*\\*) echo none; return 0 ;; esac   # not an address the query below can quote
+  arn="$(aws_ sns list-subscriptions-by-topic --topic-arn "$topic" \
+    --query "Subscriptions[?Endpoint=='$email'].SubscriptionArn | [0]" --output text 2>/dev/null || true)"
   case "$arn" in arn:*) echo confirmed ;; PendingConfirmation) echo pending ;; *) echo none ;; esac
 }
 
