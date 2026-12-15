@@ -4639,7 +4639,7 @@ list update (about 22:00 to 22:15 Pacific).
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
 
-## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; steps 6 and 7 on ucb-prod December 15)
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; steps 6, 7 and 8 (but for its off-campus check) on ucb-prod December 15)
 
 What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
 QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
@@ -4750,7 +4750,7 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   Afterwards production's web ACL, read with `aws wafv2 get-web-acl`, was the same as QA's but for its name: the same
   rules in the same order, the same three Ops IP sets, a capacity of 1,280, and the URI path and query string
   redacted in its logs.)
-- [ ] **8. Production still serves.** Open a few PAHMA images in PAHMA's production portal, and from off campus:
+- [x] **8. Production still serves.** Open a few PAHMA images in PAHMA's production portal, and from off campus:
 
   ```bash
   cd <your clone> && curl -s -o /dev/null -w '%{http_code}\n' https://<production hostname>/health
@@ -4760,6 +4760,13 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   commercial VPN or a cloud server gets a `403` from WAF instead of the image. WAF's sampled requests in the console
   (web ACL `serena-prod`, the rule `AWS-AWSManagedRulesAnonymousIpList`) show how many are blocked; tell Ops if it's
   more than a few.
+  (December 15, 2026, from campus, after step 7: `/health` `200`; PAHMA Blob `8a1da80a-cec3-45ec-b59d`'s Medium a
+  `302` to the files' CloudFront address, signed, and followed, `200 image/jpeg`, 93,216 bytes; a CSID that doesn't
+  exist, the unavailable image, `image/svg+xml`, 1,312 bytes. From off campus `/health` timed out (`000`): production
+  has `OPEN_IMAGES=false` until PAHMA's production redirect (MON-33), so the load balancer admits only its lists, all
+  of them in Ops's IP sets, and `allow-uc` passes them before any other rule. The portal still shows the legacy
+  imageserver's images, so it tells nothing about Serena yet. The off-campus check, and the anonymous IP list's effect
+  on visitors, wait for `OPEN_IMAGES=true`.)
 - [ ] **9. Delete the old Apache IP set.** Terraform left it in AWS (step 6). In the AWS console, signed in to
   production's account: **AWS WAF › IP sets**, region **US West (Oregon)**, open `serena-prod-apache`. Expected: its
   **Associated AWS resources** (or web ACLs) list is empty, since the web ACL now uses only Ops's IP sets. Then
