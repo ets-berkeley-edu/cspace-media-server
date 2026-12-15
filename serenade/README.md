@@ -99,10 +99,15 @@ October 21, 2026): T90 to T108, from the checklist's AWS sections (24, 25 and 27
   look up; a recall stopping an address but not a signed one; and last, no permission errors in the logs. The deploy,
   plans, emails, `cdn-key`, a second network, pause and destroy stay in the checklist, by hand.
 - **What it changes, it undoes** (D227): with the simulator, the fake ETL's refreshes (the simulator's synthetic
-  records) and a recall that T104 cancels, even when T103 failed after making it. Never a setting, key, alarm or
+  records); and, with the simulator or on PAHMA QA, a recall that T104 cancels, even when T103 failed after making it. Never a setting, key, alarm or
   pause.
 - **A real CollectionSpace (QA):** only the tests that look run; those marked `changes` or `simulator` are skipped
-  (D224), and the sample image comes from `./serena aws list`. On QA (`ucb-qa`, `ucb-stage2`), PAHMA QA's production
+  (D224), and the sample image comes from `./serena aws list`. **Except on QA against PAHMA QA** (decided December 15,
+  2026): there the `changes` tests run too, once `./serena aws status` shows PAHMA's CollectionSpace is
+  `https://pahma.qa.collectionspace.org`, so T103 recalls SERENA-TEST-001 and T104 cancels the recall. The fake ETL's
+  tests (T92 to T94, marked `simulator` too) still skip: QA has no fake ETL, and its servable list is the real ETL's.
+  Don't run `./serena aws test` while a `--synthetic` run is going: both use 001.
+  On QA (`ucb-qa`, `ucb-stage2`), PAHMA QA's production
   Blobs have no files, so T95 to T98, T101 and T102, which need a file served, use SERENA-TEST-001's Medium instead (a public JPEG
   never changed, which the synthetic-record tests serve every run), read from make-test-media.py's `out/`: set
   `SERENADE_TEST_MEDIA_SCRIPT` as for `--synthetic`, or those six skip (decided December 14, 2026). Set

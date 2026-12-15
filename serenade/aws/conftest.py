@@ -6,6 +6,7 @@ run locally (serenade/conftest.py: collect_ignore)."""
 from __future__ import annotations
 
 import os
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -18,19 +19,33 @@ TARGET = from_environment()
 # QA, where PAHMA QA's production Blobs have no files: a file is served there only for a record made in QA.
 QA_ENVS = ("ucb-qa", "ucb-stage2")
 QA_SAMPLE = 1  # SERENA-TEST-001: a public JPEG never changed, whose Medium the synthetic tests serve every run
+PAHMA_QA = "https://pahma.qa.collectionspace.org"  # the only real CollectionSpace the `changes` tests may run against
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "changes: changes the environment and undoes it; personal-dev only (D227)")
+    config.addinivalue_line("markers", "changes: changes the environment and undoes it; with the simulator, or on QA "
+                            "against PAHMA QA (D227; decided December 15, 2026)")
     config.addinivalue_line("markers", "simulator: needs the simulated CollectionSpace and the fake ETL")
 
 
+@cache
+def on_pahma_qa() -> bool:
+    """QA, testing PAHMA, whose CollectionSpace is PAHMA QA by its deployed settings (./serena aws status): there the
+    `changes` tests run too (decided December 15, 2026). Any other real CollectionSpace stays look-only (D224)."""
+    if TARGET.simulated or TARGET.env not in QA_ENVS or TARGET.museum != "pahma":
+        return False
+    return any(line.strip() == f"pahma: {PAHMA_QA}" for line in serena_aws("status").splitlines())
+
+
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    # Against a real CollectionSpace (QA), only the tests that look (D224, D227).
-    if not TARGET.simulated:
-        for marker in ("changes", "simulator"):
-            if item.get_closest_marker(marker):
-                pytest.skip(f"'{TARGET.env}' uses a real CollectionSpace: look-only tests only")
+    # Against a real CollectionSpace, only the tests that look (D224, D227), except on PAHMA QA, where the `changes`
+    # tests run too. The `simulator` tests need the simulator and the fake ETL, which a real CollectionSpace never has.
+    if TARGET.simulated:
+        return
+    if item.get_closest_marker("simulator"):
+        pytest.skip(f"'{TARGET.env}' uses a real CollectionSpace: no simulator or fake ETL")
+    if item.get_closest_marker("changes") and not on_pahma_qa():
+        pytest.skip(f"'{TARGET.env}' uses a real CollectionSpace other than PAHMA QA: look-only tests only")
 
 
 @pytest.fixture(scope="session")

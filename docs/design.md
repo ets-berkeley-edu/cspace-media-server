@@ -1769,7 +1769,8 @@ their hashed names, with no CDN (D296).
   objects), run with `./serena ui` against the local stack and the simulator's synthetic accounts (decided October
   10, 2026). Not in CI yet. A second set, `serenade/aws/`, checks a deployed environment after a deploy or resume
   (`./serena aws test`, D222 to D231): what Serena serves through CloudFront, the admin app, a recall it cancels and
-  the logs' permission errors; against a real CollectionSpace only the tests that look. Run by hand, signed in, never
+  the logs' permission errors; against a real CollectionSpace only the tests that look, except on QA against PAHMA
+  QA, where the recall and its cancellation run too, on SERENA-TEST-001 (decided December 15, 2026). Run by hand, signed in, never
   in CI. A third, `serenade/qa/`, automates the testing checklist's section 63 on QA (`ucb-qa`; `ucb-stage2` until it's
   retired) against PAHMA QA's
   synthetic records (`./serena aws test --synthetic`, decided November 6, 2026): unlike the AWS tests it changes
