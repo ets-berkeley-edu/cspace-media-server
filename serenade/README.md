@@ -102,7 +102,11 @@ October 21, 2026): T90 to T108, from the checklist's AWS sections (24, 25 and 27
   records) and a recall that T104 cancels, even when T103 failed after making it. Never a setting, key, alarm or
   pause.
 - **A real CollectionSpace (QA):** only the tests that look run; those marked `changes` or `simulator` are skipped
-  (D224), and the sample image comes from `./serena aws list`. Set `SERENADE_ADMIN_USER` to a museum admin's username;
+  (D224), and the sample image comes from `./serena aws list`. On QA (`ucb-qa`, `ucb-stage2`), PAHMA QA's production
+  Blobs have no files, so T95 to T98, T101 and T102, which need a file served, use SERENA-TEST-001's Medium instead (a public JPEG
+  never changed, which the synthetic-record tests serve every run), read from make-test-media.py's `out/`: set
+  `SERENADE_TEST_MEDIA_SCRIPT` as for `--synthetic`, or those six skip (decided December 14, 2026). Set
+  `SERENADE_ADMIN_USER` to a museum admin's username;
   `./serena aws test` asks for the password (D228), which isn't shown or saved. With the simulator it's `admin`/`admin`.
 - **Read-only AWS calls** (D231) use the AWS CLI with the environment's profile: `logs filter-log-events` for T105.
 
