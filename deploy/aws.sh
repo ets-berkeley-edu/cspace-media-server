@@ -1650,6 +1650,7 @@ status() {
   local firing
   firing="$(aws_ cloudwatch describe-alarms --alarm-name-prefix "$NAME-" --state-value ALARM --query 'MetricAlarms[].AlarmName' --output text 2>/dev/null || true)"
   [ "$(was_running)" = true ] && echo "Alarms: on${firing:+; firing: $firing}" || echo "Alarms: off while paused"
+  echo "Dashboard: https://$AWS_REGION.console.aws.amazon.com/cloudwatch/home?region=$AWS_REGION#dashboards/dashboard/$NAME"
   deployed="$(applied museums)"   # what was deployed; the settings may have changed since
   echo "Museums:"
   for museum in $(museum_names "${deployed:-$MUSEUMS}"); do

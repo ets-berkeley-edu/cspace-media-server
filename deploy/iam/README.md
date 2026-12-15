@@ -32,6 +32,13 @@ ACL allows Ops's own IP sets (`ucb-ipv4`, `ucb-ipv6`, `cspace_servers`) before a
 actions on those three sets, by name, and nothing else on them: it can't change, tag or delete them. The statement is
 the policy's last, so adding it moved no other statement between parts; only the third part changed.
 
+**The dashboard** (`Dashboard`, D328, decided December 14, 2026). Each environment has a CloudWatch dashboard,
+`serena-<env>`. The deployer may create, read and delete dashboards named `serena-*` only
+(`cloudwatch:PutDashboard`, `GetDashboard`, `DeleteDashboards`); a dashboard's ARN has no region. The statement is
+now the policy's last, after `WafOpsIpSets`, so only the third part changed (and, in stage 1's policy, only its
+second part). Until a permission set has it, a deploy fails to create the dashboard, and once it exists a plan fails
+to read it.
+
 ## Where the policies can't be narrower
 
 - CloudFront origin access controls, key groups, public keys, response headers policies and functions (and, in the
