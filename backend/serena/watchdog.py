@@ -9,7 +9,7 @@ saving included), and raises an alert when, for a museum:
   the step fails: see Watchdog.raise_failure);
 - it hasn't had a servability update in 24 hours. Only for a museum that has had one: before its first servability
   update, a museum has nothing to be late with;
-- its last servability update's servable list lists its placeholder image, but no Media record is named for it, so the
+- its last servability update's servable list lists its placeholder image, but no source is chosen for it (D329), so the
   public sees Serena's generic picture (decided October 14, 2026, D173): once per refresh date.
 
 Every alert is raised on every pass while it holds and recorded once (see alerts.py)."""
@@ -131,11 +131,11 @@ class Watchdog:
             museum = self.museums[tenant]
             blob = museum.placeholder_blob_csid
             if (blob and self.store is not None and self.store.servability(tenant, blob) is not None
-                    and self.museum_settings.get(museum).placeholder_media_csid is None):
+                    and self.museum_settings.get(museum).placeholder is None):
                 found.append(Alert(tenant, updated.refresh_date, Kind.PLACEHOLDER_NOT_SET, updated.refresh_id,
                                    f"Refresh {updated.refresh_id}'s ETL list lists {museum.name}'s placeholder "
-                                   f"image (Blob {blob}), but no Media record is named for it, so the public sees "
-                                   "Serena's generic picture. Name the record on the Settings page."))
+                                   f"image (Blob {blob}), but no picture is chosen for it, so the public sees "
+                                   "Serena's generic picture. Choose one on the Settings page."))
         for alert in found:
             self.alerts.raise_(alert)
         return found

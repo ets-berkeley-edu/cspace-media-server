@@ -13,12 +13,20 @@ servability table doesn't know, and to show a thumbnail of a file Serena hasn't 
     GET /cspace-services/blobs/<csid>                                              whether a Blob exists
     GET /cspace-services/media?as=media_common:blobCsid="<csid>"                   the Media record of a Blob
 
+For a museum's placeholder image only, when an admin chose a Blob as its source (D330): a Blob may have no Media record
+to go through, as PAHMA's placeholder has none.
+
+    GET /cspace-services/blobs/<blob CSID>                                         whether it exists, its workflow state
+    GET /cspace-services/blobs/<blob CSID>/content                                 the original file
+    GET /cspace-services/blobs/<blob CSID>/derivatives/<derivative>/content        a derivative
+
 Media look up (design: Admin web app, Media look up; D139) reads the same Media record for what CollectionSpace says
 now: whether it exists, its Blob, when it last changed and the museum's lookup fields.
 
 One pooled HTTP session per museum per task, HTTP Basic with the museum's read-only service account (its password
 read from Secrets Manager, never logged), timeouts, retries for transient failures only, and a cap on simultaneous
-calls per museum per task. A fetch never names a Blob CSID: the Media service returns the record's current file."""
+calls per museum per task. Any other fetch never names a Blob CSID: the Media service returns the record's current
+file."""
 from __future__ import annotations
 
 import hashlib
@@ -177,7 +185,14 @@ class CSpaceClient:
     def media_state(self, media_csid: str) -> MediaState:
         """The light check (design: The steps, step 4): whether the Media record exists and isn't soft-deleted.
         Its blobCsid is never read."""
-        path = f"/media/{media_csid}"
+        return self._state(f"/media/{media_csid}")
+
+    def blob_state(self, blob_csid: str) -> MediaState:
+        """The light check for a placeholder image chosen by Blob CSID (D330): the Blob exists and isn't
+        soft-deleted."""
+        return self._state(f"/blobs/{blob_csid}")
+
+    def _state(self, path: str) -> MediaState:
         with self.slots:
             response = self._send(path, stream=False)
         if response.status_code == 404:
@@ -268,8 +283,17 @@ class CSpaceClient:
     def fetch(self, media_csid: str, derivative: str | None) -> Iterator[Fetched]:
         """The Media record's current file: the original (derivative None) or a derivative. Holds a slot while the
         file is read. The caller checks the status and content type."""
-        tail = f"derivatives/{derivative}/content" if derivative else "content"
-        path = f"/media/{media_csid}/blob/{tail}"
+        with self._file(f"/media/{media_csid}/blob/{_tail(derivative)}") as fetched:
+            yield fetched
+
+    @contextmanager
+    def fetch_blob(self, blob_csid: str, derivative: str | None) -> Iterator[Fetched]:
+        """A Blob's file, as fetch(): for a placeholder image chosen by Blob CSID only (D330)."""
+        with self._file(f"/blobs/{blob_csid}/{_tail(derivative)}") as fetched:
+            yield fetched
+
+    @contextmanager
+    def _file(self, path: str) -> Iterator[Fetched]:
         with self.slots:
             response = self._send(path, stream=True)
             try:
@@ -279,6 +303,10 @@ class CSpaceClient:
                               int(length) if length and length.isdigit() else None, response)
             finally:
                 response.close()
+
+
+def _tail(derivative: str | None) -> str:
+    return f"derivatives/{derivative}/content" if derivative else "content"
 
 
 def _local(tag: str) -> str:

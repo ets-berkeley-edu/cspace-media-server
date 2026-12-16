@@ -20,7 +20,7 @@ from .audit import Action, Audit
 from .csid import is_csid
 from .cspace.clients import CSpaceClients
 from .lookup import LookupProblem, explain
-from .museum import Museum
+from .museum import Museum, StartingSettings
 from .museum_settings import MuseumSettings
 from .refreshes import Refreshes
 from .store import Recall, Store
@@ -184,7 +184,7 @@ def create_router() -> APIRouter:
                 obj = t.s3.get_object(Bucket=t.buckets[museum.key], Key=entry.key)
                 return StreamingResponse(obj["Body"].iter_chunks(), media_type=entry.content_type,
                                          headers=PREVIEW_HEADERS)
-        return _from_collectionspace(t, museum.key, media_csid, derivative, limit)
+        return _from_collectionspace(t.cspace, museum.key, media_csid, derivative, limit)
 
     @router.get("/blobs/{blob_csid}/preview")
     def blob_preview(request: Request, session: SignedIn, t: Recalls_, blob_csid: MediaCsid,
@@ -217,7 +217,7 @@ def create_router() -> APIRouter:
                                      headers=PREVIEW_HEADERS)
         media = record.media_csid if record else None
         if blob_csid == museum.placeholder_blob_csid:
-            media = t.museum_settings.get(museum).placeholder_media_csid  # the record named for it (D166), if any
+            return placeholder_preview(t.cspace, t.s3, t.buckets, museum, t.museum_settings.get(museum), derivative)
         if record is None and media is None and t.cspace is not None:
             try:
                 media = t.cspace.get(museum.key).media_of_blob(blob_csid)
@@ -225,14 +225,11 @@ def create_router() -> APIRouter:
                 log.warning("no preview from CollectionSpace", extra={"museum": museum.key,
                                                                        "error": type(error).__name__})
                 raise HTTPException(404, NO_CACHE_CSPACE_DOWN) from error
-        if media is None and blob_csid == museum.placeholder_blob_csid:
-            raise HTTPException(404, "Nothing to show: no Media record is named for the placeholder image on the "
-                                     "Settings page, so the public sees Serena's generic picture.")
         if media is None:
             raise HTTPException(404, "Nothing to show: Serena has no cached copy, and CollectionSpace has no file "
                                      "with this CSID.")
         limit = t.museum_settings.get(museum).size_limit_mb.get(kind or "image", 0) * 1024 * 1024  # type: ignore[call-overload]
-        return _from_collectionspace(t, museum.key, media, derivative, limit)
+        return _from_collectionspace(t.cspace, museum.key, media, derivative, limit)
 
     @router.get("/lookup")
     def lookup(request: Request, session: SignedIn, t: Recalls_,
@@ -241,21 +238,40 @@ def create_router() -> APIRouter:
         museum = museum_of(request, session.tenant)
         try:
             return explain(museum, q, t.store, t.refreshes, t.cspace.get(museum.key) if t.cspace else None,
-                           services(request).museums, t.museum_settings.get(museum).placeholder_media_csid, t.clock())
+                           services(request).museums, t.museum_settings.get(museum).placeholder, t.clock())
         except LookupProblem as problem:
             raise HTTPException(422, str(problem)) from problem
 
     return router
 
 
-def _from_collectionspace(t: RecallServices, tenant: str, media_csid: str, derivative: str | None,
-                          limit: int) -> Response:
-    if t.cspace is None:
+def placeholder_preview(cspace: CSpaceClients | None, s3: Any, buckets: dict[str, str], museum: Museum,
+                        settings: StartingSettings, derivative: str | None) -> Response:
+    """The museum's placeholder image from where it's chosen to come (D329), for a size Serena has no cached copy of: an
+    uploaded image's kept copy, or the file from CollectionSpace."""
+    source = settings.placeholder
+    if source is None:
+        raise HTTPException(404, "Nothing to show: no picture is chosen for the placeholder image on the Settings "
+                                 "page, so the public sees Serena's generic picture.")
+    if source.upload is not None:
+        obj = s3.get_object(Bucket=buckets[museum.key], Key=source.upload.kept_key)
+        return StreamingResponse(obj["Body"].iter_chunks(), media_type=source.upload.content_type,
+                                 headers=PREVIEW_HEADERS)
+    return _from_collectionspace(cspace, museum.key, source.csid or "", derivative,
+                                 settings.size_limit_mb["image"] * 1024 * 1024, by_blob=source.kind == "blob")
+
+
+def _from_collectionspace(cspace: CSpaceClients | None, tenant: str, csid: str, derivative: str | None,
+                          limit: int, by_blob: bool = False) -> Response:
+    """`csid`: a Media CSID, or with `by_blob` the Blob CSID chosen for the placeholder image (D330)."""
+    if cspace is None:
         raise HTTPException(404, "Nothing to show: Serena has no cached copy, and CollectionSpace isn't "
                                  "configured here.")
     stack = contextlib.ExitStack()
     try:
-        fetched = stack.enter_context(t.cspace.get(tenant).fetch(media_csid, derivative))
+        client = cspace.get(tenant)
+        fetched = stack.enter_context(client.fetch_blob(csid, derivative) if by_blob
+                                      else client.fetch(csid, derivative))
     except Exception as error:
         stack.close()
         log.warning("no preview from CollectionSpace", extra={"museum": tenant, "error": type(error).__name__})

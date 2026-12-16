@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from . import tables
-from .museum import SERVED_KINDS, Museum
+from .museum import SERVED_KINDS, Museum, PlaceholderSource
 from .paths import BlobRequest, MediaRequest
 from .signed_links import Verdict
 from .store import ServabilityRecord, Store
@@ -31,13 +31,13 @@ class Decision:
 
 
 def decide(museum: Museum, request: BlobRequest, store: Store,
-           vouch: Callable[[], Verdict] | None = None, placeholder_media: str | None = None) -> Decision:
+           vouch: Callable[[], Verdict] | None = None, placeholder: PlaceholderSource | None = None) -> Decision:
     """`vouch` checks the request's signed link (design: Signed links); it's called only for a restricted Blob of a
     kind the museum allows signed access to. A valid link lets the rest of the checks run, so a recall still wins.
 
-    `placeholder_media` is the Media record an admin named for the museum's placeholder image (D166): its files are
-    served for the placeholder's Blob, which the servable list lists without a Media CSID. Without one, the placeholder
-    gets Serena's generic picture (D168)."""
+    `placeholder` is where an admin said the museum's placeholder image comes from (D166, D329): a Media record, a Blob
+    or an uploaded image, served for the placeholder's Blob, which the servable list lists without a Media CSID. Without
+    one, the placeholder gets Serena's generic picture (D168)."""
     record = store.servability(museum.key, request.blob_csid)
     if record is None:
         return Decision(Reason.NOT_LISTED)
@@ -60,10 +60,15 @@ def decide(museum: Museum, request: BlobRequest, store: Store,
         if recall is not None:
             return Decision(Reason.RECALLED, record)
     if request.blob_csid == museum.placeholder_blob_csid:
-        if placeholder_media is None:
+        if placeholder is None:
             return Decision(Reason.PLACEHOLDER_NOT_SET, record)
-        record = replace(record, media_csid=placeholder_media)  # fetched through the named Media record
+        record = placeholder_record(record, placeholder)
     return Decision(None, record, signed_kid)
+
+
+def placeholder_record(record: ServabilityRecord, source: PlaceholderSource) -> ServabilityRecord:
+    """The placeholder's record, fetched from where an admin said (D329)."""
+    return replace(record, media_csid=source.csid if source.kind == "media" else None, placeholder=source)
 
 
 def listed_blobs(store: Store, tenant: str, media_csid: str) -> list[str]:

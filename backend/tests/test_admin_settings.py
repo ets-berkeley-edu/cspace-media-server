@@ -53,7 +53,7 @@ def test_the_settings_and_their_default_values(client: TestClient) -> None:
     assert list(settings) == ["watchdog_deadline", "etl_poll_interval_seconds", "etl_step_timeout_seconds",
                               "delta_threshold_percent", "size_limit_mb.image", "size_limit_mb.card",
                               "size_limit_mb.3D", "size_limit_mb.pdf", "size_limit_mb.audio", "audit_retention_days",
-                              "placeholder_media_csid"]
+                              "placeholder_image"]
     assert settings["watchdog_deadline"] == {"name": "watchdog_deadline", "group": "watchdog",
                                              "label": "Deadline for today's refresh (HH:MM, Pacific)",
                                              "value": "08:00", "default": "08:00", "changed": False,
@@ -61,9 +61,9 @@ def test_the_settings_and_their_default_values(client: TestClient) -> None:
     # What each value must be, from StartingSettings' bounds, for the admin app to check on Save (D219).
     assert [(settings[n]["kind"], settings[n]["min"], settings[n]["max"]) for n in
             ("etl_poll_interval_seconds", "etl_step_timeout_seconds", "delta_threshold_percent", "size_limit_mb.pdf",
-             "audit_retention_days", "placeholder_media_csid")] == [
+             "audit_retention_days", "placeholder_image")] == [
         ("whole", 5, 300), ("whole", 60, 7200), ("number", 0.1, 100), ("whole", 1, 2048), ("choice", None, None),
-        ("csid", None, None)]
+        ("placeholder", None, None)]
     assert [c["days"] for c in body["audit_retention_choices"]] == [90, 183, 365, 548, 730, 1095]
     # The size limits name each kind as people read it: "catalog card", not the raw "card" (D151).
     assert [settings[f"size_limit_mb.{kind}"]["label"] for kind in ("image", "card", "3D", "pdf", "audio")] == [

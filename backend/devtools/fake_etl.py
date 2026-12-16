@@ -70,6 +70,9 @@ def tsv(listed: list[tuple[str, str, str, str]]) -> bytes:
 
 # A synthetic Media record holding the placeholder image's Blob, for an admin to name on the Settings page (D166).
 PLACEHOLDER_MEDIA = "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a"
+# A synthetic Blob that no Media record holds, without Small or FullHD, as PAHMA's older images are (its real
+# placeholder is one), for an admin to choose by Blob CSID (D330, D333).
+PLACEHOLDER_OLD_BLOB = "8d7c6b5a-4938-4271-8f6e"
 
 
 def parse_sizes(spec: str) -> list[str]:
@@ -98,6 +101,10 @@ def add_to_simulator(cspace: httpx.Client, listed: list[tuple[str, str, str, str
         elif bands and n < len(bands) and kind in ("image", "card"):
             record["band"] = bands[n]
         cspace.post("/_fake/media", json=record).raise_for_status()
+        if not media:
+            old = {"csid": PLACEHOLDER_OLD_BLOB, "band": "100KB",
+                   "files": ["content", "Thumbnail", "Medium", "OriginalJpeg"]}
+            cspace.post("/_fake/blobs", json={**old, **({"museum": museum} if museum else {})}).raise_for_status()
 
 
 def _call(response: httpx.Response) -> dict[str, Any]:

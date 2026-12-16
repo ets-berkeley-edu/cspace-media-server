@@ -9,6 +9,7 @@ import boto3
 
 from . import tables
 from .config import Settings
+from .museum import PlaceholderSource
 
 
 @dataclass(frozen=True)
@@ -18,6 +19,8 @@ class ServabilityRecord:
     media_csid: str | None  # None only for the museum's placeholder image
     kind: str
     access: str
+    # Set by servability.decide for the museum's placeholder image: where its files come from (D329). Not stored.
+    placeholder: PlaceholderSource | None = None
 
 
 @dataclass(frozen=True)
