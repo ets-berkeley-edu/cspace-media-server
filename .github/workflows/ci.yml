@@ -152,6 +152,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
+      # Docker Hub can refuse GitHub's shared runners (429, or a rejected sign-in: December 16, 2026), and so can ECR
+      # Public (October 2026). Docker asks Google's public mirror of Docker Hub first, and Docker Hub itself only for
+      # what the mirror lacks. The images' names stay the same, so nothing changes outside this job.
+      - name: Pull Docker Hub's images through Google's mirror
+        run: |
+          conf=/etc/docker/daemon.json
+          { sudo cat "$conf" 2>/dev/null || echo '{}'; } |
+            jq '."registry-mirrors" = ["https://mirror.gcr.io"]' > "$RUNNER_TEMP/daemon.json"
+          sudo install -D -m 644 "$RUNNER_TEMP/daemon.json" "$conf"
+          sudo systemctl restart docker
       - name: Start the stack
         run: ./serena up
       - name: Smoke test

@@ -1484,9 +1484,9 @@ deploy() {
     devtools_image="$(tf registry output -raw devtools_repository_url):$tag"
     echo "== 2/3 The simulator's and fake ETL's image $devtools_image (linux/arm64)"
     # The base image from ECR Public's copy of the Docker official image, as deploy/Dockerfile's (no Docker Hub limits
-    # on a shared address). Here only: CI and the local stack build backend/Dockerfile from Docker Hub, since ECR
-    # Public refuses GitHub's shared runners ("429 Data limit exceeded"). A named build context replaces the image
-    # its FROM names, so the Dockerfile (and Dependabot's updates to it) stays as it is.
+    # on a shared address). Here only: CI and the local stack build backend/Dockerfile from Docker Hub (CI through
+    # Google's mirror of it), since ECR Public refuses GitHub's shared runners ("429 Data limit exceeded"). A named
+    # build context replaces the image its FROM names, so the Dockerfile (and Dependabot's updates to it) stays as it is.
     docker build --pull --platform linux/arm64 --build-context "$(devtools_base)" \
       -f backend/Dockerfile -t "$devtools_image" backend
     docker push "$devtools_image"
