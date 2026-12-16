@@ -15,7 +15,9 @@ class SettingsPage(Page):
     TITLE = by_id("page-title")
     CARDS = (By.XPATH, "//div[starts-with(@id, 'settings-') and contains(@class, 'v-card')]")
     ERROR = by_id("settings-error")  # a change Serena refused
+    NOTE = by_id("settings-note")  # what a change did that the admin should know
     PLACEHOLDER_THUMBNAIL = by_id("placeholder-thumbnail")
+    PLACEHOLDER_SOURCE = by_id("placeholder-source")  # where the placeholder image comes from (MON-81)
     # The Change / Use default dialog.
     VALUE = by_id("setting-value")
     VALUE_MESSAGES = messages_of("setting-value")
@@ -23,11 +25,21 @@ class SettingsPage(Page):
     REASON_MESSAGES = messages_of("reason")
     SAVE = by_id("save-setting")
     CANCEL = dialog_button("Cancel")
+    # The placeholder image's dialog: a CSID in VALUE, or an image file.
+    FILE = by_id("placeholder-file")
+    FILE_MESSAGES = messages_of("placeholder-file")
+    PREVIEW = (By.CSS_SELECTOR, "#placeholder-preview img")
 
     @staticmethod
     def row(name: str) -> Locator:
         """A setting's row by its name ("etl_step_timeout_seconds", "size_limit_mb.card"): label, value, default."""
         return by_id(f"setting-{name.replace('.', '-')}")
+
+    @staticmethod
+    def source(name: str) -> Locator:
+        """A source in the placeholder image's dialog ("media", "blob", "upload"), by its label: Vuetify hides the
+        radio button itself, so Selenium can't click it."""
+        return (By.CSS_SELECTOR, f"label[for='placeholder-{name}']")
 
     @staticmethod
     def card(group: str) -> Locator:
@@ -50,6 +62,14 @@ class SettingsPage(Page):
         """Change… with a value and a reason, then Save (the dialog closes when Serena answers)."""
         self.open_change(name)
         self.type(self.VALUE, value)
+        self.type(self.REASON, reason)
+        self.click(self.SAVE)
+
+    def choose_placeholder(self, source: str, csid: str, reason: str) -> None:
+        """Change… on the placeholder image: a Media record's or a Blob's CSID ("media", "blob"), then Save."""
+        self.open_change("placeholder_image")
+        self.click(self.source(source))
+        self.type(self.VALUE, csid)
         self.type(self.REASON, reason)
         self.click(self.SAVE)
 

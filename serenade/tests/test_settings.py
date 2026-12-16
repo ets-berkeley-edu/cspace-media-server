@@ -1,13 +1,17 @@
-"""Settings, checks T29 to T35 and T86 of the test inventory (serena-test-inventory.xlsx; docs/testing-checklist.md
-sections 15, 19, 21, 22 and 29).
+"""Settings, checks T29 to T35, T86, T156 and T157 of the test inventory (serena-test-inventory.xlsx;
+docs/testing-checklist.md sections 15, 19, 21, 22, 29 and 89).
 
 T29 to T34 use BAMPFA, the museum reserved for settings tests (the inventory's Data roles): each change is put back
-("Use default"), so they leave BAMPFA as they found it, apart from its audit entries and alerts. T35 names PAHMA's
-placeholder image's Media record and puts the default back at the end. They run after the PAHMA look up and recall
-tests (conftest.py's FILE_ORDER): T35 changes what a PAHMA request for the placeholder image gets while it runs."""
+("Use default"), so they leave BAMPFA as they found it, apart from its audit entries and alerts. T35, T156 and T157
+choose PAHMA's placeholder image (a Media record, a Blob, an uploaded image) and put the default back at the end. They
+run after the PAHMA look up and recall tests (conftest.py's FILE_ORDER): they change what a PAHMA request for the
+placeholder image gets while they run."""
 from __future__ import annotations
 
+import struct
+import zlib
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from selenium.webdriver.common.by import By
@@ -17,6 +21,7 @@ from serenade.dataset import MUSEUM, unknown_csid
 from serenade.pages.alerts_page import AlertsPage
 from serenade.pages.audit_log_page import AuditLogPage
 from serenade.pages.lookup_page import LookUpPage
+from serenade.pages.page import by_id
 from serenade.pages.settings_page import SettingsPage
 from serenade.pages.sign_in_page import SignInPage
 from serenade.stack import eventually, redirect_of
@@ -32,7 +37,7 @@ DEFAULTS = {
     "delta_threshold_percent": "5", "size_limit_mb.image": "500", "size_limit_mb.card": "500",
     "size_limit_mb.3D": "1024", "size_limit_mb.pdf": "200", "size_limit_mb.audio": "500",
     "audit_retention_days": "90 days",
-    "placeholder_media_csid": "none: the generic picture",
+    "placeholder_image": "none: the generic picture",
 }
 SIZE_LABELS = {
     "size_limit_mb.image": "Largest image file fetched (MB)",
@@ -45,7 +50,10 @@ SIZE_LABELS = {
 # (backend/devtools/fake_etl.py: PLACEHOLDER_MEDIA).
 PLACEHOLDER_BLOB = "59a733dd-d641-4e1a-8552"
 PLACEHOLDER_MEDIA = "9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a"
+# A synthetic Blob no Media record holds, with no Small or FullHD (PLACEHOLDER_OLD_BLOB in fake_etl.py).
+PLACEHOLDER_OLD_BLOB = "8d7c6b5a-4938-4271-8f6e"
 PLACEHOLDER_PATH = f"/{MUSEUM}/imageserver/blobs/{PLACEHOLDER_BLOB}/derivatives/Medium/content"
+PLACEHOLDER_SIZES = ("Thumbnail", "Small", "Medium", "FullHD")
 
 
 def settings_page(driver: WebDriver, base_url: str, museum: str = BAMPFA) -> SettingsPage:
@@ -186,6 +194,28 @@ def served() -> None:
     assert f"/local-cdn/{MUSEUM}/objects/" in redirect_of(PLACEHOLDER_PATH), "not served from the stored copy"
 
 
+def every_size_served() -> None:
+    for size in PLACEHOLDER_SIZES:
+        path = PLACEHOLDER_PATH.replace("/Medium/", f"/{size}/")
+        assert f"/local-cdn/{MUSEUM}/objects/" in redirect_of(path), f"{size} isn't served from a stored copy"
+
+
+def back_to_the_default(page: SettingsPage, test: str) -> None:
+    page.open_page(MUSEUM)
+    if "changed" in page.cells("placeholder_image")[2]:
+        page.use_default("placeholder_image", f"serenade {test}: back to the default")
+
+
+def a_png(path: Path, width: int, height: int) -> Path:
+    """A plain blue PNG, written without an image library."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + bytes((40, 70, 110)) * width) * height
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return path
+
+
 def test_t35_the_placeholder_images_media_record(driver: WebDriver, base_url: str) -> None:
     """Checklist section 22; section 19 (the placeholder image). PAHMA's setting, put back to the default at the end
     (saving the record takes a few seconds: Serena fetches every size)."""
@@ -197,20 +227,81 @@ def test_t35_the_placeholder_images_media_record(driver: WebDriver, base_url: st
     assert look_up.text_of(look_up.VERDICT).startswith("Not served: Serena's generic picture instead")
     # An unknown CSID is refused in the dialog, which stays open.
     page.open_page(MUSEUM)
-    page.change("placeholder_media_csid", unknown_csid(35), "serenade T35: an unknown record")
+    page.choose_placeholder("media", unknown_csid(35), "serenade T35: an unknown record")
     page.wait_for_text(page.VALUE_MESSAGES, "CollectionSpace has no Media record with this CSID.", timeout=30)
     page.click(page.CANCEL)
     page.wait_until_gone(page.SAVE)
-    # The synthetic record: named with its thumbnail, and its picture served.
+    # The synthetic record: chosen with its thumbnail, and its picture served.
     try:
-        page.change("placeholder_media_csid", PLACEHOLDER_MEDIA, "serenade T35: the synthetic record")
+        page.choose_placeholder("media", PLACEHOLDER_MEDIA, "serenade T35: the synthetic record")
         page.wait_until_gone(page.SAVE, timeout=60)
-        assert page.cells("placeholder_media_csid")[1].startswith(PLACEHOLDER_MEDIA)
-        page.wait_for_picture((By.ID, "placeholder-thumbnail"))
-        eventually(served)
+        source = page.text_of(page.PLACEHOLDER_SOURCE)
+        assert source.startswith("Media record") and PLACEHOLDER_MEDIA in source, source
+        page.wait_for_picture(page.PLACEHOLDER_THUMBNAIL)
+        eventually(every_size_served)
     finally:
-        page.open_page(MUSEUM)
-        if "changed" in page.cells("placeholder_media_csid")[2]:
-            page.use_default("placeholder_media_csid", "serenade T35: back to the default")
+        back_to_the_default(page, "T35")
     eventually(generic_picture)
-    assert page.cells("placeholder_media_csid")[1:] == ["none: the generic picture", "default value"]
+    assert page.cells("placeholder_image")[1:] == ["none: the generic picture", "default value"]
+
+
+def test_t156_the_placeholder_image_from_a_blob(driver: WebDriver, base_url: str) -> None:
+    """Checklist section 89 (MON-81). A Blob with no Media record and no Small or FullHD in CollectionSpace: Serena
+    makes those two, says so, and warns that it isn't the Blob the ETL lists. An unknown Blob is refused, and the
+    picture in use stays."""
+    page = settings_page(driver, base_url, MUSEUM)
+    page.open_page(MUSEUM)
+    try:
+        page.choose_placeholder("blob", PLACEHOLDER_OLD_BLOB, "serenade T156: a Blob with no Media record")
+        page.wait_until_gone(page.SAVE, timeout=60)
+        assert page.text_of(page.NOTE).startswith("CollectionSpace has no Small or FullHD"), page.text_of(page.NOTE)
+        assert "isn't the one the ETL lists" in page.text_of(by_id("settings-warning"))
+        source = page.text_of(page.PLACEHOLDER_SOURCE)
+        assert source.startswith("Blob") and PLACEHOLDER_OLD_BLOB in source, source
+        page.wait_for_picture(page.PLACEHOLDER_THUMBNAIL)
+        eventually(every_size_served)
+        before = redirect_of(PLACEHOLDER_PATH).split("?")[0]
+        page.choose_placeholder("blob", unknown_csid(156), "serenade T156: an unknown Blob")
+        page.wait_for_text(page.VALUE_MESSAGES, "CollectionSpace has no Blob with this CSID.", timeout=30)
+        page.click(page.CANCEL)
+        page.wait_until_gone(page.SAVE)
+        assert redirect_of(PLACEHOLDER_PATH).split("?")[0] == before, "a refused Blob changed the picture"
+    finally:
+        back_to_the_default(page, "T156")
+    eventually(generic_picture)
+
+
+def test_t157_an_uploaded_placeholder_image(driver: WebDriver, base_url: str, tmp_path: Path) -> None:
+    """Checklist section 89 (MON-81). An uploaded PNG is shown before it's saved, then served in every size. Choosing a
+    Media record replaces it. A file that isn't an image is refused, and the picture in use stays."""
+    page = settings_page(driver, base_url, MUSEUM)
+    page.open_page(MUSEUM)
+    try:
+        page.open_change("placeholder_image")
+        page.click(page.source("upload"))
+        broken = tmp_path / "broken.png"
+        broken.write_bytes(b"not an image")
+        page.choose_file(page.FILE, str(broken))
+        page.type(page.REASON, "serenade T157: an uploaded image")
+        page.click(page.SAVE)
+        page.wait_for_text(page.FILE_MESSAGES, "JPEG or a PNG", timeout=30)
+        page.choose_file(page.FILE, str(a_png(tmp_path / "restricted.png", 1200, 800)))
+        page.wait_for_picture(page.PREVIEW)
+        page.click(page.SAVE)
+        page.wait_until_gone(page.SAVE, timeout=60)
+        source = page.text_of(page.PLACEHOLDER_SOURCE)
+        assert source.startswith("Uploaded image") and "restricted.png" in source, source
+        assert "PNG, 1,200 \u00d7 800 pixels" in source, source
+        page.wait_for_picture(page.PLACEHOLDER_THUMBNAIL)
+        eventually(every_size_served)
+        uploaded = redirect_of(PLACEHOLDER_PATH).split("?")[0]
+        page.choose_placeholder("media", PLACEHOLDER_MEDIA, "serenade T157: a Media record in its place")
+        page.wait_until_gone(page.SAVE, timeout=60)
+
+        def replaced() -> None:
+            served()
+            assert redirect_of(PLACEHOLDER_PATH).split("?")[0] != uploaded, "still the uploaded image"
+        eventually(replaced)
+    finally:
+        back_to_the_default(page, "T157")
+    eventually(generic_picture)

@@ -92,7 +92,7 @@ class Serena:
         assert a.header("Cache-Control") == "no-store", f"{sent.path}: {a.header('Cache-Control')}"
 
     def generic_placeholder(self, sent: Sent) -> None:
-        """The generic placeholder picture: the placeholder image with no Media record named (D168)."""
+        """The generic placeholder picture: the placeholder image with no picture chosen for it (D168)."""
         a = sent.answer
         assert a.status == 302, f"{sent.path}: {a.status}, not 302"
         expected = f"{self.target.files_url}/default/placeholder.svg"
@@ -210,6 +210,12 @@ class Admin:
 
     def change(self, name: str, value: Any, reason: str) -> dict[str, Any]:
         answer: dict[str, Any] = self.call("PUT", f"/settings/{name}", {"value": value, "reason": reason})
+        return answer
+
+    def choose_placeholder(self, source: str, csid: str, reason: str) -> dict[str, Any]:
+        """The placeholder image from a Media record ("media") or a Blob ("blob")."""
+        answer: dict[str, Any] = self.call("PUT", "/settings/placeholder_image",
+                                           {"source": source, "csid": csid, "reason": reason})
         return answer
 
     def use_default(self, name: str, reason: str) -> None:

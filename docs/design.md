@@ -28,7 +28,8 @@ Key decisions:
   API, after the Solr refresh, so on a good day both describe the same data. If Serena's part fails, the ETL job
   carries on and an admin brings Serena up to date.
 - **Checked on every request.** Every request, cache hit or miss, goes through the servability check.
-- **All calls to CollectionSpace go through the Media service.** On a cache miss Serena checks that the Media
+- **Calls to CollectionSpace go through the Media service** (with one exception, a placeholder image an admin gives by
+  its Blob CSID, D330). On a cache miss Serena checks that the Media
   record exists and isn't deleted (the light check), then fetches the Media record's current file. It never compares
   Blob CSIDs.
 - **Fill on demand, keep forever.** The first request for a file fetches it from CollectionSpace with a read-only
@@ -438,8 +439,8 @@ sequenceDiagram
    the cache index. For a watermarking museum, make the watermarked copy, store it the same way and index it too.
 6. **Redirect.** Answer 302 with a CloudFront signed URL for the object.
 
-The museum's placeholder image is fetched the same way, through the Media record an admin names for it (see
-Placeholder image); until one is named, its requests get Serena's generic picture.
+The museum's placeholder image is served the same way, but from the source an admin chooses for it: a Media record, a
+Blob or an uploaded image (see Placeholder image). Until one is chosen, its requests get Serena's generic picture.
 
 ### After an image is replaced
 
@@ -490,7 +491,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `no_derivatives_for_kind` | A derivative of a 3D, PDF or audio Blob |
 | `original_not_served` | An image's or catalog card's original file, where the museum doesn't serve originals |
 | `recalled` | The Media record has an active recall in Serena |
-| `placeholder_not_set` | The museum's placeholder image while no Media record is named for it: Serena's generic picture, not the unavailable image |
+| `placeholder_not_set` | The museum's placeholder image while no picture is chosen for it: Serena's generic picture, not the unavailable image |
 | `watermark_not_built` | Temporary: a size the museum watermarks, until watermarking is built (pull request 16) |
 | `media_gone` | A miss: the Media record isn't in CollectionSpace (404 on the light check) |
 | `media_deleted` | A miss: the Media record is soft-deleted |
@@ -607,7 +608,7 @@ that reads from script gets the unavailable image rather than a CORS error. (Dec
 
 The unavailable image is distinct from the placeholder image, which is a real Blob in the public core that Serena
 serves like any other (see Placeholder image). Beside the unavailable images, `<base URL>/default/placeholder.svg` is
-Serena's generic "Image restricted" picture, for a placeholder image no Media record is named for (locally,
+Serena's generic "Image restricted" picture, for a placeholder image no picture is chosen for (locally,
 `/placeholder.svg`). Whether museums want a different unavailable image
 for "recalled" than for "not found" is an open question.
 
@@ -665,7 +666,7 @@ where the table is read as a list, a sort key:
 | Servability | `<tenant>#<blob CSID>` | | museum, Blob CSID, Media CSID, kind, access, and when the row was last written new or changed (`listed_at`, so a Media URL can pick the Blob listed most recently, D175); indexed by `<tenant>#<media CSID>` (`by_media`) and by museum (`by_tenant`, for the ETL list update) |
 | Recalls | `<tenant>#<media CSID>` | | indexed by museum (`by_tenant`, for the Recalls page and the ETL list update); the Blob CSID the Media record had when it was recalled; who, when, why; and, once an ETL list update has kept it because the same Blob is still listed as public, which refresh kept it (D119). A recall that ends is deleted; its history is in the audit log (see How a recall ends) |
 | Refreshes | `<tenant>` | `<refresh date>#<nnn>` (sorts by refresh date, then refresh) | refresh ID, refresh date, state, the upload (SHA-256, rows, size, S3 key), the ETL list check's result, the ETL list update's counts, an admin's override, a manual refresh's list (its refresh date, and the refresh an ETL list came with), the worker's claim (owner, heartbeat), an update's progress, timestamps, reasons |
-| Settings | `<tenant>` | | an admin's values (as JSON) for the watchdog deadline, ETL poll interval and step timeout, delta threshold, size limits, audit retention and the placeholder image's Media record (D169), over the starting values in configuration, and a version (each change is a conditional write on it, so two admins can't undo each other's change); a value outside the allowed bounds is refused, and one that isn't valid is ignored; each task reads them again after a minute |
+| Settings | `<tenant>` | | an admin's values (as JSON) for the watchdog deadline, ETL poll interval and step timeout, delta threshold, size limits, audit retention and where the placeholder image comes from (a Media CSID, a Blob CSID, or what an uploaded image is and its hash; D169, D329), over the starting values in configuration, and a version (each change is a conditional write on it, so two admins can't undo each other's change); a value outside the allowed bounds is refused, and one that isn't valid is ignored; each task reads them again after a minute |
 | Alerts | `<tenant>` | `<refresh date>#<kind>#<subject>` | kind, subject, message, created, emailed, acknowledged by and when; read by the admin app for its bell, banner and Alerts page |
 | Cache index | see Storage | | |
 | Audit log | `<tenant>` | `<time>#<admin>#<random>` (the random part keeps two actions in the same microsecond apart) | the admin action, its target, details (before and after, for a setting); kept for the museum's audit retention (90 days to start; an admin's setting: 90 days, or 6, 12, 18, 24 or 36 months), the worker removing older entries once a day by the setting then in force (decided October 12, 2026, D97, D98) |
@@ -1106,7 +1107,7 @@ Recalls raise their own alerts (see How a recall ends): an admin's recall, a rec
 CollectionSpace still has the file as public, an admin's release, and a notice when a refresh ended recalls.
 
 Once per refresh date, while the ETL list of the last ETL list update has a museum's placeholder image and no
-Media record is named for it, the watchdog raises "The placeholder image isn't set": the public sees Serena's generic
+picture is chosen for it (from any of the three sources, D329), the watchdog raises "The placeholder image isn't set": the public sees Serena's generic
 picture (decided October 14, 2026, D173, replacing D127).
 
 ### Recalls
@@ -1242,32 +1243,53 @@ October 12, 2026. Each museum's placeholder image's Blob CSID is in its configur
 The other museums' ETL leaves non-public images out of the public core, so they have none, and Serena raises no alert
 about it (decided October 9, 2026).
 
-Its picture comes from a Media record in the museum's CollectionSpace that an admin names in the admin app (decided
-October 14, 2026, D166 to D173, Richard's idea; they replace the upload decided in D124 to D127):
-- **Every museum** can name one (D167). It's served only for the Blob in the museum's configuration, when its
-  ETL list lists it: today only PAHMA's ETL does. For another museum, a named record is ready for when its ETL
+Its picture comes from one of three sources, which an admin of the museum chooses in the admin app (decided December
+16, 2026, D329, MON-81): a Media record, a Blob or an image the admin uploads. From October 14 to December 16, 2026,
+only a Media record could be named (D166 to D173, Richard's idea, in place of the upload decided in D124 to D127).
+Those decisions still hold, for all three sources:
+- **Every museum** can choose one (D167). It's served only for the Blob in the museum's configuration, when its
+  ETL list lists it: today only PAHMA's ETL does. For another museum, a chosen picture is ready for when its ETL
   lists a placeholder.
-- **Until one is named** (D168), a request for the placeholder gets Serena's generic "Image restricted" picture, the
+- **Until one is chosen** (D168), a request for the placeholder gets Serena's generic "Image restricted" picture, the
   same for every museum and every size: a 302 with `no-store` to `<base URL>/default/placeholder.svg`, served by
   CloudFront without a signature beside the unavailable images (locally, Serena serves it at `/placeholder.svg`). It's
   logged as unserved, reason `placeholder_not_set`.
-- **Where** (D169): a setting on the Settings page, "Placeholder image (Media CSID)". Changing it needs a reason and is
-  audited, like every setting; "Use default" goes back to the generic picture. The page shows the named record's
-  CSID, identification number and thumbnail. The number is read from CollectionSpace when the setting is saved and
+- **Where** (D169, D329): a setting on the Settings page, "Placeholder image" (`placeholder_image`). Change asks for the
+  source, then for its CSID or file; one source is in use at a time, and choosing another replaces it. Changing it
+  needs a reason and is audited, like every setting; "Use default" goes back to the generic picture. The page shows
+  the source in use with a thumbnail of what's served: the CSID (and a Media record's identification number), or the
+  uploaded file's name, type, size and date. A Media record named before December 2026 is kept as it is. The number is read from CollectionSpace when the setting is saved and
   kept with it, so the page never waits for CollectionSpace; if staff change it, it shows after the next save
   (Richard, October 14, 2026).
-- **Checked when saved** (D170): Serena asks CollectionSpace about the record first. It must exist, not be
-  soft-deleted, and have a file; otherwise, or if CollectionSpace can't be reached, nothing is saved and the admin is
-  told why.
+- **Checked when saved** (D170): Serena asks CollectionSpace about the record or the Blob first. It must exist, not be
+  soft-deleted, and have a file; otherwise, or if CollectionSpace can't be reached, nothing is saved, the picture in
+  use stays, and the admin is told why. An upload is checked too (D331).
 - **Which Blob** (D171): Serena knows a request is for the placeholder by the Blob CSID in the museum's
-  configuration (PAHMA's `59a733dd-d641-4e1a-8552`), which the ETL lists without a Media CSID; it fetches through the
-  named record. If the record's own Blob is a different one, the save says so but goes ahead.
-- **Fetched when saved** (D172): saving the setting, with a new Media CSID or the same one again, fetches every size
-  the museum serves (each with the usual checks: an image type, it decodes, within the image size limit) and points
-  the cache index at the new copies, only if every size passes. Old copies stay in S3; nothing is deleted. The audit
-  entry records the Media CSID before and after, the record's identification number and the sizes fetched. After
+  configuration (PAHMA's `59a733dd-d641-4e1a-8552`), which the ETL lists without a Media CSID; it serves the
+  chosen picture. If the record's own Blob, or the Blob given, is a different one, the save says so but goes ahead.
+- **Fetched when saved** (D172): saving the setting, with a new source or the same one again, fetches or makes every size
+  the museum serves (each with the usual checks: an image type, it decodes, within the image size limit) and, only if
+  every size passes, saves the setting and then points the cache index at the new copies. Old copies stay in S3;
+  nothing is deleted. The audit entry records the source before and after, a record's identification number, the sizes
+  stored and which of them Serena made; for an upload, the file's name, type, size and SHA-256, never its content. After
   staff change the picture in CollectionSpace, an admin saves the setting again, since the cache is keyed by the
   configured Blob CSID, which doesn't change.
+- **From a Blob** (D330, decided December 16, 2026): a Blob may have no Media record, as PAHMA's own placeholder has
+  none. So for this source alone, Serena calls the Blobs service: `GET blobs/<csid>` for the check, then
+  `blobs/<csid>/content` and `blobs/<csid>/derivatives/<name>/content`. Only an admin's setting starts it, never a
+  request's CSID. If CollectionSpace refuses Serena's account (401 or 403), the admin is told so.
+- **From an upload** (D331): a JPEG or a PNG, judged by its first bytes and by decoding it, never by its name; at most
+  20 MB and 8,000 pixels on a side. SVG is refused: it can carry script. Serena publishes only a copy it encodes
+  itself, upright and in sRGB, with no metadata (no location or camera details); the JPEG sizes put any transparency
+  on white. The call needs the same sign-in, role and request header as every other change.
+- **An upload is kept** (D332) at `placeholder/<sha256>` in the museum's private, encrypted bucket, apart from the cached
+  copies in `objects/`: CollectionSpace has no other copy, so a size whose cached copy is gone is made from it again.
+  CloudFront can't read `placeholder/`.
+- **Sizes CollectionSpace lacks** (D333): for a Media record or a Blob, Serena makes a derivative CollectionSpace doesn't
+  have from the original, and says which. PAHMA's older images, its placeholder among them, have no Small or FullHD,
+  so requiring every size from CollectionSpace would refuse them. Serena makes sizes as CollectionSpace does today,
+  by the longest side: Thumbnail 100, Small 560, Medium 1,000 and FullHD 1,920 pixels, never larger than the original.
+  This is only for the placeholder image; any other file's missing derivative still gets the unavailable image.
 - **The alert** (D173): see Watchdog and alerts.
 
 ## Image fetch
@@ -1277,7 +1299,8 @@ October 14, 2026, D166 to D173, Richard's idea; they replace the upload decided 
   username and password are a Secrets Manager secret, `{"username": ..., "password": ...}`, one per museum, named in
   `SERENA_CSPACE_SECRET_IDS`. Serena reads it through the same 5-minute secret cache as the ETL tokens, so a rotated
   password is picked up without a restart; it's held only in memory, never logged and never stored anywhere else.
-- **Calls.** All through the Media service, by the Media CSID from the servability record (decided October 9, 2026):
+- **Calls.** All through the Media service, by the Media CSID from the servability record (decided October 9, 2026),
+  except for a placeholder image given by its Blob CSID (D330, see Placeholder image):
   `GET /cspace-services/media/<media CSID>` (the light check: exists, not soft-deleted), then
   `GET /cspace-services/media/<media CSID>/blob/derivatives/<derivative>/content` or `…/media/<media CSID>/blob/content`.
   A 404 on the light check means the record is gone. A record is soft-deleted when any of its `workflowState` values
@@ -1356,8 +1379,9 @@ October 14, 2026, D166 to D173, Richard's idea; they replace the upload decided 
   their own entries, with the hash they were made from; how they are keyed is open (F1). Files served by Media CSID share
   their Blob's entries (the Blob listed for the Media record in the ETL list of the last ETL list update, D176),
   so a file requested both ways is fetched and stored once, and a replaced image, which gets a new Blob in the next
-  ETL list, is fetched again after the next daily update. The placeholder image's copies, fetched through the Media record named for it,
+  ETL list, is fetched again after the next daily update. The placeholder image's copies, from any source,
   are indexed under the Blob CSID in the museum's configuration (D172).
+- **An uploaded placeholder image** is kept at `placeholder/<sha256>` in the same bucket (D332, see Placeholder image).
 - **Never deleted.** A recall leaves objects and index entries in place. When it ends (see How a recall ends), they
   are served again without another fetch.
 
@@ -1426,7 +1450,7 @@ their hashed names, with no CDN (D296).
 - **Words** (Richard, October 13, 2026, D146, D147, D151, D152):
   - "Cached copy" is the admin app's word for Serena's copy of a file it fetched from CollectionSpace (stored by hash
     and listed in the cache index; a cache hit serves it): "Cached copy", "First cached", "cached sizes". The
-    placeholder image's files are cached copies too, of the Media record named for it. The design's own text still says where and how copies are
+    placeholder image's files are cached copies too, of the picture chosen for it. The design's own text still says where and how copies are
     stored (S3, `objects/<sha256>`).
   - The recall dialog's first button is "Preview recall".
   - Where Serena knows a file's kind, the app names it: image "image", card "catalog card", pdf "PDF", 3D "3D model",
@@ -1570,8 +1594,8 @@ their hashed names, with no CDN (D296).
     column's name (each click switches between ascending and descending; a table is always sorted) and pages them, 25 rows to start (10, 25, 50 or 100) (decided October 12, 2026, D91 to D94);
   - per-museum settings, on a Settings page (D86 to D90, D95): the watchdog deadline (one time a day, HH:MM Pacific),
     the ETL's poll interval (5 to 300 seconds) and step timeout (60 to 7,200 seconds), the delta threshold (0.1 to
-    100%), the size limits by kind (1 to 2,048 MB), the audit retention (D97) and the placeholder image's Media record
-    (D169). Any admin of the museum may change
+    100%), the size limits by kind (1 to 2,048 MB), the audit retention (D97) and where the placeholder image
+    comes from (D169, D329). Any admin of the museum may change
     one, with a reason; the audit log records the value before and after; a change to the delta threshold or the
     audit retention raises an emailed alert. Each setting shows its default value (the starting value in
     configuration), and "Use default" removes the admin's value. For the audit retention, the page says how many entries a shorter period would remove
@@ -1579,11 +1603,11 @@ their hashed names, with no CDN (D296).
     time, a choice or a Media CSID, the bounds read from the settings' own model so they can't drift); the Change
     dialog shows it as the field's hint and checks the value on Save, before sending it, saying what's wrong under the
     field in words ("Give a number from 0.1 to 100.") with the dialog left open. A value Serena refuses anyway is said
-    there too, for every setting as for the placeholder's record (D170), and Serena says it in the same words, never
+    there too, for every setting as for the placeholder image (D170), and Serena says it in the same words, never
     its validation library's (decided October 20, 2026, D219 to D221);
   - the audit log's CSV export: every entry the museum keeps, oldest first (time, by, action, target, details),
     with any cell a spreadsheet could run as a formula made safe (D96); the export is audited;
-  - the placeholder image's Media record, a setting (see Placeholder image);
+  - where the placeholder image comes from, a setting (see Placeholder image);
   - recalls: the Recalls page, recalling by Media or Blob CSID, and Release (see Recalls);
   - the Past requests page: what Serena served and couldn't serve (see The Past requests page, below);
   - "Media look up": why a file is or isn't served (see below);
@@ -1592,7 +1616,7 @@ their hashed names, with no CDN (D296).
   - an audit log of every admin action: sign-in, sign-out, signing everyone out, recall, release, cancel, a settings change
     (before and after), a retried ETL list update, an override of the delta threshold, an acknowledged alert, a
     manual refresh (stored as `admin_refresh`, shown as "manual refresh", with Apply's reason; until the October 28,
-    2026 flow is built, also a manual refresh's update run, `update_run`) and an audit export (the placeholder image's Media record is a settings change), each
+    2026 flow is built, also a manual refresh's update run, `update_run`) and an audit export (choosing the placeholder image is a settings change), each
     with the admin's username and its target; never a password, token or file's content (decided October 10, 2026).
     The ETL's calls that change something are there too (Richard, October 13, 2026, D150): starting a refresh,
     uploading an ETL list and asking for the check, by "ETL (<museum>)", with which of the museum's two tokens it
@@ -1834,7 +1858,7 @@ their hashed names, with no CDN (D296).
     the CollectionSpace servers, the ETL's among them) allowed before any other rule; AWS's managed rule groups, each
     blocking what it matches (known bad inputs, the Common rule set, the Linux and Unix rule sets, the IP reputation
     list and the anonymous IP list); and last, a block on any `Host` header not ending in the campus domain. The ETL's
-    servable lists and Manual refresh's uploads are over the Common rule set's 8 KB body limit, so they pass only
+    servable lists, Manual refresh's uploads and an uploaded placeholder image are over the Common rule set's 8 KB body limit, so they pass only
     because their senders are in Ops's IP sets. The IP sets are Ops's: Serena's Terraform reads them by name
     (`WAF_ALLOW_IP_SETS`, with `WAF_HOST_SUFFIX` in the committed settings file only, as D308's), and the deployer may
     put them in a web ACL but not change them. This replaced Serena's earlier rules, which had a rate limit per address
@@ -2386,7 +2410,7 @@ The F numbers follow the team's list of follow-ups.
   management, if needed) whether 90 days is long enough for an admin audit log; if not, raise the default and the
   lowest choice to match.
 
-Settled since October 8 and recorded above: the placeholder image (from a Media record named in the admin app), 3D files (served),
+Settled since October 8 and recorded above: the placeholder image (from a Media record, a Blob or an upload, chosen in the admin app), 3D files (served),
 audio files (served, December 7, 2026),
 the delta threshold (5%, counting changed rows), admin sign-in (CollectionSpace account and role), restricted
 Cinefiles PDFs (signed links), admin actions on refreshes (F5).

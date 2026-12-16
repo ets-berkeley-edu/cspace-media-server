@@ -116,10 +116,20 @@ read, apart from setting secrets and settings: never deploy from your computer t
 
 ### The placeholder image isn't set
 
-- **Means:** the ETL list lists the museum's placeholder image, but no Media record is named for it on Settings. The
+- **Means:** the ETL list lists the museum's placeholder image, but no picture is chosen for it on Settings. The
   public sees Serena's generic picture where the museum's placeholder belongs.
-- **Do:** on Settings, name the Media record that holds the placeholder image's Blob (Media look up finds it). For
-  PAHMA, the record has to exist in CollectionSpace first (issue #166).
+- **Do:** on Settings, Placeholder image, click Change and choose one of three sources:
+  - **A Blob in CollectionSpace:** the simplest for PAHMA, whose placeholder Blob has no Media record. The dialog shows
+    the CSID the ETL lists.
+  - **A Media record in CollectionSpace:** one whose file is the picture.
+  - **An image I upload:** a JPEG or a PNG, at most 20 MB and 8,000 pixels on a side. Use it when CollectionSpace can't
+    be reached or has no such picture.
+- **If it's refused:** the dialog says why, nothing changes, and the picture in use stays. "CollectionSpace refused to
+  let Serena's account read this Blob" means the museum's read-only account lacks access to Blobs: use a Media record
+  or an upload, and ask the museum's CollectionSpace administrator about the account's role.
+- **Before rolling back** to a version from before December 16, 2026 (MON-81): choose a Media record or "Use default"
+  first. The older version can't read a Blob or an upload as the source, and ignores all of that museum's changed
+  settings while one is stored (its size limits and delta threshold go back to their defaults).
 
 ### The ETL's token is missing or refused
 

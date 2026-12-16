@@ -98,11 +98,11 @@
                 <span v-if="setting.changed">changed; default value {{ shown(setting, setting.default) }}</span>
                 <span v-else>default value</span>
               </td>
-              <td class="text-right text-no-wrap">
+              <td class="text-right" :class="{'text-no-wrap': setting.name !== PLACEHOLDER}">
                 <v-btn
                   size="small"
                   variant="outlined"
-                  class="mr-2 change"
+                  class="mr-2 my-1 change"
                   @click="open(setting, false)"
                 >
                   Change
@@ -111,7 +111,7 @@
                   v-if="setting.changed"
                   size="small"
                   variant="outlined"
-                  class="reset"
+                  class="my-1 reset"
                   @click="open(setting, true)"
                 >
                   Use default
