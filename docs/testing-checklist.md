@@ -4805,7 +4805,7 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   (December 15, 2026, with the CLI and the deployer's profile: `serena-prod`'s web ACL didn't refer to
   `serena-prod-apache`; `aws wafv2 delete-ip-set` deleted it, and `list-ip-sets` no longer lists it.)
 
-## 84. The cspace-errors alarm only in production, on ucb-qa, then ucb-prod (20 minutes; after merging the pull request)
+## 84. The cspace-errors alarm only in production, on ucb-qa, then ucb-prod (20 minutes; after merging the pull request; D317, with MON-71; done December 15, 2026)
 
 What it does: in QA, Serena's CollectionSpace is PAHMA QA, which lacks most of the production files QA's readers ask for,
 so the `serena-qa-cspace-errors` alarm (20 or more `cspace_error` in 15 minutes) fired again and again on December 10,
@@ -4847,14 +4847,15 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Expected: six alarms, none named `serena-qa-cspace-errors`, each `True`. (December 11, 2026, 20:33 UTC, at 840e922:
   `cspace-refused`, `cspace-unavailable`, `internal-errors`, `web-5xx`, `web-down` and `worker-down`, each `True`.)
-- [ ] **4. The plan on ucb-prod.**
+- [x] **4. The plan on ucb-prod.**
 
   ```bash
   cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-prod 2>&1 | tfsummary
   ```
 
   Expected: no change to `serena-prod-cspace-errors` or any other alarm. Production then takes the commit with its next
-  pipeline deploy, as usual; nothing more to do there.
+  pipeline deploy, as usual; nothing more to do there. (December 12 to 15, 2026: production's pipeline deploys, from
+  38d42b8 on December 12 to 6170206 on December 15, changed no alarm; `serena-prod-cspace-errors` stays.)
 
 ## 85. The cspace error dialog on Past requests, locally, then on ucb-qa (30 minutes locally, 30 on ucb-qa; before merging the pull request, then after the next deploy; MON-74; steps 7 to 10 done on ucb-qa December 11, 2026, step 11 not reachable there yet)
 
