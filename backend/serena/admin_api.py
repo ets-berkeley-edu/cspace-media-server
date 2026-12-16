@@ -11,10 +11,10 @@ import csv
 import io
 import json
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -213,17 +213,28 @@ def create_router() -> APIRouter:
     return router
 
 
+class _AppPage(HTMLParser):
+    """Finds the built app's script in its index.html."""
+
+    script: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        found = dict(attrs)
+        source = found.get("src") or ""
+        if tag == "script" and found.get("type") == "module" and source.startswith("/admin/assets/"):
+            self.script = self.script or source
+
+
 def app_script(dist: Path | None) -> str | None:
     """The built app's script, as its page names it (for example /admin/assets/index-CaPi3CJr.js; the hash is of its
     contents), so a page still running an older one can tell (D334). None: no built app here."""
     if dist is None or not (dist / "index.html").is_file():
         return None
-    for tag in re.findall(r"<script\b[^>]*>", (dist / "index.html").read_text(encoding="utf-8")):
-        source = re.search(r'\ssrc="(/admin/assets/[^"]+)"', tag)
-        if 'type="module"' in tag and source:
-            return str(source[1])
-    log.warning("admin app: no script in its index.html, so open pages aren't told of a new version")
-    return None
+    page = _AppPage()
+    page.feed((dist / "index.html").read_text(encoding="utf-8"))
+    if page.script is None:
+        log.warning("admin app: no script in its index.html, so open pages aren't told of a new version")
+    return page.script
 
 
 def add_to(app: FastAPI, admin: AdminServices, routers: tuple[APIRouter, ...] = ()) -> None:
