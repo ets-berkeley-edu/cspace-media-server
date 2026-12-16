@@ -3829,7 +3829,7 @@ into three parts within IAM's limit; only the real permission set can show the r
   applied. It also said "GitHub's OIDC provider: the account's own", since Ops now owns the provider. Still to do:
   the same on ucb-prod.)
 
-## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 7 done on ucb-stage2 December 7, 2026)
+## 75. Image paths open to anyone, on ucb-stage2, then ucb-prod (30 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 7 done on ucb-stage2 December 7, 2026; step 8's steps 1 to 6 on ucb-prod December 15, its step 7 waits for MON-33)
 
 What it checks: with `OPEN_IMAGES=true` (D311), the shared root's load balancer admits anyone, so the webapps load
 balancer can redirect a museum's legacy image paths to Serena with a `302` and the browser asks Serena itself. The
@@ -3949,6 +3949,18 @@ the stage 2 deployer's profile, Terraform (the tests read the environment's stat
   one of PAHMA's real Blob CSIDs in step 5 (expected: a `302` to the file on production's CloudFront address), and the
   Deploy workflow with `-f environment=ucb-prod`, approved by a reviewer from Ops who didn't start the run. Then step 7
   on webapps, with Ops's production rule.
+  (December 15, 2026, steps 1 to 6 on ucb-prod, before Ops's redirect, so no visitor depended on the open path yet.
+  Step 1: from the VPN `2 passed, 1 skipped` (T108 skipped); from off campus T108 `1 passed`, no connection at all.
+  Step 2: set. Step 3: `main` at 6170206, docs only since f0ab6dc, first deployed to `ucb-qa` (the pre-production
+  check refused it until then); production's plan, `3 to add, 2 to change, 6 to destroy`: `alb_https["0.0.0.0/0"]`
+  added and the four per-address rules destroyed (three campus ranges and the webapps and ETL host), the web and worker
+  task definitions replaced for the new build and the two services updated; nothing else. Ops read a summary of the
+  load balancer change, approved, and it was applied. Step 4: `status` printed the "Open images" line; from off
+  campus, `/health` `200` and `/etl/v1/refreshes`, `/admin` and `/admin/` the listener's `403`, and T108 `1 passed`.
+  Step 5: T95 and T96 passed from off campus (a servable PAHMA Blob's signed `302`, then the file), and Blob
+  `8a1da80a-cec3-45ec-b59d`'s Medium a `302`, then `200 image/jpeg`. Step 6: on the VPN, `13 passed, 6 skipped` (T92
+  to T94, T103 and T104, which change data, skip against a real CollectionSpace; T108, an admitted address). Step 7
+  waits for Ops's production rule, MON-33.)
 
 ## 76. CORS on the image paths, on ucb-stage2, then ucb-prod (20 minutes in each, with Ops as reviewers; after merging the pull request; steps 1 to 6 done on ucb-stage2 December 7, 2026)
 
@@ -4034,6 +4046,11 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   campus name and one of PAHMA's real public Blob CSIDs (Media look up shows one); step 3 with a real public X3D
   record, if PAHMA has one listed; step 5 on PAHMA's production portal once it points at Serena; step 6 on webapps
   with Ops' production rule.
+  (December 15, 2026: step 1 was the deploy of December 12, at 38d42b8, which applied CORS. From the VPN with Blob
+  `8a1da80a-cec3-45ec-b59d`: step 2, Serena's `302` and CloudFront's `200 image/jpeg`, both with
+  `access-control-allow-origin: *`; step 3 with the same Blob's original (`…/content`, no public X3D record checked),
+  the same two answers; step 4, the unavailable image's `302` and `200 image/svg+xml`, both with the header. Once
+  images were open, step 2 again from off campus, the same. Steps 5 and 6 wait for MON-33.)
 
 ## 77. A line break in an image path gets the unavailable image, on ucb-stage2, then ucb-prod (10 minutes in each; after merging the pull request; steps 1 to 3 done on ucb-stage2 December 7, 2026)
 
@@ -4639,7 +4656,7 @@ list update (about 22:00 to 22:15 Pacific).
   deployment's success, which production's deploys check. Production's local settings also use the new profile for
   now: `./serena aws status --env ucb-prod` worked as it.)
 
-## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; step 4's off-campus check December 15; steps 6 to 9 (step 8 but for its off-campus check) on ucb-prod December 15; step 1 for both by December 15)
+## 83. Ops's WAF rules in Serena's Terraform, on ucb-qa, then ucb-prod (40 minutes in each, with Ops for the deployer policy and as reviewers; after merging the pull request; MON-71; steps 2 and 3 done on ucb-qa December 10, 2026, step 4 but for its off-campus check, and step 5 December 11; step 4's off-campus check December 15; steps 6 to 9 on ucb-prod December 15, step 8's off-campus check once section 75's step 8 opened production's images; step 1 for both by December 15)
 
 What it does: on December 10, 2026, Ops replaced the rules of QA's web ACL (`serena-qa`) in the console, and asked that
 QA and production keep the same ones (D316). This pull request puts those rules in Serena's Terraform, so a deploy keeps
@@ -4774,7 +4791,11 @@ Deploy outside the ETL's nightly list update (about 22:00 to 22:15 Pacific).
   has `OPEN_IMAGES=false` until PAHMA's production redirect (MON-33), so the load balancer admits only its lists, all
   of them in Ops's IP sets, and `allow-uc` passes them before any other rule. The portal still shows the legacy
   imageserver's images, so it tells nothing about Serena yet. The off-campus check, and the anonymous IP list's effect
-  on visitors, wait for `OPEN_IMAGES=true`.)
+  on visitors, wait for `OPEN_IMAGES=true`.) (December 15, 2026, later, after section 75's step 8 opened production's
+  images: from off campus `/health` `200`, `/etl/v1/refreshes`, `/admin` and `/admin/` `403`, T108, T95 and T96
+  passed, and the load balancer's own name `403`, from `block-bogus-host`. QA's WAF logs for December 10 to 15, with
+  its images open, showed the anonymous IP list blocking only its hosting-provider part (crawlers), none of its VPN
+  and proxy part; production's, once PAHMA's visitors come through MON-33's redirect, are followed up in issue #329.)
 - [x] **9. Delete the old Apache IP set.** Terraform left it in AWS (step 6). In the AWS console, signed in to
   production's account: **AWS WAF › IP sets**, region **US West (Oregon)**, open `serena-prod-apache`. Expected: its
   **Associated AWS resources** (or web ACLs) list is empty, since the web ACL now uses only Ops's IP sets. Then
