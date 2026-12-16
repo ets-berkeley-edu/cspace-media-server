@@ -138,16 +138,30 @@ export interface Status {
   unacknowledged: number
 }
 
+/** Where the museum's placeholder image comes from (D329): a Media record, a Blob, or an image an admin uploaded. */
+export interface PlaceholderValue {
+  source: 'media' | 'blob' | 'upload'
+  csid?: string // a Media record's or a Blob's
+  identification_number?: string | null // a Media record's, read from CollectionSpace when it was saved
+  file_name?: string // an uploaded image's, and the rest
+  content_type?: string
+  bytes?: number
+  width?: number
+  height?: number
+  sha256?: string
+  uploaded_at?: string
+}
+
 export interface SettingItem {
   name: string // a setting, or size_limit_mb.<kind>
   group: string // watchdog, etl, check, size_limits, audit or placeholder
   label: string
-  value: string | number | null // null: none (the placeholder image's Media CSID before one is named)
+  value: string | number | PlaceholderValue | null // null: none (the placeholder image before one is chosen)
   default: string | number | null // the value in Serena's configuration
   changed: boolean
   // What the value must be (D219): a whole number or a number from min to max, a time (HH:MM), one of the audit
-  // retention choices, or a Media CSID. The page checks it on Save and shows it as the field's hint.
-  kind?: 'whole' | 'number' | 'time' | 'choice' | 'csid'
+  // retention choices, or the placeholder image's source. The page checks it on Save and shows it as the field's hint.
+  kind?: 'whole' | 'number' | 'time' | 'choice' | 'placeholder'
   min?: number | null
   max?: number | null
 }
@@ -156,10 +170,11 @@ export interface SettingsResponse {
   settings: SettingItem[]
   // For each audit retention a museum may choose: how many of today's entries a change to it would remove (D98).
   audit_retention_choices: {days: number, entries_removed: number}[]
-  // The Blob the museum's ETL lists for its placeholder image (null: it lists none yet), and the named Media record's
-  // identification number (D169).
-  placeholder: {blob_csid: string | null, identification_number: string | null}
-  warning?: string // a saved placeholder record whose Blob isn't the one the ETL lists (D171)
+  // The Blob the museum's ETL lists for its placeholder image (null: it lists none yet), and the largest image an admin
+  // may upload for it, in MB and pixels on a side (D331).
+  placeholder: {blob_csid: string | null, upload_max_mb: number, upload_max_side: number}
+  warning?: string // a saved placeholder source whose Blob isn't the one the ETL lists (D171)
+  note?: string // the placeholder's sizes Serena made, since CollectionSpace doesn't have them (D333)
 }
 
 export interface AlertItem {
@@ -483,6 +498,16 @@ export const api = {
     call<SettingsResponse>('PUT', `/museums/${museum}/settings/${encodeURIComponent(name)}`, {value, reason}),
   resetSetting: (museum: string, name: string, reason: string) =>
     call<SettingsResponse>('POST', `/museums/${museum}/settings/${encodeURIComponent(name)}/reset`, {reason}),
+  setPlaceholder: (museum: string, source: 'media' | 'blob', csid: string, reason: string) =>
+    call<SettingsResponse>('PUT', `/museums/${museum}/settings/placeholder_image`, {source, csid, reason}),
+  // The file itself is the body; its name and the reason are URL-encoded: a header carries only ASCII.
+  uploadPlaceholder: (museum: string, file: File, reason: string) =>
+    call<SettingsResponse>('PUT', `/museums/${museum}/settings/placeholder_image/upload`, undefined, {
+      file, headers: {'X-File-Name': encodeURIComponent(file.name), 'X-Reason': encodeURIComponent(reason)}
+    }),
+  /** The placeholder image as it's served now. `version` changes with it, so the page asks again after a change. */
+  placeholderPreviewUrl: (museum: string, version: string) =>
+    `${PREFIX}/museums/${museum}/settings/placeholder_image/preview?v=${encodeURIComponent(version)}`,
   etlApiUrl: (museum: string) => `${PREFIX}/museums/${museum}/etl-api.json`,
   // background: Overview, Past refreshes and a refresh's page checking again while Serena works (checkAgain.ts),
   // which doesn't count as activity

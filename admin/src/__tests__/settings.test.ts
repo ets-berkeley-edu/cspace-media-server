@@ -15,11 +15,12 @@ const SETTINGS = {
       changed: false}
   ],
   audit_retention_choices: [{days: 90, entries_removed: 0}, {days: 183, entries_removed: 0}],
-  placeholder: {blob_csid: '59a733dd-d641-4e1a-8552', identification_number: null}
+  placeholder: {blob_csid: '59a733dd-d641-4e1a-8552', upload_max_mb: 20, upload_max_side: 8000}
 }
 const RECORD = '3c4d5e6f-7081-4a92-8b3c-4d5e6f708192' // synthetic
-const PLACEHOLDER_SETTING = {name: 'placeholder_media_csid', group: 'placeholder', label: 'Placeholder image (Media CSID)',
-  value: null, default: null, changed: false}
+const PLACEHOLDER_SETTING = {name: 'placeholder_image', group: 'placeholder', label: 'Placeholder image', value: null,
+  default: null, changed: false, kind: 'placeholder'}
+const PLACEHOLDER_URL = '/museums/pahma/settings/placeholder_image'
 
 async function at(path: string, component: unknown) {
   const router = createRouter({history: createMemoryHistory('/admin/'), routes})
@@ -29,40 +30,146 @@ async function at(path: string, component: unknown) {
   return wrapper
 }
 
-describe('the placeholder image\'s Media record (October 14, 2026, D166 to D172)', () => {
-  it('shows the generic picture until one is named, says why a record won\'t do, and warns about another Blob', async () => {
-    const page = {...SETTINGS, settings: [...SETTINGS.settings, PLACEHOLDER_SETTING]}
-    const saved = {...page, settings: [...SETTINGS.settings, {...PLACEHOLDER_SETTING, value: RECORD, changed: true}],
-      placeholder: {blob_csid: '59a733dd-d641-4e1a-8552', identification_number: 'P-1'},
-      warning: 'This Media record\'s Blob (x) isn\'t the one the ETL lists for the placeholder image (y).'}
+describe('where the placeholder image comes from (D166 to D172; MON-81, December 16, 2026, D329 to D333)', () => {
+  const page = {...SETTINGS, settings: [...SETTINGS.settings, PLACEHOLDER_SETTING]}
+  const having = (value: object, more: object = {}) =>
+    ({...page, settings: [...SETTINGS.settings, {...PLACEHOLDER_SETTING, value, changed: true}], ...more})
+  const UPLOADED = {source: 'upload', file_name: 'restricted.png', content_type: 'image/png', bytes: 2048, width: 2400,
+    height: 1200, sha256: 'ab12', uploaded_at: '2026-12-16T20:00:00Z'}
+
+  function type(selector: string, text: string) {
+    const field = document.querySelector(selector) as HTMLInputElement
+    field.value = text
+    field.dispatchEvent(new Event('input'))
+  }
+  async function press(selector: string) {
+    (document.querySelector(selector) as HTMLElement).click()
+    await flushPromises()
+  }
+  async function pick(file: File) {
+    const input = document.querySelector('#placeholder-file') as HTMLInputElement
+    Object.defineProperty(input, 'files', {value: [file], configurable: true})
+    input.dispatchEvent(new Event('change'))
+    await flushPromises()
+  }
+  async function opened(answers: Record<string, {status?: number, body: unknown}>) {
+    const calls = fakeApi({'GET /museums/pahma/settings': {body: page}, ...answers})
+    const wrapper = await at('/pahma/settings', Settings)
+    await wrapper.find('#setting-placeholder_image .change').trigger('click')
+    await flushPromises()
+    return {calls, wrapper}
+  }
+
+  it('is the generic picture until one is chosen, says why a record won\'t do, and warns about another Blob', async () => {
     const answers: Record<string, {status?: number, body: unknown}> = {
       'GET /museums/pahma/settings': {body: page},
-      'PUT /museums/pahma/settings/placeholder_media_csid': {status: 422, body: {detail: 'CollectionSpace has no Media record with this CSID.'}}
+      [`PUT ${PLACEHOLDER_URL}`]: {status: 422, body: {detail: 'CollectionSpace has no Media record with this CSID.'}}
     }
     const calls = fakeApi(answers)
     const wrapper = await at('/pahma/settings', Settings)
-    expect(wrapper.find('#setting-placeholder_media_csid').text()).toContain('none: the generic picture')
+    expect(wrapper.find('#setting-placeholder_image').text()).toContain('none: the generic picture')
     expect(wrapper.find('#placeholder-help').text()).toContain('generic "Image restricted" picture')
-    await wrapper.find('#setting-placeholder_media_csid .change').trigger('click')
+    await wrapper.find('#setting-placeholder_image .change').trigger('click')
     await flushPromises()
-    const field = document.querySelector('#setting-value') as HTMLInputElement
-    expect(field.value).toBe('') // not "null"
-    field.value = RECORD
-    field.dispatchEvent(new Event('input'))
-    const reason = document.querySelector('#reason') as HTMLTextAreaElement
-    reason.value = 'PAHMA\'s own picture'
-    reason.dispatchEvent(new Event('input'))
-    await flushPromises();
-    (document.querySelector('#save-setting') as HTMLButtonElement).click()
+    await press('#save-setting')
+    expect(document.body.textContent).toContain('Give a Media CSID first.')
+    type('#setting-value', ` ${RECORD} `)
+    await flushPromises()
+    await press('#save-setting')
+    expect(document.body.textContent).toContain('Give a reason first.')
+    type('#reason', 'PAHMA\'s own picture')
+    await flushPromises()
+    await press('#save-setting')
     await vi.waitFor(() => expect(document.body.textContent).toContain('CollectionSpace has no Media record with this CSID.'))
     expect(document.querySelector('#save-setting')).not.toBeNull() // the dialog stays open
-    answers['PUT /museums/pahma/settings/placeholder_media_csid'] = {body: saved};
-    (document.querySelector('#save-setting') as HTMLButtonElement).click()
+    answers[`PUT ${PLACEHOLDER_URL}`] = {body: having({source: 'media', csid: RECORD, identification_number: 'P-1'},
+      {warning: 'This Media record\'s Blob (x) isn\'t the one the ETL lists for the placeholder image (y).'})}
+    await press('#save-setting')
     await vi.waitFor(() => expect(wrapper.find('#settings-warning').exists()).toBe(true))
-    expect(calls.filter(c => c.method === 'PUT').map(c => c.body)).toEqual(
-      [{value: RECORD, reason: 'PAHMA\'s own picture'}, {value: RECORD, reason: 'PAHMA\'s own picture'}])
-    expect(wrapper.find('#setting-placeholder_media_csid').text()).toContain('Media P-1')
-    expect(wrapper.find('#placeholder-thumbnail').attributes('src')).toBe(`/admin/v1/museums/pahma/media/${RECORD}/preview?size=thumbnail`)
+    const sent = {source: 'media', csid: RECORD, reason: 'PAHMA\'s own picture'}
+    expect(calls.filter(c => c.method === 'PUT').map(c => c.body)).toEqual([sent, sent])
+    const row = wrapper.find('#setting-placeholder_image')
+    expect(row.text()).toContain('Media record')
+    expect(row.text()).toContain('Media P-1')
+    expect(wrapper.find('#placeholder-thumbnail').attributes('src'))
+      .toBe(`/admin/v1/museums/pahma/settings/placeholder_image/preview?v=${RECORD}-1`)
+    wrapper.unmount()
+  })
+
+  it('comes from a Blob, and says which sizes Serena made', async () => {
+    const note = 'CollectionSpace has no Small or FullHD of this image, so Serena made them from the original.'
+    const blob = '59a733dd-d641-4e1a-8552'
+    const {calls, wrapper} = await opened({[`PUT ${PLACEHOLDER_URL}`]: {body: having({source: 'blob', csid: blob}, {note})}})
+    type('#setting-value', RECORD)
+    await press('#placeholder-blob')
+    expect((document.querySelector('#setting-value') as HTMLInputElement).value).toBe('') // a Media CSID isn't a Blob's
+    expect(document.body.textContent).toContain(`The ETL lists ${blob}`)
+    type('#setting-value', blob)
+    type('#reason', 'the picture the portal shows')
+    await flushPromises()
+    await press('#save-setting')
+    await vi.waitFor(() => expect(wrapper.find('#settings-note').text()).toBe(note))
+    expect(calls.find(c => c.method === 'PUT')?.body).toEqual(
+      {source: 'blob', csid: blob, reason: 'the picture the portal shows'})
+    expect(wrapper.find('#placeholder-source').text()).toContain(`Blob${blob}`)
+    wrapper.unmount()
+  })
+
+  it('is an uploaded image, previewed before it\'s sent', async () => {
+    const {calls, wrapper} = await opened({[`PUT ${PLACEHOLDER_URL}/upload`]:
+      {status: 422, body: {detail: 'This image can\'t be read: the file may be damaged.'}}})
+    await press('#placeholder-upload')
+    await press('#save-setting')
+    expect(document.body.textContent).toContain('Choose an image first.')
+    await pick(new File(['<svg/>'], 'picture.svg', {type: 'image/svg+xml'}))
+    expect(document.body.textContent).toContain('Choose a JPEG or a PNG image.')
+    expect(document.querySelector('#placeholder-preview')).toBeNull()
+    const file = new File(['not really a PNG'], 'données.png', {type: 'image/png'})
+    await pick(file)
+    await vi.waitFor(() => expect(document.querySelector('#placeholder-preview img')?.getAttribute('src'))
+      .toMatch(/^data:image\/png;base64,/))
+    type('#reason', 'a clearer picture')
+    await flushPromises()
+    await press('#save-setting')
+    await vi.waitFor(() => expect(document.body.textContent).toContain('the file may be damaged'))
+    // The same file sent again, now accepted.
+    vi.unstubAllGlobals()
+    const again = fakeApi({[`PUT ${PLACEHOLDER_URL}/upload`]: {body: having(UPLOADED)}})
+    await press('#save-setting')
+    await vi.waitFor(() => expect(wrapper.find('#placeholder-source').exists()).toBe(true))
+    for (const put of [calls, again].map(made => made.find(c => c.method === 'PUT'))) {
+      expect(put?.body).toBe(file)
+      expect(put?.headers).toMatchObject({'X-Serena-Admin': '1', 'X-File-Name': 'donn%C3%A9es.png',
+        'X-Reason': 'a%20clearer%20picture'})
+    }
+    expect(wrapper.find('#placeholder-source').text().replace(/\s+/g, ' ')).toContain(
+      'restricted.pngPNG, 2,400 × 1,200 pixels, 2 KB2026-12-16 20:00:00 UTC')
+    wrapper.unmount()
+  })
+
+  it('refuses a file over the limit without sending it, and goes back to the generic picture', async () => {
+    const calls = fakeApi({'GET /museums/pahma/settings': {body: having(UPLOADED)},
+      [`POST ${PLACEHOLDER_URL}/reset`]: {body: page}})
+    const wrapper = await at('/pahma/settings', Settings)
+    await wrapper.find('#setting-placeholder_image .change').trigger('click')
+    await flushPromises()
+    expect((document.querySelector('#placeholder-upload') as HTMLInputElement).checked).toBe(true) // what's used now
+    const large = new File(['x'], 'large.jpg', {type: 'image/jpeg'})
+    Object.defineProperty(large, 'size', {value: 21 * 1024 * 1024})
+    await pick(large)
+    expect(document.body.textContent).toContain('This file is over 20 MB.')
+    await wrapper.find('#setting-placeholder_image .reset').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('now the uploaded image restricted.png')
+    const reasons = document.querySelectorAll('#reason')
+    const reason = reasons[reasons.length - 1] as HTMLTextAreaElement
+    reason.value = 'back'
+    reason.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const buttons = document.querySelectorAll('#save-setting');
+    (buttons[buttons.length - 1] as HTMLElement).click()
+    await vi.waitFor(() => expect(wrapper.find('#setting-placeholder_image').text()).toContain('none: the generic picture'))
+    expect(calls.map(c => c.method)).toEqual(['GET', 'POST'])
     wrapper.unmount()
   })
 })

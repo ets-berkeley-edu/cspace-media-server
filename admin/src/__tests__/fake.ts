@@ -17,7 +17,7 @@ export function fakeApi(answers: Record<string, {status?: number, body: unknown}
       method,
       path,
       headers: (init.headers || {}) as Record<string, string>,
-      body: init.body ? JSON.parse(String(init.body)) : undefined
+      body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body || undefined // a file as it is
     })
     const answer = answers[`${method} ${path}`] || {status: 404, body: {detail: 'Not Found'}}
     return new Response(JSON.stringify(answer.body), {status: answer.status || 200})
