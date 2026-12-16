@@ -3,7 +3,10 @@
 The light check first (the Media record exists and isn't soft-deleted), then the file through the Media service,
 written to local disk while it's hashed and counted, checked for its kind, uploaded to objects/<sha256> in the
 museum's bucket if it isn't there already, and indexed. Within a task, simultaneous requests for the same file wait on
-one fetch. A failure that would repeat is remembered for a while, so CollectionSpace isn't asked again and again."""
+one fetch. A failure that would repeat is remembered for a while, so CollectionSpace isn't asked again and again.
+
+The museum's placeholder image may instead come from a Blob, or from an image an admin uploaded, whose copy is kept in
+the museum's bucket under placeholder/ (D329 to D333): see Fetcher._placeholder."""
 from __future__ import annotations
 
 import hashlib
@@ -14,7 +17,8 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,10 +26,10 @@ import httpx
 import pyvips
 from botocore.exceptions import ClientError
 
-from . import cache_index, fetch_failures
-from .cspace.client import Answer, CSpaceError, CSpaceUnavailable, MediaState
+from . import cache_index, fetch_failures, placeholder
+from .cspace.client import Answer, CSpaceError, CSpaceUnavailable, Fetched, MediaState
 from .cspace.clients import CSpaceClients
-from .museum import Museum
+from .museum import Museum, PlaceholderSource
 from .museum_settings import MuseumSettings
 from .store import ServabilityRecord, Store
 from .unserved import Reason
@@ -50,6 +54,10 @@ PDF_MARKER, PDF_MARKER_WITHIN = b"%PDF-", 1024  # where PDF readers look for it
 # Failures that would repeat if asked again at once. Not CollectionSpace being unavailable, or a full disk.
 REMEMBERED = frozenset({Reason.MEDIA_GONE, Reason.MEDIA_DELETED, Reason.NO_FILE, Reason.CSPACE_REFUSED,
                         Reason.CSPACE_ERROR, Reason.WRONG_CONTENT_TYPE, Reason.TOO_LARGE, Reason.NOT_DECODABLE})
+
+
+# For the placeholder image: CollectionSpace has no such derivative, so Serena makes it from the original (D333).
+NOT_MADE = frozenset({Reason.NO_FILE, Reason.CSPACE_ERROR})
 
 
 Details = dict[str, Any]
@@ -80,6 +88,12 @@ def _refusal(step: str, status: int | None, context: dict[str, Any], *, answer: 
     if details is not None:
         details.update(found)
     return Reason.CSPACE_ERROR
+
+
+def _measured(path: str, content_type: str) -> tuple[str, int, str]:
+    """A local file's (sha256, size, content type)."""
+    with open(path, "rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest(), os.path.getsize(path), content_type
 
 
 class _KeyedLocks:
@@ -123,6 +137,13 @@ def decodes(path: str) -> bool:
 def is_pdf(path: str) -> bool:
     with open(path, "rb") as file:
         return PDF_MARKER in file.read(PDF_MARKER_WITHIN)
+
+
+@dataclass(frozen=True)
+class FetchedSizes:
+    """Every size of the placeholder image, stored but not yet indexed (fetch_all)."""
+    entries: dict[str | None, cache_index.Entry]
+    made: tuple[str, ...]  # the sizes Serena made, from the uploaded image or a Blob's original
 
 
 class Fetcher:
@@ -177,22 +198,32 @@ class Fetcher:
             return result
 
     def fetch_all(self, museum: Museum, record: ServabilityRecord,
-                  sizes: list[str | None]) -> dict[str | None, cache_index.Entry] | tuple[str | None, Reason]:
-        """Every size of a file fetched again now, indexed only if all of them pass (the placeholder image, when an
-        admin names its Media record: D172). Returns the entries, or the first size that failed and why. The old copies
-        stay in S3; nothing is deleted."""
+                  sizes: list[str | None]) -> FetchedSizes | tuple[str | None, Reason]:
+        """Every size of a file fetched (or made) again now and stored, not indexed: the placeholder image, when an
+        admin chooses where it comes from (D172). Returns them for index_all, or the first size that failed and why.
+        The old copies stay in S3; nothing is deleted."""
         entries: dict[str | None, cache_index.Entry] = {}
+        made: list[str] = []
         for size in sizes:
             with self._locks.hold(cache_index.key(museum.key, record.blob_csid, size)):
-                result = self._fetch(museum, record, size, index=False)
+                result = self._fetch(museum, record, size, index=False, made=made)
             if isinstance(result, Reason):
                 return size, result
             entries[size] = result
-        for size, entry in entries.items():
-            cache_index.record(self.store, museum.key, record.blob_csid, size, entry)
+        return FetchedSizes(entries, tuple(made))
+
+    def index_all(self, museum: Museum, blob_csid: str, fetched: FetchedSizes) -> None:
+        """Serves what fetch_all stored from now on, once the admin's choice is saved."""
+        for size, entry in fetched.entries.items():
+            cache_index.record(self.store, museum.key, blob_csid, size, entry)
             with self._failures_guard:
-                self._failures.pop(cache_index.key(museum.key, record.blob_csid, size), None)
-        return entries
+                self._failures.pop(cache_index.key(museum.key, blob_csid, size), None)
+
+    def keep_upload(self, tenant: str, path: str, sha256: str, content_type: str) -> None:
+        """Stores Serena's copy of an uploaded placeholder image (D332), apart from the cached copies: it's the only
+        one, and every size is made from it."""
+        self.s3.upload_file(path, self.buckets[tenant], f"placeholder/{sha256}",
+                            ExtraArgs={"ContentType": content_type})
 
     def _remembered(self, index_key: str) -> tuple[Reason, Details] | None:
         with self._failures_guard:
@@ -204,17 +235,89 @@ class Fetcher:
                 return None
             return found[0], found[2]
 
-    def _fetch(self, museum: Museum, record: ServabilityRecord, derivative: str | None,
-               index: bool = True, details: Details | None = None) -> cache_index.Entry | Reason:
+    def _fetch(self, museum: Museum, record: ServabilityRecord, derivative: str | None, index: bool = True,
+               details: Details | None = None, made: list[str] | None = None) -> cache_index.Entry | Reason:
+        """Fetches, checks, stores and (with `index`) indexes one file. `made` gets the size if Serena made it itself
+        (the placeholder image only)."""
+        context = {"museum": museum.key, "blob": record.blob_csid, "derivative": derivative or cache_index.ORIGINAL}
+        started = time.monotonic()
+        with self._local_file() as path:
+            if record.placeholder is not None:
+                result = self._placeholder(museum, record, record.placeholder, derivative, path, context, details, made)
+            else:
+                result = self._from_collectionspace(museum, record, derivative, path, context, details)
+            if isinstance(result, Reason):
+                return result
+            sha256, size, content_type = result
+            self._upload(museum.key, path, sha256, content_type, context)
+            entry = cache_index.Entry(sha256, content_type, size, datetime.now(UTC).strftime(cache_index.STAMP))
+            if index:
+                cache_index.record(self.store, museum.key, record.blob_csid, derivative, entry)
+            log.info("fetched", extra={**context, "kind": record.kind, "size": size,
+                                       "seconds": round(time.monotonic() - started, 3)})
+            return entry
+
+    @contextmanager
+    def _local_file(self) -> Iterator[str]:
+        handle, path = tempfile.mkstemp(prefix="fetch-", dir=self.fetch_dir)
+        os.close(handle)
+        try:
+            yield path
+        finally:
+            os.unlink(path)
+
+    def _placeholder(self, museum: Museum, record: ServabilityRecord, source: PlaceholderSource,
+                     derivative: str | None, path: str, context: dict[str, Any], details: Details | None,
+                     made: list[str] | None) -> tuple[str, int, str] | Reason:
+        """One size of the museum's placeholder image, from where an admin said (D329). An uploaded image's original is
+        Serena's kept copy, and its sizes are made from it. From CollectionSpace, a size it doesn't have is made from
+        the original (D333)."""
+        if source.upload is not None:
+            bucket = self.buckets[museum.key]
+            if derivative is None:
+                self.s3.download_file(bucket, source.upload.kept_key, path)
+                return _measured(path, source.upload.content_type)
+            with self._local_file() as original:
+                self.s3.download_file(bucket, source.upload.kept_key, original)
+                return self._made(original, path, derivative, context, made)
+        result = self._from_collectionspace(museum, record, derivative, path, context, details)
+        if derivative is None or not isinstance(result, Reason) or result not in NOT_MADE:
+            return result
+        with self._local_file() as original:
+            whole = self._from_collectionspace(museum, record, None, original, context, None)
+            if isinstance(whole, Reason):
+                return result  # the size's own failure says more than the original's
+            if details is not None:
+                details.clear()  # the size's failure is no longer the answer
+            return self._made(original, path, derivative, context, made)
+
+    @staticmethod
+    def _made(original: str, path: str, derivative: str, context: dict[str, Any],
+              made: list[str] | None) -> tuple[str, int, str] | Reason:
+        try:
+            content_type = placeholder.make_size(original, path, derivative)
+        except pyvips.Error:
+            log.warning("the placeholder image's size can't be made", extra=context)
+            return Reason.NOT_DECODABLE
+        if made is not None:
+            made.append(derivative)
+        return _measured(path, content_type)
+
+    def _from_collectionspace(self, museum: Museum, record: ServabilityRecord, derivative: str | None, path: str,
+                              context: dict[str, Any],
+                              details: Details | None) -> tuple[str, int, str] | Reason:
+        """The light check, then the file written to `path` and checked for its kind. Returns (sha256, size, content
+        type) or the reason it can't be served."""
         tenant, kind = museum.key, record.kind
-        context = {"museum": tenant, "blob": record.blob_csid, "derivative": derivative or cache_index.ORIGINAL}
-        if record.media_csid is None:
+        blob = record.placeholder.csid if record.placeholder is not None and record.placeholder.kind == "blob" else None
+        if record.media_csid is None and blob is None:
             log.warning("a servable Blob without a Media CSID", extra=context)
             return Reason.MEDIA_GONE
         asked = time.monotonic()
         try:
             client = self.clients.get(tenant)
-            state = client.media_state(record.media_csid)
+            # By Media CSID, except a placeholder image chosen by Blob CSID (D330).
+            state = client.blob_state(blob) if blob else client.media_state(record.media_csid or "")
         except CSpaceUnavailable:
             return Reason.CSPACE_UNAVAILABLE
         except CSpaceError as error:
@@ -231,37 +334,27 @@ class Fetcher:
             log.warning("not enough local disk to fetch", extra=context)
             return Reason.FETCH_BUSY
 
-        started = time.monotonic()
-        handle, path = tempfile.mkstemp(prefix="fetch-", dir=self.fetch_dir)
-        try:
-            with os.fdopen(handle, "wb") as out:
-                result = self._download(client, record.media_csid, derivative, kind, limit, out, context, details)
-            if isinstance(result, Reason):
-                return result
-            sha256, size, content_type = result
-            if kind == "pdf" and not is_pdf(path):
-                log.info("refused: not a PDF", extra=context)
-                return Reason.WRONG_CONTENT_TYPE
-            if kind in ("image", "card") and not decodes(path):
-                log.info("refused: the image doesn't decode", extra={**context, "content_type": content_type})
-                return Reason.NOT_DECODABLE
-            self._upload(tenant, path, sha256, content_type, context)
-            entry = cache_index.Entry(sha256, content_type, size,
-                                      datetime.now(UTC).strftime(cache_index.STAMP))
-            if index:
-                cache_index.record(self.store, tenant, record.blob_csid, derivative, entry)
-            log.info("fetched", extra={**context, "kind": kind, "size": size,
-                                       "seconds": round(time.monotonic() - started, 3)})
-            return entry
-        finally:
-            os.unlink(path)
+        opening = client.fetch_blob(blob, derivative) if blob else client.fetch(record.media_csid or "", derivative)
+        with open(path, "wb") as out:
+            result = self._download(opening, record.media_csid, kind, limit, out, context, details)
+        if isinstance(result, Reason):
+            return result
+        if kind == "pdf" and not is_pdf(path):
+            log.info("refused: not a PDF", extra=context)
+            return Reason.WRONG_CONTENT_TYPE
+        if kind in ("image", "card") and not decodes(path):
+            log.info("refused: the image doesn't decode", extra={**context, "content_type": result[2]})
+            return Reason.NOT_DECODABLE
+        return result
 
     def _stamp(self) -> str:
         return self.now().strftime(cache_index.STAMP)
 
-    def _download(self, client: Any, media_csid: str, derivative: str | None, kind: str, limit: int, out: Any,
-                  context: dict[str, Any], details: Details | None = None) -> tuple[str, int, str] | Reason:
-        """Streams the file to `out`, hashing and counting it. Returns (sha256, size, content type) or a reason.
+    def _download(self, opening: AbstractContextManager[Fetched], media_csid: str | None, kind: str, limit: int,
+                  out: Any, context: dict[str, Any],
+                  details: Details | None = None) -> tuple[str, int, str] | Reason:
+        """Streams the file (`opening`: the client's call for it, not made yet) to `out`, hashing and counting it.
+        Returns (sha256, size, content type) or a reason.
 
         The read timeout counts only the wait between bytes, so a file that arrives slowly but steadily is stopped
         once the fetch has run `max_seconds` (MON-35): `cspace_unavailable`, not remembered, so the next request
@@ -269,7 +362,7 @@ class Fetcher:
         asked = time.monotonic()
         deadline = self.clock() + self.max_seconds
         try:
-            with client.fetch(media_csid, derivative) as fetched:
+            with opening as fetched:
                 if fetched.status == 404:
                     return Reason.NO_FILE
                 if fetched.status != 200:

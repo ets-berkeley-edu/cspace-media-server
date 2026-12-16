@@ -28,6 +28,18 @@
     >
       {{ warning }}
     </v-alert>
+    <v-alert
+      v-if="note"
+      id="settings-note"
+      type="info"
+      variant="tonal"
+      density="compact"
+      class="mb-4"
+      closable
+      @click:close="note = ''"
+    >
+      {{ note }}
+    </v-alert>
     <v-card
       v-for="group in groups"
       :id="`settings-${group.key}`"
@@ -39,11 +51,11 @@
       <v-card-title class="text-subtitle-1">{{ group.title }}</v-card-title>
       <v-card-text>
         <p v-if="group.key === 'placeholder'" id="placeholder-help" class="text-body-2 mb-2">
-          The Media record whose picture the public sees in place of an image the museum restricts. Serena checks it
-          with CollectionSpace and fetches every size when it's saved; save it again after staff change its picture.
-          Without one, Serena's generic "Image restricted" picture.
+          The picture the public sees in place of an image the museum restricts: from a Media record or a Blob in
+          CollectionSpace, or an image you upload. Serena checks it and stores every size when it's saved; save it again
+          after staff change it in CollectionSpace. Until one is chosen, Serena's generic "Image restricted" picture.
           <template v-if="data && !data.placeholder.blob_csid">
-            This museum's ETL doesn't list a placeholder image yet, so a record named here is used once it does.
+            This museum's ETL doesn't list a placeholder image yet, so a picture chosen here is used once it does.
           </template>
         </p>
         <v-table density="compact">
@@ -51,21 +63,31 @@
             <tr v-for="setting in group.settings" :id="`setting-${setting.name.replace('.', '-')}`" :key="setting.name">
               <td>{{ setting.label }}</td>
               <td class="font-weight-bold setting-value">
-                <template v-if="setting.name === PLACEHOLDER && setting.value">
-                  <!-- The named Media record (D169): its CSID, number and thumbnail. -->
+                <template v-if="setting.name === PLACEHOLDER && chosen">
+                  <!-- Where it comes from (D169, D329), with a thumbnail of what's served. -->
                   <div class="d-flex align-center ga-3">
                     <img
                       v-if="!brokenThumbnail"
                       id="placeholder-thumbnail"
                       class="placeholder-thumbnail"
-                      :src="api.previewUrl(museum, String(setting.value))"
+                      :src="api.placeholderPreviewUrl(museum, `${chosen.csid || chosen.sha256}-${saves}`)"
                       alt="The placeholder image"
                       @error="brokenThumbnail = true"
                     >
-                    <div>
-                      <div class="mono sel-all font-weight-regular">{{ setting.value }}</div>
-                      <div v-if="data?.placeholder.identification_number" class="font-weight-regular text-body-2">
-                        Media <span class="sel-all">{{ data.placeholder.identification_number }}</span>
+                    <div v-if="chosen.source === 'upload'" id="placeholder-source">
+                      <div class="text-body-2">Uploaded image</div>
+                      <div class="file-name font-weight-regular">{{ chosen.file_name }}</div>
+                      <div class="font-weight-regular text-body-2">
+                        {{ chosen.content_type === 'image/png' ? 'PNG' : 'JPEG' }},
+                        {{ number(chosen.width) }} × {{ number(chosen.height) }} pixels,
+                        {{ fileSize(chosen.bytes || 0) }}<br>{{ when(chosen.uploaded_at) }}
+                      </div>
+                    </div>
+                    <div v-else id="placeholder-source">
+                      <div class="text-body-2">{{ chosen.source === 'media' ? 'Media record' : 'Blob' }}</div>
+                      <div class="mono sel-all font-weight-regular">{{ chosen.csid }}</div>
+                      <div v-if="chosen.identification_number" class="font-weight-regular text-body-2">
+                        Media <span class="sel-all">{{ chosen.identification_number }}</span>
                       </div>
                     </div>
                   </div>
@@ -76,11 +98,11 @@
                 <span v-if="setting.changed">changed; default value {{ shown(setting, setting.default) }}</span>
                 <span v-else>default value</span>
               </td>
-              <td class="text-right text-no-wrap">
+              <td class="text-right" :class="{'text-no-wrap': setting.name !== PLACEHOLDER}">
                 <v-btn
                   size="small"
                   variant="outlined"
-                  class="mr-2 change"
+                  class="mr-2 my-1 change"
                   @click="open(setting, false)"
                 >
                   Change
@@ -89,7 +111,7 @@
                   v-if="setting.changed"
                   size="small"
                   variant="outlined"
-                  class="reset"
+                  class="my-1 reset"
                   @click="open(setting, true)"
                 >
                   Use default
@@ -125,9 +147,6 @@
             :hint="hintFor(editing)"
             persistent-hint
           />
-          <p v-if="editing.name === PLACEHOLDER && !toDefault" class="text-body-2 mt-2 mb-0">
-            Saving checks the record with CollectionSpace and fetches each of its sizes, which can take a minute.
-          </p>
           <p v-if="removing" id="retention-warning" class="text-warning mt-2">
             {{ removing }} audit {{ removing === 1 ? 'entry is' : 'entries are' }} older than that: the next daily
             removal deletes {{ removing === 1 ? 'it' : 'them' }}. Export the audit log first if you need {{ removing === 1 ? 'it' : 'them' }}.
@@ -154,18 +173,29 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+    <PlaceholderDialog
+      v-if="data"
+      v-model="placeholderDialog"
+      :museum="museum"
+      :value="chosen"
+      :listed="data.placeholder.blob_csid"
+      :limits="{maxMb: data.placeholder.upload_max_mb, maxSide: data.placeholder.upload_max_side}"
+      @saved="saved"
+      @failed="(why: string) => saveError = why"
+    />
   </v-container>
 </template>
 
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue'
 import {useRoute} from 'vue-router'
-import type {SettingItem, SettingsResponse} from '@/api'
+import type {PlaceholderValue, SettingItem, SettingsResponse} from '@/api'
 import {ApiError, api, problem} from '@/api'
 import LoadError from '@/components/LoadError.vue'
+import PlaceholderDialog from '@/components/PlaceholderDialog.vue'
 import ReasonField from '@/components/ReasonField.vue'
 import {alertsChanged, museumName} from '@/session'
-import {RETENTION_LABELS} from '@/words'
+import {RETENTION_LABELS, fileSize, when} from '@/words'
 
 const GROUPS: Record<string, string> = {
   watchdog: 'Watchdog',
@@ -175,8 +205,9 @@ const GROUPS: Record<string, string> = {
   audit: 'Audit log',
   placeholder: 'Placeholder image'
 }
-// The placeholder image's Media record (decided October 14, 2026, D166 to D172).
-const PLACEHOLDER = 'placeholder_media_csid'
+// Where the placeholder image comes from (decided October 14, 2026, D166 to D172; December 16, 2026, D329): changed in
+// its own dialog, PlaceholderDialog.
+const PLACEHOLDER = 'placeholder_image'
 // The allowed values (D88), from Serena's answer (D219), so the hint and the check on Save never drift from what
 // Serena checks; a few words added where they help.
 const HINT_EXTRA: Record<string, string> = {etl_step_timeout_seconds: ' (2 hours)'}
@@ -188,8 +219,6 @@ function hintFor(setting: SettingItem): string {
     return `${number(setting.min)} to ${number(setting.max)}${HINT_EXTRA[setting.name] || ''}`
   case 'time':
     return '00:00 to 23:59, Pacific'
-  case 'csid':
-    return 'The Media CSID of a record in this museum\'s CollectionSpace'
   default:
     return ''
   }
@@ -207,7 +236,7 @@ function problemWith(setting: SettingItem, text: string): string {
   case 'time':
     return /^([01]\d|2[0-3]):[0-5]\d$/.test(text) ? '' : 'Give a time as HH:MM, from 00:00 to 23:59.'
   default:
-    return '' // a Media CSID: Serena checks it with CollectionSpace (D170)
+    return ''
   }
 }
 
@@ -223,7 +252,12 @@ const value = ref<string | number>('')
 const reason = ref('')
 const busy = ref(false)
 const warning = ref('')
+const note = ref('')
 const brokenThumbnail = ref(false)
+const placeholderDialog = ref(false)
+const saves = ref(0) // the same source saved again may have a new picture: the thumbnail is asked for again
+const chosen = computed(() =>
+  (data.value?.settings.find(s => s.name === PLACEHOLDER)?.value || null) as PlaceholderValue | null)
 
 const groups = computed(() => Object.entries(GROUPS).map(([key, title]) => ({
   key, title, settings: (data.value?.settings || []).filter(s => s.group === key)
@@ -247,9 +281,13 @@ const valueProblem = ref('')
 const alerting = computed(() => ['delta_threshold_percent', 'audit_retention_days'].includes(editing.value?.name || ''))
 watch(value, () => { valueProblem.value = '' })
 
-function shown(setting: SettingItem, v: string | number | null): string {
+function shown(setting: SettingItem, v: SettingItem['value']): string {
   if (v === null) {
     return setting.name === PLACEHOLDER ? 'none: the generic picture' : 'none'
+  }
+  if (typeof v === 'object') {
+    return v.source === 'upload' ? `the uploaded image ${v.file_name}`
+      : `${v.source === 'media' ? 'Media record' : 'Blob'} ${v.csid}`
   }
   return setting.name === 'audit_retention_days' ? (RETENTION_LABELS[Number(v)] || `${v} days`) : String(v)
 }
@@ -263,13 +301,27 @@ async function load() {
   }
 }
 
+/** What Serena answered to a saved change. */
+function saved(answer: SettingsResponse) {
+  data.value = answer
+  alertsChanged.value++ // a change to the delta threshold or the audit retention raises an alert
+  warning.value = answer.warning || ''
+  note.value = answer.note || ''
+  brokenThumbnail.value = false
+  saves.value++
+}
+
 function open(setting: SettingItem, toTheDefault: boolean) {
+  saveError.value = ''
+  if (setting.name === PLACEHOLDER && !toTheDefault) {
+    placeholderDialog.value = true
+    return
+  }
   editing.value = setting
   toDefault.value = toTheDefault
-  value.value = setting.value ?? ''
+  value.value = typeof setting.value === 'object' ? '' : setting.value
   reason.value = ''
   reasonField.value?.reset()
-  saveError.value = ''
   dialog.value = true
   valueProblem.value = ''
 }
@@ -296,13 +348,10 @@ async function save() {
   busy.value = true
   try {
     const name = editing.value.name
-    data.value = toDefault.value
+    saved(toDefault.value
       ? await api.resetSetting(museum.value, name, reason.value.trim())
       : await api.changeSetting(museum.value, name, typeof value.value === 'string' ? value.value.trim() : value.value,
-                                reason.value.trim())
-    alertsChanged.value++ // a change to the delta threshold or the audit retention raises an alert
-    warning.value = data.value?.warning || ''
-    brokenThumbnail.value = false
+                                reason.value.trim()))
     dialog.value = false
   } catch (e) {
     const message = e instanceof ApiError ? e.message : 'That didn\'t work.'
@@ -334,6 +383,10 @@ watch(museum, load, {immediate: true})
   height: 48px;
   object-fit: cover;
   border-radius: 4px;
+}
+.file-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .mono {
   font-family: monospace;

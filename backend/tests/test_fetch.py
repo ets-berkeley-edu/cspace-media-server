@@ -461,6 +461,10 @@ def test_audio_over_its_size_limit(app: Any, client: TestClient, store: Store, r
     assert cache_index.lookup(store, "pahma", BLOB, None) is None
 
 
+def downloaded(fetcher: fetch.Fetcher, client: Any, out: Any) -> Any:
+    return fetcher._download(client.fetch(MEDIA, None), MEDIA, "pdf", fetch.MB, out, {})
+
+
 def test_too_large_while_streaming(fetch_dir: Path) -> None:
     """A file sent without a Content-Length is counted as it arrives."""
     class Fetched:
@@ -477,7 +481,7 @@ def test_too_large_while_streaming(fetch_dir: Path) -> None:
 
     fetcher = fetch.Fetcher(Any, None, {}, Any, Any, fetch_dir=str(fetch_dir))  # type: ignore[arg-type]
     with open(fetch_dir / "out", "wb") as out:
-        assert fetcher._download(Client(), MEDIA, None, "pdf", fetch.MB, out, {}) == Reason.TOO_LARGE
+        assert downloaded(fetcher, Client(), out) == Reason.TOO_LARGE
     assert (fetch_dir / "out").stat().st_size <= fetch.MB
 
 
@@ -501,7 +505,7 @@ def test_a_file_that_trickles_in_is_stopped(fetch_dir: Path, caplog: pytest.LogC
     fetcher = fetch.Fetcher(Any, None, {}, Any, Any, fetch_dir=str(fetch_dir),  # type: ignore[arg-type]
                             max_seconds=600, clock=clock)
     with caplog.at_level(logging.WARNING, "serena.fetch"), open(fetch_dir / "out", "wb") as out:
-        assert fetcher._download(Client(), MEDIA, None, "pdf", fetch.MB, out, {}) == Reason.CSPACE_UNAVAILABLE
+        assert downloaded(fetcher, Client(), out) == Reason.CSPACE_UNAVAILABLE
     assert clock.now == 1000 + 630  # stopped at the first chunk past the limit
     assert (fetch_dir / "out").stat().st_size == 20 * 1024
     stopped = [r for r in caplog.records if r.message == "refused: too slow"]
@@ -527,7 +531,7 @@ def test_a_fetch_within_its_limit_isnt_stopped(fetch_dir: Path) -> None:
     fetcher = fetch.Fetcher(Any, None, {}, Any, Any, fetch_dir=str(fetch_dir),  # type: ignore[arg-type]
                             max_seconds=600, clock=clock)
     with open(fetch_dir / "out", "wb") as out:
-        result = fetcher._download(Client(), MEDIA, None, "pdf", fetch.MB, out, {})
+        result = downloaded(fetcher, Client(), out)
     assert not isinstance(result, Reason) and result[1] == 5 + 19 * 1024
 
 

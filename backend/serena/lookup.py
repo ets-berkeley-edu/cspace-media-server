@@ -20,7 +20,7 @@ from typing import Any
 from . import cache_index, fetch_failures, paths
 from .csid import is_csid
 from .cspace.client import CSpaceClient, CSpaceError, MediaRecord, MediaState
-from .museum import SERVED_KINDS, Museum
+from .museum import SERVED_KINDS, Museum, PlaceholderSource
 from .recalls import rows_of_media
 from .refreshes import Refresh, Refreshes
 from .servability import ORIGINAL_ONLY_KINDS, decide, resolve
@@ -44,8 +44,8 @@ def _step(check: str, outcome: str, ok: bool | None) -> dict[str, Any]:
 
 def explain(museum: Museum, text: str, store: Store, refreshes: Refreshes,
             cspace: CSpaceClient | None = None, museums: dict[str, Museum] | None = None,
-            placeholder_media: str | None = None, now: datetime | None = None) -> dict[str, Any]:
-    """`placeholder_media`: the Media record named for the museum's placeholder image on the Settings page (D166).
+            placeholder: PlaceholderSource | None = None, now: datetime | None = None) -> dict[str, Any]:
+    """`placeholder`: where the museum's placeholder image comes from, chosen on the Settings page (D166, D329).
     `now`: the time a remembered fetch failure is compared with (MON-64)."""
     now = now or datetime.now(UTC)
     text = text.strip()
@@ -86,7 +86,7 @@ def explain(museum: Museum, text: str, store: Store, refreshes: Refreshes,
             raise LookupProblem("That isn't a CSID, a URL or a path.")
         blobs = _blobs_of(store, museum, text)
     latest = refreshes.latest_updated(museum.key)
-    items = [_blob(museum, blob, sizes, store, now, placeholder_media) for blob in blobs]
+    items = [_blob(museum, blob, sizes, store, now, placeholder) for blob in blobs]
     asked: dict[str, MediaRecord] = {}
     for item in items:
         item["cspace"] = _cspace(museum, item, store, cspace, latest, asked)
@@ -204,7 +204,7 @@ def _next(listed: bool, blob: str, noun: str, record: MediaRecord, changed: bool
 
 
 def _blob(museum: Museum, blob: str, sizes: list[str | None], store: Store, now: datetime,
-          placeholder_media: str | None = None) -> dict[str, Any]:
+          placeholder: PlaceholderSource | None = None) -> dict[str, Any]:
     record = store.servability(museum.key, blob)
     steps = []
     if record is None:
@@ -233,21 +233,22 @@ def _blob(museum: Museum, blob: str, sizes: list[str | None], store: Store, now:
                 steps.append(_step("Recall", f"Recalled by {recall.by} at {recall.at}: {recall.reason}."
                                    + kept, False))
         if blob == museum.placeholder_blob_csid:
-            steps.append(_step("Placeholder image", f"The museum's placeholder image: served from Media record "
-                               f"{placeholder_media}, named on the Settings page." if placeholder_media else
-                               "The museum's placeholder image: no Media record is named for it on the Settings page, "
-                               "so a request gets Serena's generic picture.", placeholder_media is not None))
+            steps.append(_step("Placeholder image", f"The museum's placeholder image: served from "
+                               f"{'the ' if placeholder.kind == 'upload' else ''}{placeholder.words()}, chosen on the "
+                               "Settings page." if placeholder else
+                               "The museum's placeholder image: no picture is chosen for it on the Settings page, "
+                               "so a request gets Serena's generic picture.", placeholder is not None))
     if record is not None and record.kind in ORIGINAL_ONLY_KINDS:
         sizes = [s for s in sizes if s is None] or sizes  # derivatives of a PDF, 3D or audio file are never served
     return {"blob_csid": blob, "media_csid": record.media_csid if record else None,
             "kind": record.kind if record else None, "access": record.access if record else None,
-            "steps": steps, "sizes": [_size(museum, blob, size, store, now, placeholder_media) for size in sizes]}
+            "steps": steps, "sizes": [_size(museum, blob, size, store, now, placeholder) for size in sizes]}
 
 
 def _size(museum: Museum, blob: str, size: str | None, store: Store, now: datetime,
-          placeholder_media: str | None = None) -> dict[str, Any]:
+          placeholder: PlaceholderSource | None = None) -> dict[str, Any]:
     decision = decide(museum, paths.BlobRequest(museum.key, blob, size), store,  # no signed link
-                      placeholder_media=placeholder_media)
+                      placeholder=placeholder)
     reason = decision.reason
     if reason is None and size in museum.watermark_sizes:
         reason = Reason.WATERMARK_NOT_BUILT

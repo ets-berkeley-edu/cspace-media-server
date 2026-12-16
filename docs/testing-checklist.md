@@ -750,6 +750,9 @@ CSID (in its URL) and `<MEDIA>` its Media CSID (on Media look up).
 16, 2026. Step 7's alert is covered by the backend's tests (T28 is skipped as covered there). Section 63's T122 and T132
 checked the placeholder on ucb-stage2 on November 7.
 
+**Since December 16, 2026 (MON-81)** the setting is called "Placeholder image", and its dialog first asks where the
+picture comes from; section 89 checks all three sources. The steps below are as they were done, with the old name.
+
 What it checks: decisions D166 to D173 of October 14, 2026. PAHMA's placeholder image comes from a Media record named
 on the Settings page; until one is named, Serena serves its generic "Image restricted" picture. `./serena etl pahma`
 lists the placeholder (Blob `59a733dd-d641-4e1a-8552`, no Media CSID) and adds a synthetic Media record holding it to
@@ -3138,7 +3141,7 @@ listing; steps 23-24 after the next ETL run.
 
 - [x] **14. Not set, then 033.** *Automated:* T122, T132 (the alert); a run that finds 033 named sets the placeholder
   back to not set first, and leaves 033 named. `req blobs/59a733dd-d641-4e1a-8552/derivatives/Medium/content` and `…/Thumbnail/…`:
-  `placeholder.svg`, `placeholder_not_set`. Settings › Placeholder image (Media CSID): 033's Media CSID, with a reason.
+  `placeholder.svg`, `placeholder_not_set`. Settings › Placeholder image › Change › A Media record: 033's Media CSID, with a reason.
   Expect the save to fetch every size and warn that 033's Blob isn't the configured placeholder Blob, then save;
   Audit log shows it. Both requests again: served, the 033 picture. The "placeholder image isn't set" alert doesn't
   come back with the next refresh.
@@ -5112,3 +5115,86 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Expected: the same results, with seven alarms in the widget (`serena-prod-cspace-errors` too), and the link ending
   in `serena-prod`.
+
+## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81)
+
+What it checks: decisions D329 to D333 of December 16, 2026. On Settings, an admin chooses where the museum's
+placeholder image comes from: a Media record, a Blob, or an image they upload. One is in use at a time. A source that
+won't do is refused, and the picture in use stays. The backend's `tests/test_placeholder.py`, the admin app's
+`settings.test.ts` and serenade's T35, T156 and T157 check the same on every run; these steps are the look by eye.
+
+**Before merging, locally.** `<your clone>` is a clone on the pull request's branch. Make a test image first: any JPEG
+or PNG of your own with nothing personal in it, at least 2,000 pixels wide.
+
+```bash
+cd <your clone> && ./serena down && ./serena up && ./serena etl pahma
+```
+
+Open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (password `admin`, the simulator's synthetic
+account). Keep this address open in another tab, and reload it where a step says "the picture":
+http://localhost:8300/pahma/imageserver/blobs/59a733dd-d641-4e1a-8552/derivatives/Medium/content
+
+- [ ] **1. Nothing chosen yet.** Open **Settings** and scroll to **Placeholder image**. Expected: "none: the generic
+  picture", "default value". The picture is the generic lock and "Image restricted".
+- [ ] **2. A Blob.** Click **Change**, choose **A Blob in CollectionSpace**, type `59a733dd-d641-4e1a-8552` (the hint
+  shows the same CSID), give a reason and click **Save**. Expected: the dialog closes, the row says "Blob" with the
+  CSID and a grey thumbnail, with no warning. Reload the picture: the simulator's grey image.
+- [ ] **3. An older Blob without every size.** Change it to the Blob `8d7c6b5a-4938-4271-8f6e`, which the simulator has
+  without a Small or a FullHD. Expected: a blue note, "CollectionSpace has no Small or FullHD of this image, so Serena
+  made them from the original.", and a warning that it isn't the Blob the ETL lists. In the picture's address, put
+  `Small`, then `FullHD`, in place of `Medium`: each shows the image.
+- [ ] **4. A Blob that isn't there.** Change it to the Blob `9f9f9f9f-0000-4000-8000-000000000000`. Expected:
+  "CollectionSpace has no Blob with this CSID." under the field, and the dialog still open. Click **Cancel**: the row
+  and the picture are as step 3 left them.
+- [ ] **5. An upload.** Click **Change**, choose **An image I upload** and pick your test image. Expected: it's shown in
+  the dialog before anything is sent. Give a reason and click **Save**. Expected: the row says "Uploaded image" with
+  the file's name, type, size in pixels and KB or MB, the time, and its thumbnail. Reload the picture: your image.
+- [ ] **6. Files it refuses.** Click **Change** and pick an SVG, or a text file renamed to `.png`. Expected: "Choose a
+  JPEG or a PNG image." for the SVG at once; for the renamed file, on **Save**, "This file isn't a JPEG or a PNG
+  image.". Click **Cancel**: your image is still in use.
+- [ ] **7. A Media record.** Change it to the Media record `9e8d7c6b-5a49-4382-9170-6f5e4d3c2b1a`. Expected: the row
+  says "Media record", the CSID and "Media Placeholder", and the picture is the grey one again.
+- [ ] **8. Use default, and the audit log.** Click **Use default**, give a reason and confirm. Expected: "none: the
+  generic picture", and within a minute the picture is the lock again. On **Audit log**, expect one `placeholder_image`
+  line for each save (none for a refused one), with the source before and after, the reason, and for the upload its
+  file name, type, size and SHA-256.
+
+**On ucb-qa, after merging and deploying it.** The deploy also gives the app's role access to `placeholder/*` in each
+museum's bucket. PAHMA QA has no files for production's Blobs, so this uses SERENA-TEST-033 (section 63): look up its
+Media CSID on **Media look up** to find its Blob CSID. Sign in to QA's admin app, for PAHMA, from a campus address or
+the VPN. "The picture" is now QA's URL for `59a733dd-d641-4e1a-8552`, in each of Thumbnail, Small, Medium and FullHD.
+
+- [ ] **9. Note what's there.** Write down the Placeholder image row as it is now. Expected: "Media record" with 033's
+  CSID, chosen before this change and kept by it, and its picture still served.
+- [ ] **10. A Blob, so can Serena's account read Blobs?** Change it to 033's Blob CSID. Expected: it's saved, and every
+  size shows 033's picture within a minute. If the dialog says "CollectionSpace refused to let Serena's account read
+  this Blob", the account's role lacks read access to Blobs: note it on MON-81, and use an upload instead.
+- [ ] **11. A Blob with no file.** Change it to `59a733dd-d641-4e1a-8552`. Expected: refused with the reason, since QA
+  lacks the Blob or its file; the row still says 033's Blob.
+- [ ] **12. An upload through the load balancer.** Upload your test image (more than 8 KB). Expected: it's saved, and
+  every size shows it within a minute. A 403 page instead means AWS WAF refused the body: your address isn't in Ops's
+  IP sets (design, AWS WAF). Note the address's network, not the address, on MON-81.
+- [ ] **13. The portal.** On the QA portal, open an Object whose image is restricted. Expected: your test image in the
+  results and on the Object's page.
+- [ ] **14. Put it back.** Change it to the Media record from step 9. Expected: its picture within a minute. Then run
+  section 63's T122, which checks the setting by its new name:
+
+  ```bash
+  cd <your clone> && ./serena aws test --env ucb-qa --synthetic -k t122
+  ```
+
+  Expected: 1 passed.
+
+**On ucb-prod, after the production deploy.** Sign in to production's admin app, for PAHMA.
+
+- [ ] **15. PAHMA's own picture.** Change the Placeholder image to the Blob `59a733dd-d641-4e1a-8552`. Expected: it's
+  saved, with the blue note that Serena made Small and FullHD, and no warning. If the account can't read Blobs, upload
+  the museum's "Image restricted" picture instead.
+- [ ] **16. The portal shows it.** On PAHMA's public portal, open an Object whose image is restricted. Expected: the
+  museum's "Image restricted" picture in the results and on the Object's page.
+- [ ] **17. The alert.** On **Alerts**, acknowledge "The placeholder image isn't set" if it's there. Expected: it
+  doesn't come back after the next day's refresh.
+
+**If the version before this one must be deployed again:** first choose a Media record or **Use default** for every
+museum. The older version can't read a Blob or an upload as the source, and while one is stored it ignores all of that
+museum's changed settings.

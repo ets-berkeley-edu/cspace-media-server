@@ -40,7 +40,7 @@ router = APIRouter()
 
 DEFAULT = "default"  # the unavailable image for a museum Serena doesn't serve
 _SVG = resources.files("serena.static").joinpath("unavailable.svg").read_bytes()
-# The generic "Image restricted" picture, served for a placeholder image no Media record is named for (D168).
+# The generic "Image restricted" picture, served for a placeholder image that no source is chosen for (D168).
 _PLACEHOLDER_SVG = resources.files("serena.static").joinpath("placeholder.svg").read_bytes()
 # CORS (D205, decided December 7, 2026): every answer a viewer may read from script carries this, the 302s included,
 # since a browser following a cross-origin redirect stops at a hop without it. Any origin, without credentials: the
@@ -70,7 +70,7 @@ def placeholder_url(base_url: str) -> str:
 
 def _unavailable(request: Request, tenant: str | None, reason: Reason, kind: str | None = None,
                  details: dict[str, object] | None = None) -> RedirectResponse:
-    """The unavailable image; for the placeholder image no Media record is named for, the generic picture (D168).
+    """The unavailable image; for a placeholder image that no source is chosen for, the generic picture (D168).
     Either way no-store, so a change takes effect at once. `details`: a cspace error's, for its line (MON-74)."""
     report(_recorder(request), tenant, reason, paths.log_path(request.url.path), kind,
            {**request_origin.origin(request.headers), **(details or {})})
@@ -153,7 +153,7 @@ def _answer(request: Request, tenant: str, rest: str) -> Response:
                 return _unavailable(request, tenant, decision.reason or Reason.NOT_LISTED, kind)
             parsed = resolved  # the same cache entries as the Blob's own URL (D176)
         else:
-            placeholder = request.app.state.museum_settings.get(museum).placeholder_media_csid
+            placeholder = request.app.state.museum_settings.get(museum).placeholder
             decision = servability.decide(museum, parsed, request.app.state.store,
                                           _vouch(request, tenant, parsed.blob_csid), placeholder)
             kind = decision.record.kind if decision.record is not None else None

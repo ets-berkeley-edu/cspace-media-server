@@ -12,7 +12,7 @@ and updates servability from it, and its watchdog raises alerts. On a cache miss
 checks it and stores it; every file is served through a signed CloudFront link, and restricted PDFs only on a portal's
 signed link. The admin app follows the daily refreshes and alerts, shows what Serena served and couldn't serve
 (Past requests), explains any one file (Media look up), recalls files, and changes each museum's settings, the
-placeholder image's Media record among them. Watermarking (the Botanical Garden) is not built yet. The design is
+placeholder image (a Media record, a Blob or an upload) among them. Watermarking (the Botanical Garden) is not built yet. The design is
 `docs/design.md`.
 
 For developers and ops: the [CollectionSpace hosting inventory](https://drive.google.com/file/d/1l4In1IwlmcXnb_7g05Sk5YJgMP3r6OQR/view) (PDF; UC Berkeley sign-in
@@ -115,7 +115,7 @@ to start:
 | 16 | Past requests |
 | 17 | Recalls and Media look up |
 | 19 | Media look up beside CollectionSpace, and the file dialogs |
-| 22 | The placeholder image's Media record |
+| 22, 89 | The placeholder image, from a Media record, a Blob or an upload |
 | 23 | Media URLs |
 | 39 | Manual refresh: the ETL's recent lists or an upload, checked, then updated when an admin says |
 

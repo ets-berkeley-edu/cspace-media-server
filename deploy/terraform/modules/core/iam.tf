@@ -74,6 +74,7 @@ locals {
   bucket_arns       = [for b in aws_s3_bucket.museum : b.arn]
   object_arns       = [for b in aws_s3_bucket.museum : "${b.arn}/objects/*"]
   servable_list_arn = [for b in aws_s3_bucket.museum : "${b.arn}/servable-list/*"]
+  placeholder_arns  = [for b in aws_s3_bucket.museum : "${b.arn}/placeholder/*"]
 }
 
 data "aws_iam_policy_document" "web" {
@@ -114,6 +115,13 @@ data "aws_iam_policy_document" "web" {
     sid       = "FetchedFiles"
     actions   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]
     resources = local.object_arns
+  }
+
+  # Serena's copy of an image an admin uploaded for a museum's placeholder (D332), which every size is made from.
+  statement {
+    sid       = "UploadedPlaceholders"
+    actions   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]
+    resources = local.placeholder_arns
   }
 
   # Put: the ETL API stores each ETL list. Get: Manual refresh's dry run reads the last updated refresh's list to

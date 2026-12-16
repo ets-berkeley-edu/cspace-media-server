@@ -144,14 +144,14 @@ def test_records_as_planned(admin: Admin, report: list[str]) -> None:
                  (shown(new_item) if new_item else "Media look up found nothing")
                  + ("" if got == want_new else f" (planned: {want_new or 'not listed'})"))
 
-    placeholder = admin.setting("placeholder_media_csid").get("value")
+    placeholder = admin.setting("placeholder_image").get("value")
     ours = made().get(f"{PREFIX}033")
     if not placeholder:
         line("placeholder image", True, "not set (step 14 sets it to 033)")
-    elif ours and placeholder == ours.media:
+    elif ours and placeholder.get("csid") == ours.media:
         line("placeholder image", True, "033 (step 14 resets it, then sets it again)")
     else:
-        line("placeholder image", False, "names a Media record that isn't 033: step 14 won't touch it")
+        line("placeholder image", False, "isn't 033's Media record: step 14 won't touch it")
 
     progress.say("CollectionSpace: make-test-media.py --check, one request a second (about six minutes)")
     printed = run_script("--check", exits=(0, 1))

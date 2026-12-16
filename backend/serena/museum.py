@@ -4,6 +4,7 @@ A museum's settings here are starting values: an admin's value in the Settings t
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from functools import cache
 from importlib import resources
 from typing import Literal
@@ -28,6 +29,40 @@ SIZE_LIMIT_MB = (1, 2048)
 AUDIT_RETENTION_DAYS = (90, 183, 365, 548, 730, 1095)
 
 
+class UploadedImage(BaseModel):
+    """An image an admin uploaded for the museum's placeholder image (D329, D331, D332): the file as it was sent, for
+    the Settings page and the audit log, and the re-encoded copy Serena keeps of it (placeholder/<kept_sha256>)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    file_name: str = Field(min_length=1, max_length=120)
+    content_type: Literal["image/jpeg", "image/png"]
+    bytes: int = Field(ge=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    kept_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    uploaded_at: str
+
+    @property
+    def kept_key(self) -> str:
+        return f"placeholder/{self.kept_sha256}"
+
+
+@dataclass(frozen=True)
+class PlaceholderSource:
+    """Where the museum's placeholder image comes from (D329): a Media record's file, a Blob's, or an uploaded image."""
+    kind: Literal["media", "blob", "upload"]
+    csid: str | None = None  # the Media or Blob CSID
+    upload: UploadedImage | None = None
+
+    def words(self) -> str:
+        """As Media look up and the audit log name it."""
+        if self.upload is not None:
+            return f"uploaded image {self.upload.file_name}"
+        return f"{'Media' if self.kind == 'media' else 'Blob'} CSID {self.csid}"
+
+
 class StartingSettings(BaseModel):
     """Starting values of the settings admins change in the admin app (design: Records, Settings). The bounds keep a
     typo from breaking the daily refresh (decided October 12, 2026, D88); an admin's value is checked against them
@@ -47,6 +82,10 @@ class StartingSettings(BaseModel):
     # That record's identification number, read from CollectionSpace when the setting is saved, so the Settings page
     # never waits for CollectionSpace. Not a setting admins change.
     placeholder_identification_number: str | None = Field(default=None, max_length=200)
+    # Or, instead of a Media record, a Blob, or an image an admin uploaded (decided December 16, 2026, D329, MON-81): at
+    # most one of the three. The Blob here may differ from the museum's placeholder_blob_csid, the one the ETL lists.
+    placeholder_source_blob_csid: str | None = None
+    placeholder_upload: UploadedImage | None = None
 
     @field_validator("watchdog_deadline")
     @classmethod
@@ -65,12 +104,30 @@ class StartingSettings(BaseModel):
             raise ValueError("size limits must be 1 to 2,048 MB")
         return limits
 
-    @field_validator("placeholder_media_csid")
+    @field_validator("placeholder_media_csid", "placeholder_source_blob_csid")
     @classmethod
     def _placeholder(cls, value: str | None) -> str | None:
         if value is not None and not is_csid(value):
-            raise ValueError("the placeholder image's Media CSID isn't a CSID")
+            raise ValueError("the placeholder image's CSID isn't a CSID")
         return value
+
+    @model_validator(mode="after")
+    def _one_placeholder(self) -> StartingSettings:
+        if sum(v is not None for v in (self.placeholder_media_csid, self.placeholder_source_blob_csid,
+                                       self.placeholder_upload)) > 1:
+            raise ValueError("the placeholder image has one source")
+        return self
+
+    @property
+    def placeholder(self) -> PlaceholderSource | None:
+        """Where the placeholder image comes from; None: Serena's generic picture (D168)."""
+        if self.placeholder_media_csid is not None:
+            return PlaceholderSource("media", self.placeholder_media_csid)
+        if self.placeholder_source_blob_csid is not None:
+            return PlaceholderSource("blob", self.placeholder_source_blob_csid)
+        if self.placeholder_upload is not None:
+            return PlaceholderSource("upload", upload=self.placeholder_upload)
+        return None
 
     @field_validator("audit_retention_days")
     @classmethod

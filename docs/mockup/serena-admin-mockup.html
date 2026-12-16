@@ -400,6 +400,7 @@
   <div class="notes">
     <h2>Notes for reviewers</h2>
     <ul>
+      <li><strong>Version 70 (December 16, 2026, MON-81; as built):</strong> <strong>The placeholder image comes from one of three sources.</strong> On <strong>Settings</strong>, Change now asks where the picture comes from: a <strong>Media record</strong> (as before), a <strong>Blob</strong>, with or without a Media record, or <strong>an image the admin uploads</strong> (a JPEG or a PNG, at most 20 MB and 8,000 pixels on a side), which is shown before it's saved. Each is checked when it's saved; if it won't do, the dialog says why, nothing changes and the picture in use stays. The row shows the source in use with a thumbnail, and a blue note says which sizes Serena made because CollectionSpace has none. Use default goes back to the generic picture. Media look up no longer says "named": the picture is chosen on Settings. Try: a Blob CSID (59a733dd-d641-4e1a-8552), the unknown CSID 9f9f9f9f-0000-4000-8000-000000000000, and an image of your own (it stays in your browser).</li>
       <li><strong>Version 69 (December 11, 2026, MON-75; as built):</strong> <strong>Past requests starts a new range or filter on the first page.</strong> Choosing another range, Outcome or Reason returns the table to page 1; a Refresh keeps the page. The app kept the old page, so after page 100 of Last 7 days, Last hour said "No requests match" under counts that showed requests (found on QA). The mockup had moved to the last page instead.</li>
       <li><strong>Version 68 (December 11, 2026, MON-74):</strong> <strong>A cspace error logged before the details.</strong> Requests logged before the build that records what CollectionSpace answered (QA's and production's lines from before that deploy) have none of it: no call, status, answer, fingerprint, referring site, client, route or request ID, only the web task. Their dialog now says so ("logged before the details": "This request was logged before Serena began recording what CollectionSpace answered and where a request came from, so only the request itself is known") and shows only the request, the web task, the other sizes and the museum's count, and Check with CollectionSpace now, instead of empty rows, a cut-off "Tries" line and a guessed "Came in through". Try PAHMA, Last 24 hours: the cspace error at 15:12:40 (Medium).</li>
       <li><strong>Version 67 (December 10, 2026, MON-74; as built):</strong> <strong>The cspace error dialog as the app has it.</strong> <strong>Around it</strong> counts within the page's range (the lines the page already has), not always the last 24 hours, and needs no query of its own. <strong>Media record changed</strong> moves from Around it to the result of <strong>Check with CollectionSpace now</strong> ("200 OK: exists, not deleted; changed …"), since only CollectionSpace knows it; the Blob record says only whether it exists. A second check of the same file within 10 seconds says when to try again. "Linked from" says "No referring site: typed, bookmarked, a crawler or an app, or a site that sends none", since browsers may send none.</li>
@@ -601,6 +602,10 @@
   const CSID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){2,3}(-[0-9a-f]{12})?$/i;
   const seedOf = csid => [...csid].reduce((a, c) => a + c.charCodeAt(0), 0) % 23;
   const PLACEHOLDER = "59a733dd-d641-4e1a-8552";
+  // Where the placeholder image comes from (version 70): a Media record, a Blob or an uploaded image.
+  const sizeWords = n => n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+  const placeholderWords = p => !p ? "none" : p.source === "upload" ? `uploaded image ${p.name}` : `${p.source === "media" ? "Media" : "Blob"} CSID ${p.csid}`;
+  const placeholderRow = p => `<span style="display:flex;gap:12px;align-items:center;margin:4px 0">${p.data ? `<img src="${esc(p.data)}" alt="The placeholder image" style="max-width:96px;max-height:72px">` : `<span role="img" aria-label="The placeholder image" style="width:72px;height:54px;background:#ddd;display:inline-flex;align-items:center;justify-content:center;font-size:10px;text-align:center">Image restricted</span>`}<span>${p.source === "upload" ? `Uploaded image<br>${esc(p.name)}<br>${p.type}, ${p.width.toLocaleString("en-US")} × ${p.height.toLocaleString("en-US")} pixels, ${sizeWords(p.bytes)}<br>${when(p.at)}` : `${p.source === "media" ? "Media record" : "Blob"}<br>${esc(p.csid)}${p.source === "media" ? "<br>Media Placeholder" : ""}`}</span></span>`;
   const B1 = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b", BR = "855049af-600c-5140-b50a-b429566c8278", BK = "b3d1f0c2-7e44-4b9a-8d21-5a6c0e9f7b12",
     BN = "3e9a1b77-52d0-4c8f-a1e6-9f0b2d4c6e81", BX = "5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c", BD = "2b3c4d5e-6f70-4812-9a3b-4c5d6e7f8091",
     BT = "aa11bb22-cc33-4d44-9e55-ff6677889900", BO = "aa11bb22-cc33-4d44-9e55-ff6677880001", BE = "c4d5e6f7-8a9b-4c0d-9e1f-2a3b4c5d6e7f",
@@ -736,7 +741,7 @@
     if (b.access !== "public" && !signed) return {reason: "restricted", r, b};
     if (size !== "original" && ORIGINAL_ONLY.includes(b.kind)) return {reason: "no_derivatives", r, b};
     if (recallAt(r, t)) return {reason: "recalled", r, b};
-    if (csid === PLACEHOLDER && !S.placeholderMedia) return {reason: "placeholder", r, b}; // the generic picture (D168)
+    if (csid === PLACEHOLDER && !S.placeholder) return {reason: "placeholder", r, b}; // the generic picture (D168)
     if (storedAt(csid, size, t)) return {r, b, cache: "hit"};
     if (r.cs && r.cs.deleted && ms(r.cs.updated) <= ms(t)) return {reason: "media_deleted", r, b};
     // A cspace error (version 65, MON-72): at its time, CollectionSpace was asked and answered with an error; for 10
@@ -834,7 +839,7 @@
       : [["ok", "In the ETL list", `Refresh ${lastRefresh()}`], SERVED_KINDS.includes(b.kind) ? ["ok", "Kind", kindWord(b.kind)] : ["no", "Kind", `${kindWord(b.kind)}: not served`],
         b.access === "public" ? ["ok", "Access", "public"] : ["maybe", "Access", "restricted: signed link needed"],
         !r.media ? ["ok", "Recall", "No Media record"] : now ? ["no", "Recall", `Recalled by ${now.by}, ${plain(now.at)}`] : ["ok", "Recall", ended ? `None (${ended.toLowerCase()})` : "None"],
-        ...(b.blob === PLACEHOLDER ? [S.placeholderMedia ? ["ok", "Placeholder image", `Served from Media record ${S.placeholderMedia}, named on the Settings page`] : ["no", "Placeholder image", "No Media record is named for it on the Settings page, so a request gets Serena's generic picture"]] : [])];
+        ...(b.blob === PLACEHOLDER ? [S.placeholder ? ["ok", "Placeholder image", `Served from ${placeholderWords(S.placeholder)}, chosen on the Settings page`] : ["no", "Placeholder image", "No picture is chosen for it on the Settings page, so a request gets Serena's generic picture"]] : [])];
     const focus = size ? sizes.filter(s => s.size === size) : sizes;
     const served = focus.filter(s => s.served).length;
     const sizeName = size === "original" ? "original" : size;
@@ -857,9 +862,9 @@
       v = {tone: "not", head: "Not served: recalled", why: `Recalled in Serena by ${esc(now.by)} on ${plain(now.at)}. Reason: “${esc(now.reason)}.”`, link: "recalls",
         next: now.kept ? `Refresh ${now.kept.refresh} still lists the Media record as public, so Serena kept the recall and alerted. Change the record in CollectionSpace; or, if the recall was a mistake, release it on the Recalls page.`
           : "It stays recalled until a refresh on a later day no longer lists the Media record as public. If that refresh still lists it, Serena alerts, and an admin can then release it."};
-    } else if (b.blob === PLACEHOLDER && !S.placeholderMedia) {
-      v = {tone: "not", head: "Not served: Serena's generic picture instead", why: `This is ${esc(name())}'s placeholder image, shown in place of restricted images. No Media record is named for it on the Settings page, so a request gets Serena's generic picture.`,
-        next: "Name the placeholder image's Media record on the Settings page."};
+    } else if (b.blob === PLACEHOLDER && !S.placeholder) {
+      v = {tone: "not", head: "Not served: Serena's generic picture instead", why: `This is ${esc(name())}'s placeholder image, shown in place of restricted images. No picture is chosen for it on the Settings page, so a request gets Serena's generic picture.`,
+        next: "Choose the placeholder image's picture on the Settings page."};
     } else if (focus.some(s => s.failed)) {
       // Version 64 (MON-64): the last fetch failed, and the web task that tried remembers it.
       const failed = focus.filter(s => s.failed), f = failed[0].failed;
@@ -1150,7 +1155,7 @@
   }
 
   function signIn() {
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 69</span></div>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 70</span></div>
     <form class="login" id="loginForm">
       <h2>Sign in</h2>${S.timedOut ? `<div class="timeout">Your session timed out after 30 minutes without activity. Sign in again: you'll return to ${esc(S.page === "lookup" ? "Media look up" : S.page)}.</div>` : ""}<p class="secondary" style="margin:0 0 14px">With your own CollectionSpace account. You need the Serena admin role in the museum.</p>
       <div id="loginErr"></div>
@@ -1168,7 +1173,7 @@
 
   function frame() {
     const open = here(ALERTS).filter(a => !a.ack).length;
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 69</span><span class="spacer"></span>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 70</span><span class="spacer"></span>
       <button type="button" class="icon-btn bell" id="alertsBtn" data-go="alerts" ${open ? 'data-show="waiting"' : ""} aria-label="${open ? `Alerts: ${open} unacknowledged` : "Alerts"}" title="${open ? `${open} unacknowledged alert${open > 1 ? "s" : ""}` : "Alerts"}" ${S.page === "alerts" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>${open ? `<span class="badge" aria-hidden="true">${open > 99 ? "99+" : open}</span>` : ""}</button>
       <button type="button" class="icon-btn" id="settingsBtn" data-go="settings" aria-label="${esc(name())} settings" title="${esc(name())} settings" ${S.page === "settings" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.9 2h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.48a.49.49 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
       <div class="menu-wrap"><button type="button" id="museumBtn" aria-haspopup="menu" aria-expanded="${S.menu}">${esc(name())} · ${esc(S.user)} ▾</button>
@@ -1338,7 +1343,7 @@
     recalls: recallsPage,
 
     settings: () => `${title(`${esc(name())} Settings`)}<p class="lead">Each setting starts at its default value. A change needs a reason and is in the audit log; changes to the delta threshold and the audit retention also raise an alert.</p>
-      <div class="cards">${[["Watchdog", [["Deadline for today's refresh", "08:00 Pacific", false]]], ["The ETL job", [["Poll interval", "15 seconds", false], ["Step timeout", "900 seconds", true]]], ["ETL list check", [["Delta threshold", "5%", false]]], ["Size limits", [["Largest image file fetched", "500 MB", false], ["Largest catalog card file fetched", "500 MB", false], ["Largest 3D model file fetched", "1024 MB", false], ["Largest PDF file fetched", "200 MB", false], ["Largest audio file fetched", "500 MB", false]]], ["Audit log", [["Kept for", "90 days", false]]], ["Placeholder image", [["Placeholder image (Media CSID)", S.placeholderMedia ? `${S.placeholderMedia} · Media Placeholder` : "none: the generic picture", !!S.placeholderMedia]]]].map(([g, rows]) => `<div class="card"><div class="label">${g}</div>${rows.map(([k, v, c]) => `<div style="margin-top:8px"><strong>${k}</strong><div class="num">${v} <span class="muted">${c ? `· changed; default value ${k.startsWith("Placeholder") ? "none: the generic picture" : "1800"}` : "· default value"}</span></div><div style="display:flex;gap:6px;margin-top:4px"><button type="button" data-setting="${esc(k)}" data-setting-value="${esc(v)}">Change</button>${c ? `<button type="button" data-setting="${esc(k)}" data-setting-default="${k.startsWith("Placeholder") ? "none: the generic picture" : "1800 seconds"}">Use default</button>` : ""}</div></div>`).join("")}</div>`).join("")}</div><p class="secondary" id="placeholderHelp" style="max-width:760px">Placeholder image: the Media record whose picture the public sees in place of an image the museum restricts. Serena checks it with CollectionSpace and fetches every size when it's saved; save it again after staff change its picture. Without one, Serena's generic "Image restricted" picture.</p>`,
+      ${S.settingsNote ? `<div class="banner" id="settingsNote" role="status" style="background:var(--bg-accent);color:var(--text-accent);border:0;border-radius:6px;margin-bottom:12px">${esc(S.settingsNote)}</div>` : ""}<div class="cards">${[["Watchdog", [["Deadline for today's refresh", "08:00 Pacific", false]]], ["The ETL job", [["Poll interval", "15 seconds", false], ["Step timeout", "900 seconds", true]]], ["ETL list check", [["Delta threshold", "5%", false]]], ["Size limits", [["Largest image file fetched", "500 MB", false], ["Largest catalog card file fetched", "500 MB", false], ["Largest 3D model file fetched", "1024 MB", false], ["Largest PDF file fetched", "200 MB", false], ["Largest audio file fetched", "500 MB", false]]], ["Audit log", [["Kept for", "90 days", false]]], ["Placeholder image", [["Placeholder image", S.placeholder ? placeholderRow(S.placeholder) : "none: the generic picture", !!S.placeholder]]]].map(([g, rows]) => `<div class="card"><div class="label">${g}</div>${rows.map(([k, v, c]) => `<div style="margin-top:8px"><strong>${k}</strong><div class="num">${v} <span class="muted">${c ? `· changed; default value ${k.startsWith("Placeholder") ? "none: the generic picture" : "1800"}` : "· default value"}</span></div><div style="display:flex;gap:6px;margin-top:4px"><button type="button" data-setting="${esc(k)}" data-setting-value="${k.startsWith("Placeholder") ? "" : esc(v)}">Change</button>${c ? `<button type="button" data-setting="${esc(k)}" data-setting-default="${k.startsWith("Placeholder") ? "none: the generic picture" : "1800 seconds"}">Use default</button>` : ""}</div></div>`).join("")}</div>`).join("")}</div><p class="secondary" id="placeholderHelp" style="max-width:760px">Placeholder image: the picture the public sees in place of an image the museum restricts: from a Media record or a Blob in CollectionSpace, or an image you upload. Serena checks it and stores every size when it's saved; save it again after staff change it in CollectionSpace. Until one is chosen, Serena's generic "Image restricted" picture.</p>`,
 
     audit: () => `${title(`${esc(name())} Audit log`)}<div class="toolbar"><span class="lead" style="margin:0">Every admin action, the ETL's calls that change something and each refresh's outcome, of the last 30 days, newest first. Click a column's name to sort by it (Details doesn't sort).</span><span class="spacer"></span><button>Export CSV</button></div>
       ${table("audit", [
@@ -1693,7 +1698,7 @@
   // Serena's records beside what CollectionSpace says now, for the Inspector.
   function compareHtml(b) {
     let out = `<h3>Serena and CollectionSpace</h3>`;
-    if (!b.cs) return out + `<p class="secondary">Nothing to compare: this file has no Media record (the museum's placeholder image: its picture comes from the Media record named on the Settings page).</p>`;
+    if (!b.cs) return out + `<p class="secondary">Nothing to compare: this file has no Media record (the museum's placeholder image: where its picture comes from is chosen on the Settings page).</p>`;
     if (S.cspaceDown) return out + `<div class="cs-down">CollectionSpace can't be reached, so there's nothing to compare with. Serena's answer above doesn't depend on it.</div>`;
     const cs = b.cs;
     if (cs.state === "gone") return out + `<p class="secondary">CollectionSpace has no Blob or Media record with this CSID either.</p>`;
@@ -2050,12 +2055,70 @@
       bindDialog();
       $("#mrGo").onclick = () => { close(); mrApply(why, kind); };
     };
+    // Where the placeholder image comes from (version 70, MON-81): one of three sources, checked when it's saved.
+    const setPlaceholder = to => {
+      AUDIT.unshift({at: NOW, admin: S.user, action: "settings change", target: "placeholder_image", details: `Before: ${placeholderWords(S.placeholder)} · After: ${placeholderWords(to)}${to ? " · Fetched: original, Thumbnail, Small, Medium, FullHD, OriginalJpeg" : ""}${to && to.source === "blob" ? " · Made from the original: Small, FullHD" : ""}`});
+      S.placeholder = to;
+      S.settingsNote = to && to.source === "blob" ? "CollectionSpace has no Small or FullHD of this image, so Serena made them from the original." : "";
+    };
+    const placeholderDialog = () => {
+      const now = S.placeholder;
+      let source = now ? now.source : "media", picked = null;
+      const choice = (value, words) => `<label style="display:flex;gap:8px;align-items:baseline;margin:4px 0"><input type="radio" name="phSource" value="${value}"${source === value ? " checked" : ""}> ${words}</label>`;
+      dialog("Change: Placeholder image", `<fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="label">Where the picture comes from</legend>${choice("media", "A Media record in CollectionSpace")}${choice("blob", "A Blob in CollectionSpace, with or without a Media record")}${choice("upload", "An image I upload")}</fieldset><div id="phFields"></div>${reasonField("setReason", "the audit log")}`,
+        `<button type="button" data-close>Cancel</button><button type="button" class="primary" id="setSave">Save</button>`);
+      bindDialog();
+      const say = text => { $("#setValueMsg").textContent = text; $("#setValue").focus(); };
+      const fields = () => {
+        picked = null;
+        $("#phFields").innerHTML = source === "upload"
+          ? `<label class="field">Image file <input type="file" id="setValue" accept="image/jpeg,image/png"></label><p class="secondary" style="margin:0">A JPEG or a PNG, at most 20 MB and 8,000 pixels on a side</p><div class="err-text" id="setValueMsg" role="alert"></div><div id="phPreview"></div><p class="secondary" style="margin:0 0 10px">Saving checks the image and makes each size the museum serves. Serena publishes its own copy, without the file's location or camera details.</p>`
+          : `<label class="field">${source === "media" ? "Media" : "Blob"} CSID <input type="text" id="setValue" value="${now && now.source === source ? esc(now.csid) : ""}"></label><p class="secondary" style="margin:0">${source === "media" ? "The CSID of a Media record in this museum's CollectionSpace" : `The ETL lists ${PLACEHOLDER} for this museum's placeholder image`}</p><div class="err-text" id="setValueMsg" role="alert"></div><p class="secondary" style="margin:0 0 10px">Saving checks the ${source === "media" ? "record" : "Blob"} with CollectionSpace and fetches each of its sizes, which can take a minute.</p>`;
+        if (source === "upload") $("#setValue").onchange = e => {
+          const f = e.target.files[0];
+          picked = null; $("#phPreview").innerHTML = ""; $("#setValueMsg").textContent = "";
+          if (!f) return;
+          if (!["image/jpeg", "image/png"].includes(f.type)) { say("Choose a JPEG or a PNG image."); return; }
+          if (f.size > 20 * 1024 * 1024) { say("This file is over 20 MB."); return; }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const img = new Image();
+            img.onload = () => {
+              picked = {source: "upload", name: f.name, type: f.type === "image/png" ? "PNG" : "JPEG", bytes: f.size, width: img.naturalWidth, height: img.naturalHeight, data: reader.result, at: NOW};
+              $("#phPreview").innerHTML = `<figure style="margin:8px 0"><img src="${esc(reader.result)}" alt="The image you chose" style="display:block;max-width:100%;max-height:240px;border:1px solid #ccc;border-radius:4px"><figcaption class="secondary">${esc(f.name)}, ${sizeWords(f.size)}</figcaption></figure>`;
+            };
+            img.onerror = () => say("This image can't be read: the file may be damaged.");
+            img.src = reader.result;
+          };
+          reader.readAsDataURL(f);
+        };
+      };
+      fields();
+      document.querySelectorAll("[name=phSource]").forEach(x => x.onchange = () => { source = x.value; fields(); });
+      $("#setSave").onclick = () => {
+        $("#setValueMsg").textContent = "";
+        let to = picked;
+        if (source !== "upload") {
+          const what = source === "media" ? "Media" : "Blob", csid = typed($("#setValue")).trim();
+          if (!csid) { say(`Give a ${what} CSID first.`); return; }
+          to = {source, csid};
+        } else if (!picked) { say("Choose an image first."); return; }
+        else if (Math.max(picked.width, picked.height) > 8000) { say("This image is over 8,000 pixels on a side."); return; }
+        if (!reasonGiven("setReason")) return;
+        // Checked before it's saved (D170): here, the unknown sample CSID is refused.
+        if (to.csid && (!(CSID_RE.test(to.csid) || to.csid === PLACEHOLDER) || to.csid === "9f9f9f9f-0000-4000-8000-000000000000")) { say(`CollectionSpace has no ${source === "media" ? "Media record" : "Blob"} with this CSID.`); return; }
+        setPlaceholder(to);
+        close(); render();
+      };
+    };
     // A Settings change: its value and a reason; "Save" (or "Use default") is never disabled (Richard, Oct 14).
     document.querySelectorAll("[data-setting]").forEach(b => b.onclick = () => {
       const label = clean(b.dataset.setting), toDefault = b.dataset.settingDefault !== undefined;
+      S.settingsNote = "";
+      if (label.startsWith("Placeholder") && !toDefault) { placeholderDialog(); return; }
       dialog(`${toDefault ? "Use default" : "Change"}: ${esc(label)}`, toDefault
         ? `<p style="margin-top:0">Back to the default value, ${esc(clean(b.dataset.settingDefault))}.</p>${reasonField("setReason", "the audit log")}`
-        : `<label class="field">${esc(label)} <input type="text" id="setValue" value="${label.startsWith("Placeholder") ? esc(S.placeholderMedia || "") : esc(clean(b.dataset.settingValue).replace(/ .*/, ""))}"></label><div class="err-text" id="setValueMsg" role="alert"></div>${label.startsWith("Placeholder") ? '<p class="secondary" style="margin:0 0 10px">Saving checks the record with CollectionSpace and fetches each of its sizes, which can take a minute.</p>' : ""}${reasonField("setReason", /Delta|Kept/.test(label) ? TO_TEAM : "the audit log")}`,
+        : `<label class="field">${esc(label)} <input type="text" id="setValue" value="${esc(clean(b.dataset.settingValue).replace(/ .*/, ""))}"></label><div class="err-text" id="setValueMsg" role="alert"></div>${reasonField("setReason", /Delta|Kept/.test(label) ? TO_TEAM : "the audit log")}`,
         `<button type="button" data-close>Cancel</button><button type="button" class="primary" id="setSave">${toDefault ? "Use default" : "Save"}</button>`);
       bindDialog();
       $("#setSave").onclick = () => {
@@ -2071,12 +2134,7 @@
         }
         if (!reasonGiven("setReason")) return;
         if (label.startsWith("Placeholder")) {
-          // Checked with CollectionSpace before it's saved (D170): here, the unknown sample CSID is refused.
-          const csid = v ? typed(v).trim() : null;
-          if (csid && (!CSID_RE.test(csid) || csid === "9f9f9f9f-0000-4000-8000-000000000000")) { $("#setValueMsg").textContent = "CollectionSpace has no Media record with this CSID."; v.focus(); return; }
-          S.placeholderMedia = csid;
-          AUDIT.unshift({at: NOW, admin: S.user, action: "settings change", target: "placeholder_media_csid", details: `Before: ${S.placeholderBefore || "none"} · After: ${csid || "none"}${csid ? " · Fetched: original, Thumbnail, Small, Medium, FullHD, OriginalJpeg" : ""}`});
-          S.placeholderBefore = csid;
+          setPlaceholder(null);
           close(); render(); return;
         }
         close();

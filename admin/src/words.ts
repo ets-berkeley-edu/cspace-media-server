@@ -336,6 +336,12 @@ export function pacificDate(daysAgo = 0, now: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles'}).format(day)
 }
 
+/** A file's size in words: 812 KB, 3.4 MB. */
+export function fileSize(bytes: number): string {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('en-US')} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
 /** An audit entry's details, one readable field per line (the stored entry is unchanged). */
 export interface DetailLine {
   label: string

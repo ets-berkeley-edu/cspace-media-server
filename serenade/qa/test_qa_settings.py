@@ -23,7 +23,7 @@ SETTLE = 65  # seconds: settings_cache_seconds (60) and a little more
 LIMIT = "size_limit_mb.image"
 AUDIO_LIMIT = "size_limit_mb.audio"
 AUDIO_LIMIT_MB = 10
-PLACEHOLDER = "placeholder_media_csid"
+PLACEHOLDER = "placeholder_image"
 
 
 def audited(admin: Admin, target: str, reason: str) -> bool:
@@ -63,7 +63,7 @@ def test_t109_over_the_size_limit(serena: Serena, admin: Admin, log: Log, note: 
 
 
 def test_t122_the_placeholder_image(serena: Serena, admin: Admin, log: Log) -> None:
-    """Section 63 step 14: with no Media record named, the placeholder image's Medium and Thumbnail get the generic
+    """Section 63 step 14: with no picture chosen, the placeholder image's Medium and Thumbnail get the generic
     placeholder picture, placeholder_not_set. Settings, Placeholder image: 033's Media record, with a reason; the save
     warns that 033's Blob isn't the configured placeholder Blob, and the audit log has it. Both again: served, 033's
     picture (the same S3 name as 033's own Medium). Left on 033, as the checklist does (step 25 puts it back); a run
@@ -71,16 +71,15 @@ def test_t122_the_placeholder_image(serena: Serena, admin: Admin, log: Log) -> N
     run (T132)."""
     ours = record(33)
     before = admin.setting(PLACEHOLDER)
-    if before["value"] and before["value"] != ours.media:
-        pytest.fail("PAHMA's placeholder image names a Media record that isn't SERENA-TEST-033: not this test's to "
-                    "change")
+    if before["value"] and before["value"].get("csid") != ours.media:
+        pytest.fail("PAHMA's placeholder image isn't SERENA-TEST-033's Media record: not this test's to change")
     stamp = time.strftime("%Y-%m-%d %H:%M")
     if before["value"]:
         admin.use_default(PLACEHOLDER, f"serenade T122 {stamp}: not set again, for section 63 step 14")
         progress.wait(SETTLE, "the setting reaching every web task")
     not_set = [serena.send(serena.blob(PLACEHOLDER_BLOB, size)) for size in ("Medium", "Thumbnail")]
     reason = f"serenade T122 {stamp}: section 63 step 14, SERENA-TEST-033"
-    answer = admin.change(PLACEHOLDER, ours.media, reason)
+    answer = admin.choose_placeholder("media", ours.media, reason)
     assert "isn't the one the ETL lists" in str(answer.get("warning", "")), f"no warning: {answer.get('warning')}"
     progress.wait(SETTLE, "the setting reaching every web task")
     now_set = [serena.send(serena.blob(PLACEHOLDER_BLOB, size)) for size in ("Medium", "Thumbnail")]
