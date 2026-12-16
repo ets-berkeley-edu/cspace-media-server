@@ -6,7 +6,7 @@
 # Base images come from Amazon ECR Public's copies of the Docker official images (no Docker Hub rate limits).
 
 # ---- the admin app: a production build ---------------------------------------------------------------------------
-FROM public.ecr.aws/docker/library/node:22.23.5-alpine AS admin
+FROM public.ecr.aws/docker/library/node:22.24.0-alpine AS admin
 # eMudhra CA compromise (Oct 2026): Node 22.23.4 and later refuse the compromised CAs, but Alpine's system bundle
 # (curl, wget, OpenSSL) needs ca-certificates 20261020-r0; the build fails if the bundle still holds the emSign root.
 RUN apk add --no-cache --upgrade ca-certificates-bundle \
