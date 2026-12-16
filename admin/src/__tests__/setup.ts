@@ -6,6 +6,7 @@ import {config} from '@vue/test-utils'
 import {afterEach, beforeEach, vi} from 'vitest'
 import vuetify from '@/plugins/vuetify'
 import {session, waiting} from '@/session'
+import {newVersion} from '@/version'
 
 config.global.plugins = [vuetify]
 
@@ -16,6 +17,7 @@ beforeEach(() => {
   session.loaded = false
   waiting.museum = ''
   waiting.alerts = []
+  newVersion.value = false
 })
 
 afterEach(() => {

@@ -2,6 +2,8 @@
  * Serena's admin API (/admin/v1), through fetch. Every request that changes something carries X-Serena-Admin: 1,
  * which the API requires (design: decided October 10, 2026); cookies are same-origin only.
  */
+import {noteVersion} from '@/version'
+
 export class ApiError extends Error {
   status: number
 
@@ -227,6 +229,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: {file
     credentials: 'same-origin',
     body: raw?.file ? raw.file : body === undefined ? undefined : JSON.stringify(body)
   })
+  noteVersion(response)
   const text = await response.text()
   let data = null
   try {

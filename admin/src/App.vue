@@ -77,6 +77,7 @@
       </v-list>
     </v-navigation-drawer>
     <v-main>
+      <NewVersionBanner />
       <AlertBanner v-if="current" />
       <div v-if="current && backTo" id="back-link" class="back-link px-4 pt-3">
         <a :href="router.resolve(backTo.path).href" @click.prevent="goBack(router)">← Back to {{ backTo.title }}</a>
@@ -97,6 +98,7 @@ import {computed} from 'vue'
 import {useRoute, useRouter} from 'vue-router'
 import {api} from '@/api'
 import AlertBanner from '@/components/AlertBanner.vue'
+import NewVersionBanner from '@/components/NewVersionBanner.vue'
 import {backTo, goBack, markMenuNavigation} from '@/navigation'
 import {refresh, session, signedInTo, waiting} from '@/session'
 
