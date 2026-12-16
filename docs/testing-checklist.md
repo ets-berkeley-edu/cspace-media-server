@@ -2971,7 +2971,7 @@ only a display problem: what Serena serves comes from the ETL's list, never from
 - [ ] **4. Put it back.** Tick "Approved for public?" again in PAHMA QA and save, so the next ETL run lists the record
   as before. Look it up once more: **Yes**.
 
-## 63. PAHMA QA's synthetic test records, on ucb-stage2 (about two days: 2 hours of checks around two nightly ETL runs; once SERENA-TEST-001 to -060 are in PAHMA QA; steps 1 to 24 done November 7, 2026, but for 9, 13 and 17; steps 26 to 31 done by hand December 8, 2026, but for 27)
+## 63. PAHMA QA's synthetic test records, on ucb-stage2 (about two days: 2 hours of checks around two nightly ETL runs; once SERENA-TEST-001 to -060 are in PAHMA QA; steps 1 to 24 done November 7, 2026, but for 9, 13 and 17; steps 26 to 31 done by hand December 8, 2026, but for 27, done by T150 on ucb-qa December 9)
 
 **Audit of December 7, 2026.** Serenade's two runs on ucb-stage2 on November 7, 2026 (pull request 207 and the team's
 notes). The first: 20 passed, 2 failed (T112 on record 037, a fault in the test data, issue 206; T115, whose outcome was
@@ -3204,7 +3204,7 @@ same `S` and `req` as above (Before you start, item 3), and read each reason on 
   of each "served, miss", the second "served, hit", the same S3 name. Then `req blobs/<052>/derivatives/Medium/content`
   and the same for 053: the unavailable image, `no_derivatives_for_kind`, answered in well under a second with no call
   to CollectionSpace. (December 8, 2026: as expected.)
-- [ ] **27. Audio over the size limit** (before 054's original is cached). *Automated:* T150, in
+- [x] **27. Audio over the size limit** (before 054's original is cached). *Automated:* T150, in
   `test_qa_settings.py`. In the admin app, PAHMA › Settings: set "Largest audio file fetched (MB)" to 10, with a reason
   such as "section 63 step 27". **Wait at least a minute** (each web task keeps a museum's settings for up to 60
   seconds), then:
@@ -3216,9 +3216,11 @@ same `S` and `req` as above (Before you start, item 3), and read each reason on 
   Expect the unavailable image, `no-store`; Past requests: `too_large`. Set the limit back to 500 with a reason; the
   Audit log shows both changes. December 8, 2026: 054 was requested 23 seconds after the change and served, because
   the task still had the old limit, so 054's original is cached and can't check the limit again. The same check
-  passed for images with 059 under a 100 MB image limit (refused in about a second, from its Content-Length). A fresh
-  WAV over 10 MB (record 061) is MON-67; T150 uses 054 if its original isn't cached, otherwise 061 once it's made, and
-  skips if neither can be refused.
+  passed for images with 059 under a 100 MB image limit (refused in about a second, from its Content-Length). Done
+  December 9, 2026 on ucb-qa, whose cache started empty: T150 passed in the first `--synthetic` run there (054's
+  original refused, `too_large`; the limit put back), so record 061 wasn't needed (MON-67). T150 uses 054 while its
+  original isn't cached, otherwise a record 061 if one is ever made, and skips if neither can be refused: a rerun on
+  ucb-qa needs a new WAV over 10 MB.
 - [x] **28. An empty file.** *Automated:* T151. 055 is a 0-byte upload that CollectionSpace stored as `image/jpeg`.
 
   ```
