@@ -5206,7 +5206,8 @@ the VPN. "The picture" is now QA's URL for `59a733dd-d641-4e1a-8552`, in each of
   it shows Serena's picture only once it's switched to Serena. (December 16, 2026, on the QA portal: the picture, in
   the results and on an Object's page.)
 - [ ] **17. The alert.** On **Alerts**, acknowledge "The placeholder image isn't set" if it's there. Expected: it
-  doesn't come back after the next day's refresh.
+  doesn't come back after the next day's refresh. (December 16, 2026: the 25 waiting, raised daily before the deploy,
+  acknowledged after step 15; whether it comes back shows after December 17's refresh.)
 
 **If the version before this one must be deployed again:** first choose a Media record or **Use default** for every
 museum. The older version can't read a Blob or an upload as the source, and while one is stored it ignores all of that
