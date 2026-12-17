@@ -5326,3 +5326,64 @@ On ucb-qa, after the deploy that brings this pull request, signed in to PAHMA:
 - [ ] **9. A request of your own.** From a QA portal's page, open an image as in section 85 step 7, then Refresh
   Past requests (**Last hour**). Expected: the portal's host in Top referring sites and in that request's From, with
   your browser's family under it.
+
+## 92. Referring sites and clients over time, locally, then on ucb-qa (10 minutes locally, 20 on ucb-qa; before merging the pull request, then after the next deploy; MON-73)
+
+What it checks: the second part of MON-73 (design: Daily request counts, Where requests came from, and Referring
+sites and clients, on the page; mockup version 72). Each day's count now keeps the day's 20 referring sites with the
+most requests (the rest as Other sites) and its requests by client. The worker adds them to days it counted before
+this change while the log still holds them, and Past requests has a **Referring sites and clients** card below
+**From the cache or CollectionSpace**. The unit tests (`backend/tests/test_request_counts.py`,
+`admin/src/__tests__/originCounts.test.ts`) check the counting, the adding, the sums and the card. Only a deployed
+environment runs the worker's two new Logs Insights queries and has days counted before this change, so steps 4 to 8
+matter most.
+
+On the local stack, from this pull request's branch (see "Testing a pull request locally" above), after
+`./serena etl pahma` and section 91's step 1 (the requests from a portal, another site, a crawler and a script),
+signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/. Locally the worker can't read the
+web container's log, so it stores nothing, and the card has only today's row, read from the log:
+
+- [ ] **1. Collapsed.** In **Past requests**, below **From the cache or CollectionSpace**, expect **Referring sites and
+  clients**, collapsed, with one line: "Since <today>: <n> requests", "most from portal.example.edu (<share>)", "no
+  referring site <share>", and "browser … · crawler … · script …". Hovering over `portal.example.edu` shows
+  `https://portal.example.edu`; nothing in the card is a link.
+- [ ] **2. Sites.** Click its title. Expect a **Sites** / **Clients** switch and a **Day** / **Week** / **Month** /
+  **Year** switch, **Week** chosen, and one row, this week "(so far)": its requests, then `portal.example.edu`,
+  `collections.example.org`, Other sites, and No referring site, each count with its share of the row. No Not
+  recorded column (every line on the local stack has its origin).
+- [ ] **3. Clients, and the address.** Click **Clients**, then **Day**. Expect the columns Browser, Crawler, Script,
+  Other, None sent; "On this day: Chrome … · Firefox … · Googlebot … · a script (curl) …" under the table; and
+  `origins_view=clients&origins=day` in the address. Reload: the card is still open, on Clients by day. Click
+  **Refresh** at the top: the row reads again with the rest of the page.
+
+On ucb-qa, after the deploy that brings this pull request, signed in to the QA deploy profile:
+
+- [ ] **4. The worker adds origins to the days it counted before.** Within a minute or two of the new worker task
+  starting, expect one "requests counted" line per museum, with `days` 0 and `origins_added` 28 (fewer for a museum
+  whose days the old worker hadn't all counted, which then shows them under `days`):
+
+  ```bash
+  aws logs filter-log-events --profile serena-qa-deploy --region us-west-2 --log-group-name /serena/qa/worker --start-time "$(( $(date +%s) - 1800 ))000" --filter-pattern '"requests counted"' --query 'events[].message' --output text | tr '\t' '\n'
+  ```
+
+  Expect no "requests not counted" line. If there is one, its error says why (for example, a query Logs Insights
+  refused): note it.
+- [ ] **5. A day's item.** For a day after December 11, 2026 (when QA began recording where requests come from), with
+  requests:
+
+  ```bash
+  aws dynamodb get-item --profile serena-qa-deploy --region us-west-2 --table-name serena-qa-request-counts --key '{"pk":{"S":"pahma"},"sk":{"S":"<YYYY-MM-DD>"}}' --output json | jq '.Item | {hits, misses, counted_at, origins_at, sites, clients}'
+  ```
+
+  Expect `counted_at` unchanged from before the deploy and `origins_at` the deploy's time, `sites` with the QA
+  portals' hosts (at most 20 by name, then `(other sites)`, `(none)`) and `clients` with families. For a day before
+  December 11, expect `(not recorded)` for most of the day's requests.
+- [ ] **6. The card's weeks.** In **Past requests**, open **Referring sites and clients**, **Sites**, **Week**. Expect
+  the weeks since the counts began, newest first; the weeks before December 11 mostly **Not recorded**; the weeks
+  after with the QA portals' hosts as columns. The totals line starts "Since Dec 11, 2026" (or the first day QA
+  recorded an origin), and "not recorded: …" counts the rest.
+- [ ] **7. The sums.** For the latest whole week, the row's Requests should equal the counts card's Served plus
+  Unserved for the same week (**From the cache or CollectionSpace**, **Week**). A small difference means lines came
+  in after the day was counted: note it.
+- [ ] **8. A restart adds nothing.** Stop the worker's task (the service starts another). Expect no "requests counted"
+  line from the new task: every day has its count and its origins.

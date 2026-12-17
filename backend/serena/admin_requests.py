@@ -15,8 +15,18 @@ from . import cspace_check, request_origin
 from .admin_api import SignedIn, csv_cell
 from .admin_recalls import Recalls_
 from .cspace.client import CSpaceError
-from .request_counts import RequestCounts
-from .requests_log import MAX_LINES, LogUnavailable, OriginCount, Report, Requests, TooSlow, lines_matching
+from .request_counts import OTHER_SITES, OriginPeriod, RequestCounts
+from .requests_log import (
+    MAX_LINES,
+    NONE,
+    NOT_RECORDED,
+    LogUnavailable,
+    OriginCount,
+    Report,
+    Requests,
+    TooSlow,
+    lines_matching,
+)
 
 log = logging.getLogger("serena.admin_requests")
 
@@ -128,6 +138,40 @@ def create_router() -> APIRouter:
                      for row in summary.rows],
             "live_unavailable": summary.live_unavailable,
             "read_at": summary.read_at,  # when the days not counted yet were read from the log (issue #100)
+            "try_again_in": summary.try_again_in,
+        }
+
+    @router.get("/requests/origins")
+    def request_origins(request: Request, session: SignedIn, period: Period = "week",
+                        fresh: Fresh = False) -> dict[str, Any]:
+        """Referring sites and clients (MON-73): where requests came from, by day, ISO week, month or year (UTC),
+        newest first, from the worker's daily counts (each day's top sites by name, the rest as Other sites, and its
+        requests by client), with today's (and yesterday's, until counted) read from the log, as /requests/counts.
+        A request logged before Serena recorded where requests came from, or in a day counted before Serena kept
+        it, is not recorded."""
+        counts: RequestCounts = request.app.state.request_counts
+        summary = counts.origins(session.tenant, period, fresh)
+
+        def sites(row: OriginPeriod) -> dict[str, Any]:
+            return {"sites": {key: n for key, n in row.sites.items() if key not in (NONE, NOT_RECORDED, OTHER_SITES)},
+                    "other_sites": row.sites.get(OTHER_SITES, 0), "no_referrer": row.sites.get(NONE, 0)}
+
+        return {
+            "by": summary.period,
+            "today": summary.today,
+            "since": summary.since,  # the first day with a recorded origin
+            "counted_since": summary.counted_since,  # the first day counted
+            "totals": {"requests": summary.requests, "no_referrer": summary.no_referrer, "types": summary.types,
+                       "not_recorded": summary.not_recorded,
+                       "top_site": {"key": summary.top_site[0], "requests": summary.top_site[1]}
+                       if summary.top_site else None},
+            "rows": [{"period": row.period, "first_day": row.first_day, "last_day": row.last_day,
+                      "requests": row.requests, **sites(row),
+                      "clients": {key: n for key, n in row.clients.items() if key not in (NONE, NOT_RECORDED)},
+                      "types": row.types, "not_recorded": row.sites.get(NOT_RECORDED, 0), "live": row.live,
+                      "partial": row.partial} for row in summary.rows],
+            "live_unavailable": summary.live_unavailable,
+            "read_at": summary.read_at,
             "try_again_in": summary.try_again_in,
         }
 

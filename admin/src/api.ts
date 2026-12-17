@@ -379,6 +379,41 @@ export interface RequestCounts {
   try_again_in: number | null
 }
 
+/** The types of client Serena names (MON-73): "none" is a request with no User-Agent. */
+export type ClientType = 'browser' | 'crawler' | 'script' | 'other' | 'none'
+
+/**
+ * Where one period's requests came from (MON-73): its referring sites (each day's 20 with the most requests by name,
+ * the rest as Other sites), and its clients, by family and by type. Not recorded: logged before Serena recorded it.
+ */
+export interface OriginPeriod {
+  period: string
+  first_day: string
+  last_day: string
+  requests: number
+  sites: Record<string, number> // by site; requests that sent none are no_referrer
+  other_sites: number
+  no_referrer: number
+  clients: Record<string, number> // by family; requests with no User-Agent are types.none
+  types: Record<ClientType, number>
+  not_recorded: number
+  live: boolean
+  partial: boolean
+}
+
+export interface RequestOrigins {
+  by: CountsPeriod
+  today: string
+  since: string | null // the first day with a recorded origin
+  counted_since: string | null // the first day counted
+  totals: {requests: number, no_referrer: number, types: Record<ClientType, number>, not_recorded: number,
+    top_site: {key: string, requests: number} | null} // requests: with a recorded origin
+  rows: OriginPeriod[] // newest first
+  live_unavailable: string | null
+  read_at: string
+  try_again_in: number | null
+}
+
 /** A Media record a recall would recall, and how Serena found it (D116). */
 export interface RecallRecord {
   media_csid: string
@@ -511,6 +546,8 @@ export const api = {
     call<CspaceCheck>('GET', `/museums/${museum}/requests/cspace-check?${new URLSearchParams({path})}`),
   requestCounts: (museum: string, by: CountsPeriod, fresh = false) =>
     call<RequestCounts>('GET', `/museums/${museum}/requests/counts?by=${by}${fresh ? '&fresh=1' : ''}`),
+  requestOrigins: (museum: string, by: CountsPeriod, fresh = false) =>
+    call<RequestOrigins>('GET', `/museums/${museum}/requests/origins?by=${by}${fresh ? '&fresh=1' : ''}`),
   // The lines matching the page's range and filters, as CSV: a plain link, so the browser saves the file (D113).
   requestsExportUrl: (museum: string, range: RequestRange, outcome: string, reason: string, site = '', client = '') => {
     const query = new URLSearchParams({range})

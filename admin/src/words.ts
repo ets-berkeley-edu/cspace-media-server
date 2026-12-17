@@ -468,3 +468,27 @@ export function csidsOfText(text: string, museum: string, cameFrom: Record<strin
     return found.path
   }).join('\n')
 }
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+  'November', 'December']
+
+/** "Oct 25", from a UTC day ("2026-10-25"). */
+export function shortDay(day: string): string {
+  return `${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)} ${Number(day.slice(8, 10))}`
+}
+
+/** "Oct 25, 2026". */
+export function longDay(day: string): string {
+  return `${shortDay(day)}, ${day.slice(0, 4)}`
+}
+
+/** A counts card's period (issue #96, MON-73): "2026-10-25", "2026-W43 (Oct 19 – Oct 25)", "October 2026" or "2026". */
+export function periodName(row: {period: string, first_day: string, last_day: string}, by: string): string {
+  if (by === 'week') {
+    return `${row.period} (${shortDay(row.first_day)} – ${shortDay(row.last_day)})`
+  }
+  if (by === 'month') {
+    return `${MONTHS[Number(row.period.slice(5, 7)) - 1]} ${row.period.slice(0, 4)}`
+  }
+  return row.period
+}

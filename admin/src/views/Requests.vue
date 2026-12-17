@@ -122,6 +122,8 @@
     </template>
     <!-- Kept mounted across ranges: it reads the daily counts, not the range (issue #96). -->
     <CacheCounts v-show="report && !loading" ref="cacheCounts" :museum="museum" />
+    <!-- Where requests came from over time (MON-73): the worker's daily counts too. -->
+    <OriginCounts v-show="report && !loading" ref="originCounts" :museum="museum" />
     <template v-if="report && !loading">
       <v-alert
         v-if="report.truncated"
@@ -249,6 +251,7 @@ import {api, problem} from '@/api'
 import FileDialog from '@/components/FileDialog.vue'
 import type {ShownFile} from '@/components/FileDialog.vue'
 import CacheCounts from '@/components/CacheCounts.vue'
+import OriginCounts from '@/components/OriginCounts.vue'
 import CspaceErrorDialog from '@/components/CspaceErrorDialog.vue'
 import FileLink from '@/components/FileLink.vue'
 import ColumnHeader from '@/components/ColumnHeader.vue'
@@ -397,6 +400,7 @@ const KEPT_MS = 60_000
 const refreshing = ref(false)
 const tryAgainIn = ref<number | null>(null)
 const cacheCounts = ref<InstanceType<typeof CacheCounts> | null>(null)
+const originCounts = ref<InstanceType<typeof OriginCounts> | null>(null)
 
 watch([museum, range], async ([m, r], before) => {
   loading.value = true
@@ -417,8 +421,8 @@ watch([museum, range], async ([m, r], before) => {
   }
 }, {immediate: true})
 
-// Reading the log again (issue #100): the numbers shown stay while Serena reads, and the counts card reads today's
-// counts with them. Refresh is fresh: it skips Serena's minute (D108), and Serena allows one every 10 seconds per
+// Reading the log again (issue #100): the numbers shown stay while Serena reads, and the counts cards read today's
+// counts with them (Serena reads them once for both). Refresh is fresh: it skips Serena's minute (D108), and Serena allows one every 10 seconds per
 // museum; inside that it gives the same numbers and says when to try again.
 async function readAgain(fresh: boolean) {
   if (refreshing.value || loading.value) {
@@ -427,7 +431,9 @@ async function readAgain(fresh: boolean) {
   refreshing.value = true
   error.value = ''
   try {
-    const [again] = await Promise.all([api.requests(museum.value, range.value, fresh), cacheCounts.value?.load(fresh)])
+    const reads = [api.requests(museum.value, range.value, fresh), cacheCounts.value?.load(fresh),
+                   originCounts.value?.load(fresh)] as const
+    const [again] = await Promise.all(reads)
     report.value = again
     tryAgainIn.value = fresh ? again.try_again_in : null
   } catch (e) {
