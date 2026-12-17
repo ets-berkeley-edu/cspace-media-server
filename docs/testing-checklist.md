@@ -5116,7 +5116,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: the same results, with seven alarms in the widget (`serena-prod-cspace-errors` too), and the link ending
   in `serena-prod`.
 
-## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81; steps 9 to 14 done on ucb-qa and 16 on the QA portal December 16, 2026; 15 and 17 open)
+## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81; steps 9 to 14 done on ucb-qa, 15 on ucb-prod and 16 on the QA portal December 16, 2026; 17 open)
 
 What it checks: decisions D329 to D333 of December 16, 2026. On Settings, an admin chooses where the museum's
 placeholder image comes from: a Media record, a Blob, or an image they upload. One is in use at a time. A source that
@@ -5196,10 +5196,10 @@ the VPN. "The picture" is now QA's URL for `59a733dd-d641-4e1a-8552`, in each of
 
 **On ucb-prod, after the production deploy.** Sign in to production's admin app, for PAHMA.
 
-- [ ] **15. PAHMA's own picture.** Change the Placeholder image to the Blob `59a733dd-d641-4e1a-8552`. Expected: it's
+- [x] **15. PAHMA's own picture.** Change the Placeholder image to the Blob `59a733dd-d641-4e1a-8552`. Expected: it's
   saved, with the blue note that Serena made Small and FullHD, and no warning. If the account can't read Blobs, upload
-  the museum's "Image restricted" picture instead. (December 16, 2026, after the production deploy of 0c0dfbc: every
-  size served PAHMA's "Image restricted" picture; the row itself not yet seen.)
+  the museum's "Image restricted" picture instead. (December 16, 2026, after the production deploy of 0c0dfbc: the row
+  says "Blob" with that CSID and the museum's picture as its thumbnail, and every size serves it.)
 - [x] **16. The portal shows it.** On a PAHMA portal that loads its images from Serena production, open an Object
   whose image is restricted. Expected: the museum's "Image restricted" picture in the results and on the Object's page.
   The QA portal does since December 16, 2026. PAHMA's public portal still loads them from the legacy image server, so
