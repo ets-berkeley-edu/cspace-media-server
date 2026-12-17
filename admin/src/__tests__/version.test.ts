@@ -57,7 +57,7 @@ describe('a new version of the app', () => {
     document.dispatchEvent(new Event('visibilitychange')) // the alert banner's own check, as each minute's
     await flushPromises()
     expect(calls.slice(before).map(c => c.path)).toEqual(['/museums/pahma/alerts']) // no request of its own
-    expect(wrapper.find('#new-version').text()).toContain('A new version of Serena admin is available.')
+    expect(wrapper.find('#new-version').text()).toContain('Serena admin has changed since this page was loaded.')
     expect(reload).not.toHaveBeenCalled()
     await wrapper.find('#new-version-reload').trigger('click')
     expect(reload).toHaveBeenCalledOnce()
@@ -73,7 +73,7 @@ describe('a new version of the app', () => {
 
   it('learns it from a refused request too', async () => {
     pageRuns(MINE)
-    fakeApi({'GET /me': {status: 500, body: {detail: 'x'}}}, {[APP_HEADER]: NEWER})
+    fakeApi({'GET /me': {status: 401, body: {detail: 'Not signed in'}}}, {[APP_HEADER]: NEWER}) // as Serena answers it
     await expect(api.me()).rejects.toThrow()
     expect(newVersion.value).toBe(true)
   })

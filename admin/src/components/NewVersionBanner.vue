@@ -2,7 +2,7 @@
   <!-- The live region is always there, so a screen reader says the line when it appears. -->
   <div role="status">
     <div v-if="newVersion" id="new-version" class="new-version d-flex align-center px-4 py-2">
-      <span><strong>A new version of Serena admin is available.</strong> Reload the page to use it. Anything you haven't saved will be lost.</span>
+      <span><strong>Serena admin has changed since this page was loaded.</strong> Reload the page to use the version Serena serves now. Anything you haven't saved will be lost.</span>
       <v-spacer />
       <v-btn
         id="new-version-reload"

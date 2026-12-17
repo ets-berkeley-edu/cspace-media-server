@@ -5202,9 +5202,9 @@ museum's changed settings.
 ## 90. The admin app says when a new version is deployed (10 minutes on ucb-qa, over two deploys; MON-92)
 
 What it checks: decision D334 of December 16, 2026. An admin app tab opened before a deploy keeps running the old code
-until it's reloaded. Now the page says that a new version is available, with a Reload button. The backend's
-`tests/test_admin.py` and the admin app's `version.test.ts` check the same on every run; these steps are the look by
-eye, in a real deploy.
+until it's reloaded. Now the page says that Serena admin has changed since it was loaded, with a Reload button. The
+backend's `tests/test_admin.py` and the admin app's `version.test.ts` check the same on every run; these steps are the
+look by eye, in a real deploy.
 
 It takes two deploys: a tab opened before the first one has no code to notice it with. The second can be any later
 deploy that changes something in `admin/`.
@@ -5221,9 +5221,9 @@ deploy that changes something in `admin/`.
   `<QA's address>` is the host name of QA's admin app. Run it from a campus address or the VPN. Expected:
   `x-serena-app: /admin/assets/index-<hash>.js`, then the same path from the page.
 - [ ] **3. No notice on an up-to-date page.** Open QA's admin app in a new tab, sign in to PAHMA and open **Settings**.
-  Expected: no line about a new version. Leave this tab open, and don't reload it, until the next deploy.
+  Expected: no line saying Serena admin has changed. Leave this tab open, and don't reload it, until the next deploy.
 - [ ] **4. The notice, after the next deploy that changes `admin/`.** Go back to the tab from step 3 (sign in again if it
-  asks; don't reload). Expected: within a minute, a blue line under the app bar: "A new version of Serena admin is
-  available. Reload the page to use it. Anything you haven't saved will be lost.", with **Reload**. While the deploy is
-  still replacing the web tasks, the line may come and go.
+  asks; don't reload). Expected: within a minute, a blue line under the app bar: "Serena admin has changed since this
+  page was loaded. Reload the page to use the version Serena serves now. Anything you haven't saved will be lost.",
+  with **Reload**. While the deploy is still replacing the web tasks, the line may come and go.
 - [ ] **5. Reload.** Click **Reload**. Expected: the same page loads again, still signed in, without the line.

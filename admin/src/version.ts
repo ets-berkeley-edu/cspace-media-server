@@ -1,6 +1,8 @@
 /**
- * Whether Serena has a newer admin app than the one this page is running (D334). The page loads its script once, so a
- * tab open since before a deploy keeps the old one, even through a sign-in, and may misread what the new API answers.
+ * Whether Serena serves another admin app than the one this page is running (D334): usually a newer one, but mid-deploy
+ * or after a rollback it may be older, so the page says only that the app has changed. The page loads its script once,
+ * so a tab open since before a deploy keeps the old one, even through a sign-in, and may misread what the new API
+ * answers.
  *
  * Every admin API answer names the script Serena's page loads now (X-Serena-App), so it takes no request of its own.
  * Its name has a hash of its contents: a deploy that doesn't change the app says nothing here.
