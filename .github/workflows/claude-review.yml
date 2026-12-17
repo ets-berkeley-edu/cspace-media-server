@@ -20,7 +20,7 @@ jobs:
       pull-requests: write
       id-token: write
       actions: read # the security-signoff job checks who approved it
-    uses: ets-berkeley-edu/claude-pr-review/.github/workflows/claude-review.yml@39cc0a33c768106b4e763125105dafba4c7cf590 # main, 2026-12-09
+    uses: ets-berkeley-edu/claude-pr-review/.github/workflows/claude-review.yml@950ece0e1d9add2e34976ed574fc61f9923495f7 # v1.0.0
     secrets:
       aws-role-arn: ${{ secrets.CLAUDE_REVIEW_AWS_ROLE_ARN }}
       # Required for public repos: serious findings outside the PR's changes go here privately, not in comments.
