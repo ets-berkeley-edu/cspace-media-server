@@ -5194,7 +5194,11 @@ the VPN. "The picture" is now QA's URL for `59a733dd-d641-4e1a-8552`, in each of
   Expected: 1 passed. (December 16, 2026: every size was 033's again, byte for byte, and T122 passed at 0c0dfbc. The
   uploaded picture from step 9 wasn't put back, so QA stays on 033's Media record.)
 
-**On ucb-prod, after the production deploy.** Sign in to production's admin app, for PAHMA.
+**On ucb-prod, after the production deploy.** Sign in to production's admin app, for PAHMA. (December 16, 2026: the
+Deploy workflow for `ucb-prod` at 0c0dfbc, the commit QA had. Its plan replaced the web and worker task definitions for
+the new image, updated both services, and added one statement to the web role's policy, `UploadedPlaceholders`, for
+`placeholder/*` in PAHMA's bucket only. Approved and applied at 00:34 UTC on December 17: 2 added, 3 changed,
+2 destroyed, with no errors in the plan's or the apply's log.)
 
 - [x] **15. PAHMA's own picture.** Change the Placeholder image to the Blob `59a733dd-d641-4e1a-8552`. Expected: it's
   saved, with the blue note that Serena made Small and FullHD, and no warning. If the account can't read Blobs, upload
