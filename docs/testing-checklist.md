@@ -5116,7 +5116,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: the same results, with seven alarms in the widget (`serena-prod-cspace-errors` too), and the link ending
   in `serena-prod`.
 
-## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81; steps 9 to 14 done on ucb-qa, 15 on ucb-prod and 16 on the QA portal December 16, 2026, 17 on ucb-prod December 17)
+## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81; steps 9 to 14 done on ucb-qa, 15 and 17 on ucb-prod and 16 on the QA portal December 16, 2026)
 
 What it checks: decisions D329 to D333 of December 16, 2026. On Settings, an admin chooses where the museum's
 placeholder image comes from: a Media record, a Blob, or an image they upload. One is in use at a time. A source that
@@ -5211,7 +5211,7 @@ the new image, updated both services, and added one statement to the web role's 
   the results and on an Object's page.)
 - [x] **17. The alert.** On **Alerts**, acknowledge "The placeholder image isn't set" if it's there. Expected: it
   doesn't come back after the next day's refresh. (December 16, 2026: the 25 waiting, raised daily before the deploy,
-  acknowledged after step 15. December 17: production's next refresh, `pahma-2026-12-16-1`, in at 05:53 UTC, didn't
+  acknowledged after step 15. Production's next refresh, `pahma-2026-12-16-1`, in at 05:53 UTC on December 17, didn't
   raise it again: no alerts banner, so PAHMA has no unacknowledged alert.)
 
 **If the version before this one must be deployed again:** first choose a Media record or **Use default** for every
