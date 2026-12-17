@@ -7,8 +7,8 @@ export interface Call {
   body: unknown
 }
 
-/** Stubs fetch with answers by "METHOD /path"; returns the calls made. */
-export function fakeApi(answers: Record<string, {status?: number, body: unknown}>): Call[] {
+/** Stubs fetch with answers by "METHOD /path"; returns the calls made. `headers`: on every answer, read each time. */
+export function fakeApi(answers: Record<string, {status?: number, body: unknown}>, headers: Record<string, string> = {}): Call[] {
   const calls: Call[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const method = init.method || 'GET'
@@ -20,7 +20,7 @@ export function fakeApi(answers: Record<string, {status?: number, body: unknown}
       body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body || undefined // a file as it is
     })
     const answer = answers[`${method} ${path}`] || {status: 404, body: {detail: 'Not Found'}}
-    return new Response(JSON.stringify(answer.body), {status: answer.status || 200})
+    return new Response(JSON.stringify(answer.body), {status: answer.status || 200, headers})
   }))
   return calls
 }

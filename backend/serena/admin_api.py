@@ -14,6 +14,7 @@ import logging
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, timedelta
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -36,6 +37,7 @@ log = logging.getLogger("serena.admin")
 PREFIX = "/admin/v1"
 BACKGROUND = "X-Serena-Background"  # a background request (the alert banner's): not activity
 CSRF_HEADER = "X-Serena-Admin"
+APP_HEADER = "X-Serena-App"  # on every answer: the script the app's page loads now (D334, admin/src/version.ts)
 # The built app's own pages: scripts and styles only from Serena; Vuetify and Swagger UI set inline styles.
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
@@ -211,6 +213,30 @@ def create_router() -> APIRouter:
     return router
 
 
+class _AppPage(HTMLParser):
+    """Finds the built app's script in its index.html."""
+
+    script: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        found = dict(attrs)
+        source = found.get("src") or ""
+        if tag == "script" and found.get("type") == "module" and source.startswith("/admin/assets/"):
+            self.script = self.script or source
+
+
+def app_script(dist: Path | None) -> str | None:
+    """The built app's script, as its page names it (for example /admin/assets/index-CaPi3CJr.js; the hash is of its
+    contents), so a page still running an older one can tell (D334). None: no built app here."""
+    if dist is None or not (dist / "index.html").is_file():
+        return None
+    page = _AppPage()
+    page.feed((dist / "index.html").read_text(encoding="utf-8"))
+    if page.script is None:
+        log.warning("admin app: no script in its index.html, so open pages aren't told of a new version")
+    return page.script
+
+
 def add_to(app: FastAPI, admin: AdminServices, routers: tuple[APIRouter, ...] = ()) -> None:
     """The API (with the other admin routers: before the built app's catch-all route), and the built app if there is
     one (settings.admin_dist_dir: the production image has it; locally, Vite's dev server serves the app and forwards
@@ -220,18 +246,22 @@ def add_to(app: FastAPI, admin: AdminServices, routers: tuple[APIRouter, ...] = 
     for router in routers:
         app.include_router(router)
 
+    dist = Path(admin.settings.admin_dist_dir) if admin.settings.admin_dist_dir else None
+    script = app_script(dist)
+
     @app.middleware("http")
     async def admin_headers(request: Request, call_next: Callable[[Request], Any]) -> Response:
         response: Response = await call_next(request)
         if request.url.path.startswith(PREFIX):
             response.headers["Cache-Control"] = "no-store"
+            if script:
+                response.headers[APP_HEADER] = script
         elif request.url.path == "/admin" or request.url.path.startswith("/admin/"):
             response.headers["Content-Security-Policy"] = CSP
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "same-origin"
         return response
 
-    dist = Path(admin.settings.admin_dist_dir) if admin.settings.admin_dist_dir else None
     if dist is None or not (dist / "index.html").is_file():
         return
     root = dist.resolve()

@@ -1440,6 +1440,20 @@ their hashed names, with no CDN (D296).
   bell and the banner share one request, made on every page change and every minute while the tab is visible. The
   gear, labelled "<museum> settings", opens Settings. Page paths stay short (`/refreshes`, `/requests`, `/lookup`,
   `/recalls`).
+- **A new version** (decided December 16, 2026, D334, MON-92). A page loads the app's script once, so a tab open since
+  before a deploy keeps the old one, even through a sign-in, and may misread what the new API answers (after MON-81's
+  deploy, an old Settings page showed the placeholder image as "[object Object]"). Every answer the admin API writes
+  names the script Serena's page loads now, in `X-Serena-App` (an unhandled error's 500 doesn't, and the page ignores an
+  answer without it); when it isn't the one the page is running, a line under the app bar, on the sign-in page too, says
+  that Serena admin has changed since the page was loaded, with a Reload button:
+  - It takes no request of its own: any answer tells, the alert banner's check each minute included, so it doesn't
+    keep a session from timing out.
+  - The script's name has a hash of its contents, so a deploy that doesn't change the app shows nothing. The app bar's
+    build is the server's, not the page's.
+  - The app never reloads by itself: the admin may be in the middle of a form.
+  - The latest answer decides, so while a deploy replaces the web tasks the line may come and go.
+  - It says the app has changed, not that there is a newer one: mid-deploy, or after a rollback, the script Serena
+    serves may be older than the page's.
 - **CSID labels** (Richard, October 13, 2026): a CSID shown next to a label is labelled "Media CSID" or "Blob CSID",
   never "Media record" or "Blob" alone; where both are listed, the Media CSID comes first (a Media record holds its
   Blob). This covers both Details panes on Media look up, its comparison rows, the Recalls tables and the file dialogs'

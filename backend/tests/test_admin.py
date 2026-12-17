@@ -270,5 +270,22 @@ def test_the_built_app_is_served(store: Store, s3: Any, secretsmanager: Any, tmp
     assert client.get("/admin/v1/museums").status_code == 200
 
 
+def test_every_answer_names_the_script_the_page_loads(store: Store, s3: Any, secretsmanager: Any,
+                                                      tmp_path: Path) -> None:
+    """So a page open since before a deploy can tell that it's running an older one (D334)."""
+    (tmp_path / "index.html").write_text(  # as Vite writes it
+        '<link rel="icon" href="data:," />\n'
+        '<script type="module" crossorigin src="/admin/assets/index-CaPi3CJr.js"></script>\n'
+        '<link rel="stylesheet" crossorigin href="/admin/assets/index-P7H2v7Bu.css">')
+    client = TestClient(make_app(store, s3, secretsmanager, admin_dist_dir=str(tmp_path)))
+    for path, status in (("/museums", 200), ("/me", 200), ("/museums/pahma/audit", 401), ("/nothing", 404)):
+        answer = client.get(f"/admin/v1{path}")
+        assert answer.status_code == status
+        assert answer.headers["x-serena-app"] == "/admin/assets/index-CaPi3CJr.js"
+    assert "x-serena-app" not in client.get("/admin/refreshes").headers  # the page itself
+    assert "x-serena-app" not in client.get("/health").headers
+
+
 def test_without_a_built_app_only_the_api(client: TestClient) -> None:
     assert client.get("/admin/refreshes").status_code == 404
+    assert "x-serena-app" not in client.get("/admin/v1/museums").headers  # Vite's dev server serves the app
