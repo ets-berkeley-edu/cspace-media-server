@@ -5116,7 +5116,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: the same results, with seven alarms in the widget (`serena-prod-cspace-errors` too), and the link ending
   in `serena-prod`.
 
-## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81)
+## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81; steps 9 to 14 done on ucb-qa, 15 on ucb-prod and 16 on the QA portal December 16, 2026; 17 open)
 
 What it checks: decisions D329 to D333 of December 16, 2026. On Settings, an admin chooses where the museum's
 placeholder image comes from: a Media record, a Blob, or an image they upload. One is in use at a time. A source that
@@ -5164,36 +5164,50 @@ museum's bucket. PAHMA QA has no files for production's Blobs, so this uses SERE
 Media CSID on **Media look up** to find its Blob CSID. Sign in to QA's admin app, for PAHMA, from a campus address or
 the VPN. "The picture" is now QA's URL for `59a733dd-d641-4e1a-8552`, in each of Thumbnail, Small, Medium and FullHD.
 
-- [ ] **9. Note what's there.** Write down the Placeholder image row as it is now. Expected: "Media record" with 033's
-  CSID, chosen before this change and kept by it, and its picture still served.
-- [ ] **10. A Blob, so can Serena's account read Blobs?** Change it to 033's Blob CSID. Expected: it's saved, and every
-  size shows 033's picture within a minute. If the dialog says "CollectionSpace refused to let Serena's account read
-  this Blob", the account's role lacks read access to Blobs: note it on MON-81, and use an upload instead.
-- [ ] **11. A Blob with no file.** Change it to `59a733dd-d641-4e1a-8552`. Expected: refused with the reason, since QA
-  lacks the Blob or its file; the row still says 033's Blob.
-- [ ] **12. An upload through the load balancer.** Upload your test image (more than 8 KB). Expected: it's saved, and
+- [x] **9. Note what's there.** Write down the Placeholder image row as it is now. Expected: what was chosen last, and
+  its picture still served. T122 (step 14) leaves "Media record" with 033's CSID; anything else was an admin's choice
+  since. (December 16, 2026, at 0c0dfbc: an uploaded image, PAHMA's own "Image restricted" picture, chosen at 22:36 UTC
+  after the deploy; before it, 033's Media record, kept by the deploy.)
+- [x] **10. A Blob, so can Serena's account read Blobs?** Change it to 033's Blob CSID. Expected: it's saved, with a
+  warning that it isn't the Blob the ETL lists, and every size shows 033's picture within a minute. (December 16, 2026:
+  saved in about 3 seconds, with that warning; every size was 033's, byte for byte. Serena's account can read Blobs.)
+  If the dialog says "CollectionSpace refused to let Serena's account read this Blob", the account's role lacks read
+  access to Blobs: note it on MON-81, and use an upload instead.
+- [x] **11. A Blob with no file.** Change it to `59a733dd-d641-4e1a-8552`. Expected: refused with the reason, since QA
+  lacks the Blob or its file; the row still says 033's Blob. (December 16, 2026: "Its original file can't be served
+  (cspace error), so the setting wasn't changed."; the row unchanged.)
+- [x] **12. An upload through the load balancer.** Upload your test image (more than 8 KB). Expected: it's saved, and
   every size shows it within a minute. A 403 page instead means AWS WAF refused the body: your address isn't in Ops's
-  IP sets (design, AWS WAF). Note the address's network, not the address, on MON-81.
-- [ ] **13. The portal.** On the QA portal, open an Object whose image is restricted. Expected: your test image in the
-  results and on the Object's page.
-- [ ] **14. Put it back.** Change it to the Media record from step 9. Expected: its picture within a minute. Then run
-  section 63's T122, which checks the setting by its new name:
+  IP sets (design, AWS WAF). Note the address's network, not the address, on MON-81. (December 16, 2026: a 119 KB JPEG,
+  2,400 by 1,600 pixels, saved in about 3 seconds; every size showed it within a minute.)
+- [x] **13. QA's own address.** Open QA's Medium URL for `59a733dd-d641-4e1a-8552` in a browser. Expected: your test
+  image. The QA portal can't show it: since December 16, 2026 it loads its images from Serena production, so it shows
+  production's placeholder (step 16). (December 16, 2026: QA's Medium URL showed the test image, 1,000 by 667 pixels.)
+- [x] **14. Put it back.** Change it to 033's Media record, which T122 needs. Expected: its picture within a minute.
+  If step 9 found something else, put that back after T122. Then run section 63's T122, which checks the setting by
+  its new name:
 
   ```bash
   cd <your clone> && ./serena aws test --env ucb-qa --synthetic -k t122
   ```
 
-  Expected: 1 passed.
+  Expected: 1 passed. (December 16, 2026: every size was 033's again, byte for byte, and T122 passed at 0c0dfbc. The
+  uploaded picture from step 9 wasn't put back, so QA stays on 033's Media record.)
 
 **On ucb-prod, after the production deploy.** Sign in to production's admin app, for PAHMA.
 
-- [ ] **15. PAHMA's own picture.** Change the Placeholder image to the Blob `59a733dd-d641-4e1a-8552`. Expected: it's
+- [x] **15. PAHMA's own picture.** Change the Placeholder image to the Blob `59a733dd-d641-4e1a-8552`. Expected: it's
   saved, with the blue note that Serena made Small and FullHD, and no warning. If the account can't read Blobs, upload
-  the museum's "Image restricted" picture instead.
-- [ ] **16. The portal shows it.** On PAHMA's public portal, open an Object whose image is restricted. Expected: the
-  museum's "Image restricted" picture in the results and on the Object's page.
+  the museum's "Image restricted" picture instead. (December 16, 2026, after the production deploy of 0c0dfbc: the row
+  says "Blob" with that CSID and the museum's picture as its thumbnail, and every size serves it.)
+- [x] **16. The portal shows it.** On a PAHMA portal that loads its images from Serena production, open an Object
+  whose image is restricted. Expected: the museum's "Image restricted" picture in the results and on the Object's page.
+  The QA portal does since December 16, 2026. PAHMA's public portal still loads them from the legacy image server, so
+  it shows Serena's picture only once it's switched to Serena. (December 16, 2026, on the QA portal: the picture, in
+  the results and on an Object's page.)
 - [ ] **17. The alert.** On **Alerts**, acknowledge "The placeholder image isn't set" if it's there. Expected: it
-  doesn't come back after the next day's refresh.
+  doesn't come back after the next day's refresh. (December 16, 2026: the 25 waiting, raised daily before the deploy,
+  acknowledged after step 15; whether it comes back shows after December 17's refresh.)
 
 **If the version before this one must be deployed again:** first choose a Media record or **Use default** for every
 museum. The older version can't read a Blob or an upload as the source, and while one is stored it ignores all of that
