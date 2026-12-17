@@ -269,7 +269,31 @@ export interface RequestLine {
   kind: string
   cache: string
   signed: boolean
+  origin: RequestOrigin | null // null: logged before Serena recorded where requests come from (MON-73: "not recorded")
   details?: CspaceErrorDetails // a cspace error's only (MON-74)
+}
+
+/** Where a request came from (MON-74, D318), as logged: "" for a referrer or User-Agent the request didn't send. */
+export interface RequestOrigin {
+  referrer: string // scheme and host only, or "(an IP address)"
+  client: string // a family: "Chrome", "Googlebot", "a script (curl)", "other"
+  route: string // "apache" or "direct"
+}
+
+/**
+ * A row of Top referring sites or Requests by client (MON-73): a site or client family; "other", the sites past the
+ * top 10 counted together; "none", requests that sent none; "not_recorded", lines logged before Serena recorded it.
+ */
+export interface OriginRow {
+  kind: 'site' | 'client' | 'other' | 'none' | 'not_recorded'
+  key?: string // a site's or client's only
+  requests: number
+  served: number
+  unserved: Record<string, number> // by reason
+  unserved_total: number
+  sites?: number // "other": how many sites it counts
+  type?: 'browser' | 'crawler' | 'script' | 'other' | 'none' // a client row's, except not_recorded
+  no_referrer?: number // a client row's: its requests that sent no referrer
 }
 
 /**
@@ -323,6 +347,8 @@ export interface RequestsReport {
   sizes: string[] // the museum's sizes, smallest to largest: its derivatives, then "original" (October 14, 2026)
   served_by_size: {size: string, requests: number}[] // every served request in the range, in that order
   served_by_cache: {hit: number, miss: number} // from Serena's cache, or fetched from CollectionSpace (issue #96)
+  sites: OriginRow[] // MON-73: the top 10 referring sites, then other, none and not recorded
+  clients: OriginRow[] // MON-73: each client family, most requests first, then none and not recorded
   lines: RequestLine[]
   read_at: string // when Serena read the log for it: it keeps a report a minute (D108)
   try_again_in: number | null // a refused Refresh (issue #100): the seconds until the next; the kept report came back
@@ -486,13 +512,20 @@ export const api = {
   requestCounts: (museum: string, by: CountsPeriod, fresh = false) =>
     call<RequestCounts>('GET', `/museums/${museum}/requests/counts?by=${by}${fresh ? '&fresh=1' : ''}`),
   // The lines matching the page's range and filters, as CSV: a plain link, so the browser saves the file (D113).
-  requestsExportUrl: (museum: string, range: RequestRange, outcome: string, reason: string) => {
+  requestsExportUrl: (museum: string, range: RequestRange, outcome: string, reason: string, site = '', client = '') => {
     const query = new URLSearchParams({range})
     if (outcome) {
       query.set('outcome', outcome)
     }
     if (reason) {
       query.set('reason', reason)
+    }
+    // A referring site and client (MON-73), as the filters name them: a value, "(none)" or "(not recorded)".
+    if (site) {
+      query.set('site', site)
+    }
+    if (client) {
+      query.set('client', client)
     }
     return `${PREFIX}/museums/${museum}/requests/export.csv?${query}`
   },

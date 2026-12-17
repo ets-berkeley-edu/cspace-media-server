@@ -202,6 +202,15 @@ class FakeLogs:
             rows = [cells(cache="hit", requests="6"), cells(cache="miss", requests="1")]
         elif text.endswith("by size"):
             rows = [cells(size="Medium", requests="5"), cells(size="original", requests="2")]
+        elif "by referrer" in text:  # MON-73; a line without a route is not recorded, Logs Insights leaves out ""
+            rows = [cells(referrer="https://portal.example.edu", message="served", recorded="1", requests="5"),
+                    cells(message="unserved", reason="recalled", recorded="1", requests="4"),
+                    cells(message="served", recorded="0", requests="2")]
+        elif "by client" in text:
+            rows = [cells(client="Chrome", message="served", recorded="1", no_referrer="0", requests="5"),
+                    cells(client="Googlebot", message="unserved", reason="recalled", recorded="1", no_referrer="1",
+                          requests="4"),
+                    cells(message="served", recorded="0", no_referrer="1", requests="2")]
         else:
             # like Logs Insights, ignores the query's own limit (issue #95)
             rows = [cells(path=f"/pahma/imageserver/blobs/b{n}/content", requests=str(8 - n if n < 8 else 1))
@@ -219,19 +228,23 @@ def reader(client: FakeLogs, wait: float = 30) -> CloudWatchReader:
                             monotonic=lambda: float(next(ticks)))
 
 
-def test_cloudwatch_runs_the_six_queries_on_the_app_log_group() -> None:
+def test_cloudwatch_runs_the_eight_queries_on_the_app_log_group() -> None:
     client = FakeLogs(polls=2)
     report = Requests(reader(client), clock=lambda: NOW).report("pahma", "24h")
     assert {q["logGroupName"] for q in client.started} == {"/serena/app"}
     assert {(q["startTime"], q["endTime"]) for q in client.started} == {
         (int((NOW - timedelta(hours=24)).timestamp()), int(NOW.timestamp()))}
-    assert len(client.started) == 6
+    assert len(client.started) == 8
     assert [(ln.outcome, ln.path, ln.signed) for ln in report.lines] == [
         ("served", "/pahma/imageserver/blobs/b1/content", True)]
     assert [(d.day, d.served, d.unserved) for d in report.days] == [("2026-10-12", 7, {"recalled": 4})]
     assert report.top_paths == [("/pahma/imageserver/blobs/b1/content", 7)]
     assert report.by_size == {"Medium": 5, "original": 2}
     assert report.by_cache == {"hit": 6, "miss": 1}
+    assert [(c.kind, c.key, c.served, c.unserved) for c in report.sites] == [
+        ("site", "https://portal.example.edu", 5, {}), ("none", "", 0, {"recalled": 4}), ("not_recorded", "", 2, {})]
+    assert [(c.kind, c.key, c.requests, c.no_referrer) for c in report.clients] == [
+        ("client", "Chrome", 5, 0), ("client", "Googlebot", 4, 4), ("not_recorded", "", 2, 0)]
 
 
 def test_most_requested_keeps_only_the_top_paths() -> None:
@@ -248,7 +261,7 @@ def test_a_slow_query_is_stopped() -> None:
     client = FakeLogs(polls=1000)
     with pytest.raises(TooSlow):
         reader(client, wait=5).run("pahma", NOW - timedelta(hours=1), NOW)
-    assert sorted(client.stopped) == [f"q{n}" for n in range(1, 7)]
+    assert sorted(client.stopped) == sorted(f"q{n}" for n in range(1, 9))
 
 
 @pytest.mark.parametrize("client", [FakeLogs(status="Failed"), FakeLogs(fail_start=True)])
@@ -320,13 +333,103 @@ def test_the_export_follows_the_filters(client: TestClient, log_file: Path) -> N
     assert everything.headers["content-disposition"] == (
         f'attachment; filename="serena-requests-pahma-{now.date().isoformat()}.csv"')
     rows = list(csv.reader(io.StringIO(everything.text)))
-    assert rows[0] == ["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link"]
+    assert rows[0] == ["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link",
+                       "referring site", "client", "route"]
     assert rows[1][3] == "'=HYPERLINK(1)"  # never run as a formula
     assert len(rows) == 5
     unserved_rows = list(csv.reader(io.StringIO(client.get(f"{URL}/export.csv", params={
         "outcome": "unserved", "reason": "not_listed"}).text)))
     assert [r[2] for r in unserved_rows[1:]] == ["not_listed", "not_listed"]
     assert client.get(f"{URL}/export.csv", params={"reason": "Not Listed"}).status_code == 422
+
+
+# --- where requests came from (MON-73)
+
+def origin(referrer: str = "", client: str = "Chrome", route: str = "direct") -> dict[str, str]:
+    return {"referrer": referrer, "client": client, "route": route}
+
+
+def test_query_texts_count_sites_and_clients_and_lines_without_a_route() -> None:
+    sites = query_text(QueryKind.SITES, "pahma")
+    assert "stats count(*) as requests by referrer, message, reason, ispresent(route) as recorded" in sites
+    assert sites.endswith(f"| sort requests desc | limit {MAX_LINES}")
+    assert "by client, message, reason, ispresent(route) as recorded, isblank(referrer) as no_referrer" in (
+        query_text(QueryKind.CLIENTS, "pahma"))
+
+
+def test_the_file_reader_counts_sites_and_clients(tmp_path: Path) -> None:
+    log_file = tmp_path / "serena.log"
+    portal = "https://portal.example.edu"
+    write(log_file, [
+        served(NOW - timedelta(hours=4), 1),  # logged before MON-74's build: no origin
+        served(NOW - timedelta(hours=3), 1, **origin(portal)),
+        served(NOW - timedelta(hours=2, minutes=30), 2, **origin(portal, "Firefox", "apache")),
+        {**unserved(NOW - timedelta(hours=2), "recalled"), **origin(portal)},
+        served(NOW - timedelta(hours=1), 1, **origin("", "Googlebot")),
+        {**unserved(NOW - timedelta(minutes=5), "not_listed"), **origin("", "")},  # no Referer, no User-Agent
+    ])
+    report = Requests(FileReader(log_file), clock=lambda: NOW).report("pahma", "24h")
+    assert [(c.kind, c.key, c.served, c.unserved) for c in report.sites] == [
+        ("site", portal, 2, {"recalled": 1}), ("none", "", 1, {"not_listed": 1}), ("not_recorded", "", 1, {})]
+    assert [(c.kind, c.key, c.requests, c.no_referrer) for c in report.clients] == [
+        ("client", "Chrome", 2, 0), ("client", "Firefox", 1, 0), ("client", "Googlebot", 1, 1), ("none", "", 1, 1),
+        ("not_recorded", "", 1, 0)]
+    assert [ln.origin for ln in report.lines] == [
+        origin("", ""), origin("", "Googlebot"), origin(portal), origin(portal, "Firefox", "apache"), origin(portal),
+        None]
+
+
+def test_top_sites_keeps_ten_and_counts_the_rest_together() -> None:
+    rows = [{"referrer": f"https://s{n:02}.example.org", "message": "served", "recorded": "1", "requests": str(30 - n)}
+            for n in range(13)]
+    rows.append({"referrer": "https://s12.example.org", "message": "unserved", "reason": "recalled", "recorded": "1",
+                 "requests": "2"})
+    sites = requests_log.top_sites(rows)
+    assert [c.key for c in sites[:10]] == [f"https://s{n:02}.example.org" for n in range(10)]
+    assert (sites[10].kind, sites[10].others, sites[10].served, sites[10].unserved) == ("other", 3, 20 + 19 + 18,
+                                                                                         {"recalled": 2})
+    assert len(sites) == 11
+
+
+def test_the_page_gets_sites_clients_and_each_lines_origin(client: TestClient, log_file: Path) -> None:
+    now = datetime.now(UTC)
+    write(log_file, [served(now - timedelta(minutes=3), 1),
+                     served(now - timedelta(minutes=2), 1, **origin("https://portal.example.edu")),
+                     {**unserved(now - timedelta(minutes=1), "recalled"), **origin("", "a script (curl)")}])
+    sign_in(client)
+    body = client.get(URL).json()
+    assert body["sites"] == [
+        {"kind": "site", "key": "https://portal.example.edu", "requests": 1, "served": 1, "unserved": {},
+         "unserved_total": 0},
+        {"kind": "none", "requests": 1, "served": 0, "unserved": {"recalled": 1}, "unserved_total": 1},
+        {"kind": "not_recorded", "requests": 1, "served": 1, "unserved": {}, "unserved_total": 0}]
+    assert body["clients"] == [
+        {"kind": "client", "key": "Chrome", "type": "browser", "requests": 1, "served": 1, "unserved": {},
+         "unserved_total": 0, "no_referrer": 0},
+        {"kind": "client", "key": "a script (curl)", "type": "script", "requests": 1, "served": 0,
+         "unserved": {"recalled": 1}, "unserved_total": 1, "no_referrer": 1},
+        {"kind": "not_recorded", "requests": 1, "served": 1, "unserved": {}, "unserved_total": 0, "no_referrer": 0}]
+    assert [ln["origin"] for ln in body["lines"]] == [
+        origin("", "a script (curl)"), origin("https://portal.example.edu"), None]
+
+
+def test_the_export_has_each_lines_origin_and_filters_by_it(client: TestClient, log_file: Path) -> None:
+    now = datetime.now(UTC)
+    write(log_file, [served(now - timedelta(minutes=3), 1),
+                     served(now - timedelta(minutes=2), 2, **origin("https://portal.example.edu")),
+                     served(now - timedelta(minutes=1), 3, **origin("", "Googlebot"))])
+    sign_in(client)
+
+    def rows(**params: str) -> list[list[str]]:
+        return list(csv.reader(io.StringIO(client.get(f"{URL}/export.csv", params=params).text)))[1:]
+
+    assert [r[7:] for r in rows()] == [["", "Googlebot", "direct"], ["https://portal.example.edu", "Chrome", "direct"],
+                                       ["not recorded", "not recorded", "not recorded"]]
+    assert [r[3] for r in rows(site="https://portal.example.edu")] == ["/pahma/imageserver/blobs/b2/content"]
+    assert [r[3] for r in rows(site="(none)")] == ["/pahma/imageserver/blobs/b3/content"]
+    assert [r[3] for r in rows(client="(not recorded)")] == ["/pahma/imageserver/blobs/b1/content"]
+    assert [r[3] for r in rows(client="Googlebot", site="(none)")] == ["/pahma/imageserver/blobs/b3/content"]
+    assert client.get(f"{URL}/export.csv", params={"site": "x" * 301}).status_code == 422
 
 
 def test_when_the_log_cant_be_read(client: TestClient) -> None:

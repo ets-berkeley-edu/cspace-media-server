@@ -79,3 +79,9 @@ def test_an_error_answer_is_described_not_kept() -> None:
     assert len(answer.fingerprint) == 8
     assert describe(httpx.Headers({"content-type": "text/html"}), body).fingerprint == answer.fingerprint
     assert describe(httpx.Headers({}), b"").fingerprint == ""  # nothing to fingerprint
+
+
+def test_each_family_has_a_type() -> None:
+    assert [request_origin.client_type(f) for f in ("Chrome", "Googlebot", "another crawler", "a script (Python)",
+                                                     "other", "")] == [
+        "browser", "crawler", "crawler", "script", "other", "none"]

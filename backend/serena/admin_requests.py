@@ -11,12 +11,12 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
-from . import cspace_check
+from . import cspace_check, request_origin
 from .admin_api import SignedIn, csv_cell
 from .admin_recalls import Recalls_
 from .cspace.client import CSpaceError
 from .request_counts import RequestCounts
-from .requests_log import MAX_LINES, LogUnavailable, Report, Requests, TooSlow, lines_matching
+from .requests_log import MAX_LINES, LogUnavailable, OriginCount, Report, Requests, TooSlow, lines_matching
 
 log = logging.getLogger("serena.admin_requests")
 
@@ -24,6 +24,10 @@ log = logging.getLogger("serena.admin_requests")
 Range = Annotated[Literal["1h", "24h", "7d"], Query(alias="range")]
 Outcome = Annotated[Literal["served", "unserved"] | None, Query()]
 ReasonFilter = Annotated[str | None, Query(pattern=r"^[a-z_]+$", max_length=64)]
+# MON-73: a referring site or client as the page's filters name it, "(none)" or "(not recorded)": only compared with
+# the lines' values, never put in a query.
+SiteFilter = Annotated[str | None, Query(max_length=300)]
+ClientFilter = Annotated[str | None, Query(max_length=64)]
 Period = Annotated[Literal["day", "week", "month", "year"], Query(alias="by")]
 # Refresh (issue #100): read the log again now, skipping the minute a report is kept (D108), at most once per museum
 # every 10 seconds; inside that, the kept answer comes back with try_again_in.
@@ -39,6 +43,22 @@ def _report(request: Request, tenant: str, range_: str, fresh: bool = False) -> 
         raise HTTPException(504, str(slow)) from slow
     except LogUnavailable as unavailable:
         raise HTTPException(503, str(unavailable)) from unavailable
+
+
+def _origin_count(count: OriginCount, client: bool = False) -> dict[str, Any]:
+    """A row of Top referring sites or Requests by client (MON-73)."""
+    row: dict[str, Any] = {"kind": count.kind, "requests": count.requests, "served": count.served,
+                           "unserved": dict(sorted(count.unserved.items())),
+                           "unserved_total": sum(count.unserved.values())}
+    if count.kind in ("site", "client"):
+        row["key"] = count.key
+    if count.kind == "other":
+        row["sites"] = count.others
+    if client:
+        row["no_referrer"] = count.no_referrer
+        if count.kind != "not_recorded":
+            row["type"] = request_origin.client_type(count.key)
+    return row
 
 
 def create_router() -> APIRouter:
@@ -78,9 +98,14 @@ def create_router() -> APIRouter:
             # The Served card's split (issue #96): served from Serena's cache (hit) or fetched from CollectionSpace
             # (miss).
             "served_by_cache": {"hit": report.by_cache.get("hit", 0), "miss": report.by_cache.get("miss", 0)},
-            # A cspace error's line has its details too, for the page's dialog (MON-74); no other line has them.
+            # Where the range's requests came from (MON-73): the top referring sites, then the rest together, none and
+            # not recorded; and each client family with its type and how many sent no referrer.
+            "sites": [_origin_count(count) for count in report.sites],
+            "clients": [_origin_count(count, client=True) for count in report.clients],
+            # A cspace error's line has its details too, for the page's dialog (MON-74); no other line has them. Every
+            # line has its origin (MON-73), null when logged before Serena recorded it.
             "lines": [{"at": line.at, "outcome": line.outcome, "reason": line.reason, "path": line.path,
-                       "kind": line.kind, "cache": line.cache, "signed": line.signed,
+                       "kind": line.kind, "cache": line.cache, "signed": line.signed, "origin": line.origin,
                        **({"details": line.details} if line.details else {})} for line in report.lines],
         }
 
@@ -129,17 +154,22 @@ def create_router() -> APIRouter:
         return {**answer, "checked_at": t.clock().isoformat()}
 
     @router.get("/requests/export.csv")
-    def requests_export(request: Request, session: SignedIn, range_: Range = "24h",
-                        outcome: Outcome = None, reason: ReasonFilter = None) -> Response:
+    def requests_export(request: Request, session: SignedIn, range_: Range = "24h", outcome: Outcome = None,
+                        reason: ReasonFilter = None, site: SiteFilter = None,
+                        client: ClientFilter = None) -> Response:
         """The lines matching the page's range and filters, newest first, as CSV (D112, D113): formula-safe, like
-        the audit log's export."""
+        the audit log's export. Each line's referring site, client and route (MON-73) are blank when the request sent
+        none and "not recorded" for a line logged before Serena recorded them."""
         report, _ = _report(request, session.tenant, range_)
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\r\n")
-        writer.writerow(["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link"])
-        for line in lines_matching(report, outcome, reason):
+        writer.writerow(["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link",
+                         "referring site", "client", "route"])
+        for line in lines_matching(report, outcome, reason, site, client):
+            origin = line.origin or dict.fromkeys(("referrer", "client", "route"), "not recorded")
             writer.writerow([csv_cell(value) for value in (
-                line.at, line.outcome, line.reason, line.path, line.kind, line.cache, "yes" if line.signed else "no")])
+                line.at, line.outcome, line.reason, line.path, line.kind, line.cache, "yes" if line.signed else "no",
+                origin["referrer"], origin["client"], origin["route"])])
         day = report.end.date().isoformat()
         return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers={
             "Content-Disposition": f'attachment; filename="serena-requests-{session.tenant}-{day}.csv"'})

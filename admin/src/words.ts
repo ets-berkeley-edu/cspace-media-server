@@ -251,6 +251,30 @@ export function reasonOf(reason: string): string {
   return reason.replace(/_/g, ' ')
 }
 
+// Where a request came from (MON-73): the filters' values for requests that sent none, and for lines logged before
+// Serena recorded it (the API's "(none)" and "(not recorded)").
+export const NONE = '(none)'
+export const NOT_RECORDED = '(not recorded)'
+
+/** A referring site as the page shows it (MON-73): without "https://" (an http:// site keeps its scheme). */
+export function siteText(site: string): string {
+  return site.replace(/^https:\/\//, '')
+}
+
+/** A client family's type, as Requests by client shows it (MON-73). */
+export const CLIENT_TYPE_WORDS: Record<string, string> = {
+  browser: 'Browser', crawler: 'Crawler', script: 'Script', other: 'Other', none: 'None sent'
+}
+
+/**
+ * A line's referring site or client as the filters name it (MON-73): the value, NONE or NOT_RECORDED. A line with no
+ * origin (from a web task older than MON-73, mid-deploy, as well as one logged before MON-74) is not recorded.
+ */
+export function originValue(origin: {referrer: string, client: string} | null | undefined,
+  field: 'referrer' | 'client'): string {
+  return origin ? origin[field] || NONE : NOT_RECORDED
+}
+
 /** Each kind in the plural, for a sentence about all files of that kind; "files" when the kind isn't known. */
 export const KIND_PLURALS: Record<string, string> = {
   image: 'images', card: 'catalog cards', pdf: 'PDFs', '3D': '3D models', audio: 'audio files', video: 'videos'
