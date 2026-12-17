@@ -393,6 +393,10 @@
       <button type="button" id="mockReset" title="Reload the mockup: every page's data, sorting and paging as at the start">Reset everything</button>
       <label><input type="checkbox" id="mockCspaceDown"> CollectionSpace unreachable</label>
       <label><input type="checkbox" id="mockNewVersion" autocomplete="off"> New version deployed</label>
+      <label>Request origins <select id="mockOrigin" autocomplete="off" title="Where requests came from (Past requests): logged for months, or only since a build deployed today at 15:12">
+        <option value="months" selected>Sample: recorded for months</option>
+        <option value="new">Recorded since today's 15:12 deploy</option>
+      </select></label>
       <button type="button" id="mockSignOut">Back to sign-in</button>
       <button type="button" id="mockTimeout">Time out the session</button>
     </div>
@@ -403,6 +407,7 @@
   <div class="notes">
     <h2>Notes for reviewers</h2>
     <ul>
+      <li><strong>Version 72 (December 16, 2026, MON-73; for review, mockup only):</strong> <strong>Where requests come from, in totals.</strong> Since MON-74 each request's log line holds its referring site (the <code>Referer</code> header's scheme and host only), its client (a short family from <code>User-Agent</code>) and its route (D318); until now only the cspace error dialog showed them, one request at a time. On <strong>Past requests</strong>: <strong>Top referring sites</strong>, beside Most requested, lists the range's 10 sites with the most requests, then Other sites, No referring site and Not recorded, each with served, unserved and the unserved by reason. <strong>Requests by client</strong> lists each client family with its type (browser, crawler, script, other, no User-Agent) and how many of its requests sent no referring site, so crawlers and scripts can be told from browsers. The table of lines has a <strong>From</strong> column (the site, and the client under it) and <strong>Referring site</strong> and <strong>Client</strong> filters beside Outcome and Reason; a new range or museum clears them. <strong>Export CSV</strong> adds the referrer, client and route columns. Below the counts card, <strong>Referring sites and clients</strong>, collapsed like it to one line of totals, keeps them past the log's 30 days: opened, it shows <strong>Sites</strong> (the 5 sites with the most requests over the rows shown, Other sites and No referring site) or <strong>Clients</strong> (by type, with the families under the table) by day, week, month or year. The worker would keep each day's 20 sites with the most requests, with the rest as Other sites, and the day's counts by client, beside the daily counts, so a site outside a day's 20 reads a little low over a month. Requests logged before MON-74's build have no origin: they're <strong>Not recorded</strong>, never "none"; choose <strong>Request origins: Recorded since today's 15:12 deploy</strong> in Mockup settings to see the page as QA and production are now (Last 24 hours then has a Not recorded row, and the card's earlier days are all not recorded). Hosts are shown as text, never links, since the sender sets them; the page still holds no personal data, so reading it stays unaudited (D111). The counts are of requests that reach Serena, not page views. Sample sites are made up. In the app: two more Logs Insights queries for the report (eight in all) and two more for the worker's daily counts; a cap on how many distinct sites and clients are counted and stored; and to check on QA, how often there's no referring site.</li>
       <li><strong>Version 71 (December 16, 2026, MON-92; as built):</strong> <strong>A page open since before a deploy says so.</strong> The app loads its code once, so a tab opened before a deploy kept the old version, even through a sign-in, and could misread what the new Serena answers. Now a blue line under the top bar, on every page and the sign-in page, says "Serena admin has changed since this page was loaded. Reload the page to use the version Serena serves now. Anything you haven't saved will be lost.", with <strong>Reload</strong> (it says "changed", not "new": mid-deploy or after a rollback, Serena's may be the older one). It never reloads by itself, and a deploy that doesn't change the admin app shows nothing. Try: "New version deployed" in Mockup settings.</li>
       <li><strong>Version 70 (December 16, 2026, MON-81; as built):</strong> <strong>The placeholder image comes from one of three sources.</strong> On <strong>Settings</strong>, Change now asks where the picture comes from: a <strong>Media record</strong> (as before), a <strong>Blob</strong>, with or without a Media record, or <strong>an image the admin uploads</strong> (a JPEG or a PNG, at most 20 MB and 8,000 pixels on a side), which is shown before it's saved. Each is checked when it's saved; if it won't do, the dialog says why, nothing changes and the picture in use stays. The row shows the source in use with a thumbnail, and a blue note says which sizes Serena made because CollectionSpace has none. Use default goes back to the generic picture. Media look up no longer says "named": the picture is chosen on Settings. Try: a Blob CSID (59a733dd-d641-4e1a-8552), the unknown CSID 9f9f9f9f-0000-4000-8000-000000000000, and an image of your own (it stays in your browser).</li>
       <li><strong>Version 69 (December 11, 2026, MON-75; as built):</strong> <strong>Past requests starts a new range or filter on the first page.</strong> Choosing another range, Outcome or Reason returns the table to page 1; a Refresh keeps the page. The app kept the old page, so after page 100 of Last 7 days, Last hour said "No requests match" under counts that showed requests (found on QA). The mockup had moved to the last page instead.</li>
@@ -478,7 +483,7 @@
 <script>
 (() => {
   const MUSEUMS = {pahma: "PAHMA", bampfa: "BAMPFA", botgarden: "Botanical Garden", cinefiles: "Cinefiles", ucjeps: "UCJEPS"};
-  const S = {retryMock: "works", retryErr: null, open: {}, layout: "C", pages: {}, signedIn: false, museum: "pahma", user: "admin", page: "lookup", lookup: null, blobIndex: 0, menu: false, alerts: true, alertsShow: "all", refreshesShow: "all", cspaceDown: false, sort: {}, range: "24h", outcome: "", reason: "", countsBy: "day", countsOpen: false};
+  const S = {retryMock: "works", retryErr: null, open: {}, layout: "C", pages: {}, signedIn: false, museum: "pahma", user: "admin", page: "lookup", lookup: null, blobIndex: 0, menu: false, alerts: true, alertsShow: "all", refreshesShow: "all", cspaceDown: false, sort: {}, range: "24h", outcome: "", reason: "", countsBy: "day", countsOpen: false, site: "", client: "", originOpen: false, originBy: "week", originView: "sites"};
   // The Manual refresh page (version 49, issue #118): where the list comes from, the list picked, what's typed, and the
   // refresh it started. Mockup only: what the check finds, and whether the museum has an open refresh.
   S.mr = {source: null, pick: null, fileName: "", uploadDate: "", dry: null, applyReason: "", kind: "", live: false, applied: null, outcome: "passes", open: "none", pickerOpen: true, sim: "off", made: null};
@@ -1063,7 +1068,7 @@
     }
     if (!fresh && now - READ[key] < KEPT_FOR) return; // within the minute: Serena's kept answer, as shown
     S.reading = true; S.readNote = ""; render(); $("#reqRefresh")?.focus();
-    setTimeout(() => {  // six Logs Insights queries for a report, two for the counts card
+    setTimeout(() => {  // eight Logs Insights queries for a report (version 72: sites and clients), four for the counts cards
       if (S.museum === "pahma" && LATE.length) { LOG.push(LATE.shift()); LOG.sort((x, y) => ms(x.at) - ms(y.at)); }
       READ[key] = clock(); if (fresh) FRESH[S.museum] = READ[key];
       S.reading = false; render(); $("#reqRefresh")?.focus();
@@ -1148,6 +1153,145 @@
       <div class="tw"><table><thead><tr><th>${{day: "Day (UTC)", week: "Week (UTC)", month: "Month (UTC)", year: "Year (UTC)"}[by]}</th><th>Served</th><th>From the cache</th><th>From CollectionSpace</th><th>From the cache, %</th><th style="min-width:140px"></th><th>Unserved</th></tr></thead>
       <tbody>${rows.map(r => { const n = r.hits + r.misses; return `<tr><td class="nowrap">${esc(r.label)}${note(r)}</td><td class="num">${n.toLocaleString("en-US")}</td><td class="num">${r.hits.toLocaleString("en-US")}</td><td class="num">${r.misses.toLocaleString("en-US")}</td><td class="num">${pct(r.hits, n)}</td><td>${bar(r.hits, r.misses)}</td><td class="num">${r.unserved.toLocaleString("en-US")}</td></tr>`; }).join("") || '<tr><td colspan="7">No counts yet.</td></tr>'}</tbody></table></div></div></div>`;
   }
+
+  // ---- Where requests came from (version 72, MON-73). Since MON-74 every "served" and "unserved" line holds
+  // `referrer` (the Referer header's scheme and host only), `client` (a short family from User-Agent) and `route`
+  // (D318). A line logged before that build holds none of them: "not recorded", never "none". Sample: the requests the
+  // cspace error dialog shows keep their origin (REQUEST_FROM); every other line gets one picked from its time and
+  // path, so the page answers the same way each time. Sample hosts only. Mockup settings' "Request origins" chooses
+  // between months of origins and a build deployed today at 15:12 (as on QA and production after MON-74's deploy).
+  const ORIGIN_BUILD = "2026-10-13T15:12:42Z";
+  const originsNew = () => $("#mockOrigin").value === "new";
+  const SAMPLE_SITES = [["https://pahma-portal.example.edu", 62], ["https://collections.example.org", 12], ["https://search.example.com", 10],
+    ["https://teach.example.edu", 5], ["https://blog.example.net", 4], ["https://museum-wiki.example.org", 4], ["(an IP address)", 2], ["http://exhibit.example.org", 1]];
+  // The families request_origin.py gives, and the type each is shown under.
+  const CLIENT_TYPE = {Chrome: "browser", Safari: "browser", Firefox: "browser", Edge: "browser", Opera: "browser",
+    Googlebot: "crawler", Bingbot: "crawler", Applebot: "crawler", "another crawler": "crawler",
+    "a script (curl)": "script", "a script (Wget)": "script", "a script (Python)": "script", other: "other", "-": "none"};
+  const TYPES = [["browser", "Browsers"], ["crawler", "Crawlers"], ["script", "Scripts"], ["other", "Other clients"], ["none", "No User-Agent"]];
+  const SAMPLE_CLIENTS = [["Chrome", 36], ["Safari", 20], ["Firefox", 7], ["Edge", 5], ["Googlebot", 12], ["Bingbot", 5], ["Applebot", 2],
+    ["another crawler", 3], ["a script (curl)", 2], ["a script (Python)", 3], ["other", 4], ["-", 1]];
+  const hashOf = s => [...s].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) >>> 0, 7);
+  const pick = (list, n) => { let k = n % list.reduce((a, [, w]) => a + w, 0); for (const [v, w] of list) { if (k < w) return v; k -= w; } return list[0][0]; };
+  // A browser usually sends a Referer; crawlers, scripts and apps usually don't.
+  const sampleOrigin = n => { const client = pick(SAMPLE_CLIENTS, n); return {client, site: CLIENT_TYPE[client] === "browser" && (n >>> 9) % 100 < 85 ? pick(SAMPLE_SITES, n >>> 3) : "-"}; };
+  // Each line's origin as keys: a site or client, "-" for none sent, "~" for not recorded.
+  function originOf(l) {
+    if ((l.err && l.err.older) || (originsNew() && ms(l.at) < ms(ORIGIN_BUILD))) return {site: "~", client: "~"};
+    const known = REQUEST_FROM[l.at];
+    return known ? {site: known.site || "-", client: known.client} : sampleOrigin(hashOf(l.at + l.path));
+  }
+  const siteWords = k => k === "~" ? "Not recorded" : k === "-" ? "No referring site" : k;
+  const clientWords = k => k === "~" ? "Not recorded" : k === "-" ? "No User-Agent" : k;
+  const TYPE_ONE = {browser: "Browser", crawler: "Crawler", script: "Script", other: "Other", none: "None sent"};
+  const typeOf = k => k === "~" ? "" : TYPE_ONE[CLIENT_TYPE[k] || "other"];
+  // A site is shown without "https://" (an http:// site keeps its scheme), the whole origin on hover; never a link.
+  const keyText = (k, words) => k === "~" || k === "-" ? `<span class="secondary">${words(k)}</span>` : k.startsWith("https://") ? `<span title="${esc(k)}">${esc(k.slice(8))}</span>` : esc(k);
+  const whyText = why => Object.entries(why).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([k, n]) => `${esc(k)} ${n}`).join(", ");
+  // The range's requests by site or client: requests, served, unserved (by reason) and how many sent no Referer.
+  function originRows(lines, which) {
+    const rows = {};
+    for (const l of lines) {
+      const o = originOf(l), r = (rows[o[which]] ||= {key: o[which], n: 0, served: 0, unserved: 0, why: {}, noSite: 0});
+      r.n++; if (o.site === "-") r.noSite++;
+      if (l.outcome === "served") r.served++; else { r.unserved++; r.why[l.reason] = (r.why[l.reason] || 0) + 1; }
+    }
+    return Object.values(rows);
+  }
+  const TOP_SITES = 10;
+  // Top referring sites (MON-73): the range's 10 sites with the most requests, then Other sites, No referring site and
+  // Not recorded. In AWS one more Logs Insights query of the report (stats by referrer, the top 10 and the total).
+  function sitesCard(lines) {
+    const all = originRows(lines, "site"), named = all.filter(r => !["-", "~"].includes(r.key)).sort((x, y) => y.n - x.n || x.key.localeCompare(y.key));
+    const rest = named.slice(TOP_SITES), other = rest.length ? rest.reduce((o, r) => { o.n += r.n; o.served += r.served; o.unserved += r.unserved; Object.entries(r.why).forEach(([k, n]) => o.why[k] = (o.why[k] || 0) + n); return o; },
+      {key: "+", n: 0, served: 0, unserved: 0, why: {}}) : null;
+    const rows = [...named.slice(0, TOP_SITES), other, all.find(r => r.key === "-"), all.find(r => r.key === "~")].filter(Boolean);
+    const label = r => r.key === "+" ? `<span class="secondary">Other sites (${rest.length})</span>` : keyText(r.key, siteWords);
+    return `<div class="card" id="sitesCard"><div class="label">Top referring sites</div><div class="tw"><table><thead><tr><th>Referring site</th><th>Requests</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td>${label(r)}</td><td class="num">${r.n.toLocaleString("en-US")}</td><td class="num">${r.served.toLocaleString("en-US")}</td><td class="num">${r.unserved.toLocaleString("en-US")}</td><td>${whyText(r.why)}</td></tr>`).join("") || '<tr><td colspan="5">No requests in this range.</td></tr>'}</tbody></table></div>
+      <p class="secondary" style="margin:8px 0 0">The page that linked to the file, as its scheme and host only (https:// left out), from the request's <code>Referer</code> header; the sender sets it, so it's shown as text, not a link. No referring site: typed or bookmarked, an app or a crawler, or a site that sends none. These are requests that reached Serena, not page views: a browser that already has the file doesn't ask again.</p></div>`;
+  }
+  // Requests by client (MON-73): each family, its type, and how many sent no Referer, so crawlers and scripts can be
+  // told from browsers. One more query of the report (stats by client).
+  function clientsCard(lines) {
+    const rows = originRows(lines, "client").sort((x, y) => (x.key === "~") - (y.key === "~") || y.n - x.n || x.key.localeCompare(y.key));
+    return `<div class="card" id="clientsCard"><div class="label">Requests by client</div><div class="tw"><table><thead><tr><th>Client</th><th>Type</th><th>Requests</th><th>Served</th><th>Unserved</th><th>No referring site</th></tr></thead>
+      <tbody>${rows.map(r => `<tr><td>${keyText(r.key, clientWords)}</td><td>${typeOf(r.key)}</td><td class="num">${r.n.toLocaleString("en-US")}</td><td class="num">${r.served.toLocaleString("en-US")}</td><td class="num"${r.unserved ? ` title="${esc(whyText(r.why))}"` : ""}>${r.unserved.toLocaleString("en-US")}</td><td class="num">${r.key === "~" ? "" : r.noSite.toLocaleString("en-US")}</td></tr>`).join("") || '<tr><td colspan="6">No requests in this range.</td></tr>'}</tbody></table></div>
+      <p class="secondary" style="margin:8px 0 0">A short family from the request's <code>User-Agent</code> header, never the whole header. Any client can say it's another, so a crawler or script may be counted as a browser. Hover over an Unserved count for its reasons.</p></div>`;
+  }
+  // Each day's origins, as the worker keeps them beside the daily request counts (MON-73): the day's 20 sites with the
+  // most requests, the rest as "+" (Other sites), and its requests by client; "-" and "~" as above. Days the sample
+  // log covers come from it; the days before are invented from the same mix (or, with "Recorded since today's
+  // deploy", all not recorded).
+  const DAY_TOP_SITES = 20;
+  function dailyOrigins(museum) {
+    let seed = hashOf(museum + "origins");
+    const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0);
+    return dailyCounts(museum).map(d => {
+      const sites = {}, clients = {}, add = (o, k, n) => { if (n) o[k] = (o[k] || 0) + n; };
+      if (d.day >= LOG_FROM) LOG.filter(l => l.museum === museum && l.at.slice(0, 10) === d.day && ms(l.at) <= ms(NOW)).forEach(l => { const o = originOf(l); add(sites, o.site, 1); add(clients, o.client, 1); });
+      else {
+        const n = d.hits + d.misses + Object.values(d.why).reduce((a, x) => a + x, 0);
+        if (originsNew()) { add(sites, "~", n); add(clients, "~", n); }
+        else for (let i = 0; i < n; i++) { const o = sampleOrigin(rnd()); add(sites, o.site, 1); add(clients, o.client, 1); }
+      }
+      Object.entries(sites).filter(([k]) => !["-", "~"].includes(k)).sort((x, y) => y[1] - x[1]).slice(DAY_TOP_SITES).forEach(([k, n]) => { delete sites[k]; add(sites, "+", n); });
+      return {day: d.day, live: d.live, sites, clients};
+    });
+  }
+  function originPeriods(museum, by) {
+    const rows = {};
+    for (const d of dailyOrigins(museum)) {
+      const [key, label] = periodOf(d.day, by);
+      const r = (rows[key] ||= {key, label, sites: {}, clients: {}, total: 0, live: false});
+      Object.entries(d.sites).forEach(([k, n]) => { r.sites[k] = (r.sites[k] || 0) + n; r.total += n; });
+      Object.entries(d.clients).forEach(([k, n]) => r.clients[k] = (r.clients[k] || 0) + n);
+      r.live ||= !!d.live;
+    }
+    return Object.values(rows).sort((x, y) => y.key.localeCompare(x.key)).slice(0, COUNTS_SHOWN[by]).map(r => ({...r, partial: periodOf(COUNTS_FROM, by)[0] === r.key && by !== "day"}));
+  }
+  const TOP_SITE_COLUMNS = 5;
+  const sum = o => Object.values(o).reduce((a, n) => a + n, 0);
+  const byType = clients => TYPES.map(([t]) => Object.entries(clients).filter(([k]) => k !== "~" && (CLIENT_TYPE[k] || "other") === t).reduce((a, [, n]) => a + n, 0));
+  // Referring sites and clients over time (MON-73): like the counts card above, collapsed to one line of totals, and
+  // opened, Sites or Clients by day, week, month or year, newest first. It doesn't follow the page's range.
+  function originCard() {
+    const open = S.originOpen, by = S.originBy, view = S.originView;
+    const days = dailyOrigins(S.museum), sites = {}, clients = {};
+    days.forEach(d => { Object.entries(d.sites).forEach(([k, n]) => sites[k] = (sites[k] || 0) + n); Object.entries(d.clients).forEach(([k, n]) => clients[k] = (clients[k] || 0) + n); });
+    const notRec = sites["~"] || 0, known = sum(sites) - notRec, first = days.find(d => sum(d.sites) > (d.sites["~"] || 0));
+    const topSite = Object.entries(sites).filter(([k]) => !["-", "~", "+"].includes(k)).sort((x, y) => y[1] - x[1])[0];
+    const types = byType(clients);
+    const group = (label, attr, cur, opts) => `<div role="group" aria-label="${label}">${opts.map(([k, v]) => `<button type="button" ${attr}="${k}" class="${cur === k ? "primary" : ""}" aria-pressed="${cur === k}">${v}</button>`).join(" ")}</div>`;
+    const head = `<div class="toolbar" style="margin:0"><button type="button" class="disclose label" id="originToggle" aria-expanded="${open}" aria-controls="originBody"><span class="chev" aria-hidden="true">▸</span>Referring sites and clients</button><span class="spacer" style="flex:1"></span>
+      ${open ? `${group("Show", "data-origin-view", view, [["sites", "Sites"], ["clients", "Clients"]])} ${group("Counts by", "data-origin-by", by, [["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"]])}` : ""}</div>`;
+    const totals = `<div class="totals">${known && first ? `<span><strong>Since ${SHORT(first.day)}, ${first.day.slice(0, 4)}:</strong> ${known.toLocaleString("en-US")} requests</span>
+      ${topSite ? `<span>most from ${keyText(topSite[0], siteWords)} (${pct(topSite[1], known)})</span>` : ""}<span>no referring site ${pct(sites["-"] || 0, known)}</span>
+      <span>${TYPES.slice(0, 3).map(([, w], i) => `${w.toLowerCase()} ${pct(types[i], known)}`).join(" · ")}</span>` : "<span>No origins recorded yet.</span>"}
+      ${notRec ? `<span class="secondary">not recorded: ${notRec.toLocaleString("en-US")} request${notRec === 1 ? "" : "s"}, logged before Serena recorded where requests come from</span>` : ""}</div>`;
+    if (!open) return `<div class="card" id="originCard">${head}${totals}</div>`;
+    const rows = originPeriods(S.museum, by), anyNotRec = rows.some(r => r.sites["~"]);
+    const note = r => r.live ? ` <span class="secondary">(${by === "day" ? "today, so far" : "so far"})</span>` : r.partial ? ` <span class="secondary">(from ${SHORT(COUNTS_FROM)})</span>` : "";
+    const cell = (n, of) => `<td class="num nowrap">${n.toLocaleString("en-US")}${n ? ` <span class="secondary">${pct(n, of)}</span>` : ""}</td>`;
+    const period = {day: "Day (UTC)", week: "Week (UTC)", month: "Month (UTC)", year: "Year (UTC)"}[by];
+    let thead, body, after = "";
+    if (view === "sites") {
+      // The columns: the sites with the most requests over the periods shown; the rest go under Other sites.
+      const shown = {}; rows.forEach(r => Object.entries(r.sites).forEach(([k, n]) => { if (!["-", "~", "+"].includes(k)) shown[k] = (shown[k] || 0) + n; }));
+      const cols = Object.entries(shown).sort((x, y) => y[1] - x[1]).slice(0, TOP_SITE_COLUMNS).map(([k]) => k);
+      thead = `<th>${period}</th><th>Requests</th>${cols.map(k => `<th title="${esc(k)}">${esc(k.replace(/^https:\/\//, ""))}</th>`).join("")}<th>Other sites</th><th>No referring site</th>${anyNotRec ? "<th>Not recorded</th>" : ""}`;
+      body = rows.map(r => { const other = sum(r.sites) - cols.reduce((a, k) => a + (r.sites[k] || 0), 0) - (r.sites["-"] || 0) - (r.sites["~"] || 0);
+        return `<tr><td class="nowrap">${esc(r.label)}${note(r)}</td><td class="num">${r.total.toLocaleString("en-US")}</td>${cols.map(k => cell(r.sites[k] || 0, r.total)).join("")}${cell(other, r.total)}${cell(r.sites["-"] || 0, r.total)}${anyNotRec ? cell(r.sites["~"] || 0, r.total) : ""}</tr>`; }).join("");
+    } else {
+      thead = `<th>${period}</th><th>Requests</th>${TYPES.map(([, w]) => `<th>${w}</th>`).join("")}${anyNotRec ? "<th>Not recorded</th>" : ""}`;
+      body = rows.map(r => `<tr><td class="nowrap">${esc(r.label)}${note(r)}</td><td class="num">${r.total.toLocaleString("en-US")}</td>${byType(r.clients).map(n => cell(n, r.total)).join("")}${anyNotRec ? cell(r.clients["~"] || 0, r.total) : ""}</tr>`).join("");
+      const fam = {}; rows.forEach(r => Object.entries(r.clients).forEach(([k, n]) => { if (k !== "~") fam[k] = (fam[k] || 0) + n; }));
+      after = `<p class="secondary" style="margin:8px 0 0"><strong>In these ${rows.length} ${by === "day" ? "days" : `${by}s`}:</strong> ${Object.entries(fam).sort((x, y) => y[1] - x[1]).map(([k, n]) => `${esc(clientWords(k))} ${n.toLocaleString("en-US")}`).join(" · ") || "none"}</p>`;
+    }
+    return `<div class="card" id="originCard">${head}${totals}<div id="originBody">
+      <p class="secondary" style="margin:10px 0 8px">Not the range above: with each day's counts (UTC, an hour after the day ends), Serena keeps the day's ${DAY_TOP_SITES} referring sites with the most requests, the rest as Other sites, and its requests by client; today's are read from the log now. A site outside a day's ${DAY_TOP_SITES} counts under Other sites that day, so its week, month or year can read a little low. Percentages are of the row's requests.${anyNotRec ? " Not recorded: requests logged before Serena recorded where requests come from." : ""}</p>
+      <div class="tw"><table><thead><tr>${thead}</tr></thead><tbody>${body || '<tr><td colspan="9">No counts yet.</td></tr>'}</tbody></table></div>${after}</div></div>`;
+  }
   const here24 = () => LOG.filter(l => l.museum === S.museum && ms(l.at) > ms(NOW) - DAY && ms(l.at) <= ms(NOW));
   const here = list => S.museum === "pahma" ? list : [];
   // ---- rendering
@@ -1162,7 +1306,7 @@
   const newVersion = () => $("#mockNewVersion").checked ? `<div class="banner new-version" id="newVersion" role="status"><span><strong>Serena admin has changed since this page was loaded.</strong> Reload the page to use the version Serena serves now. Anything you haven't saved will be lost.</span><span class="spacer"></span><button type="button" id="newVersionReload">Reload</button></div>` : "";
 
   function signIn() {
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 71</span></div>${newVersion()}
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 72</span></div>${newVersion()}
     <form class="login" id="loginForm">
       <h2>Sign in</h2>${S.timedOut ? `<div class="timeout">Your session timed out after 30 minutes without activity. Sign in again: you'll return to ${esc(S.page === "lookup" ? "Media look up" : S.page)}.</div>` : ""}<p class="secondary" style="margin:0 0 14px">With your own CollectionSpace account. You need the Serena admin role in the museum.</p>
       <div id="loginErr"></div>
@@ -1180,7 +1324,7 @@
 
   function frame() {
     const open = here(ALERTS).filter(a => !a.ack).length;
-    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 71</span><span class="spacer"></span>
+    return `<div class="topbar"><span class="brand">Serena</span><span class="env">Local · simulator · feature/admin-mockup · version 72</span><span class="spacer"></span>
       <button type="button" class="icon-btn bell" id="alertsBtn" data-go="alerts" ${open ? 'data-show="waiting"' : ""} aria-label="${open ? `Alerts: ${open} unacknowledged` : "Alerts"}" title="${open ? `${open} unacknowledged alert${open > 1 ? "s" : ""}` : "Alerts"}" ${S.page === "alerts" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 22a2.5 2.5 0 0 0 2.45-2h-4.9A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 0 0-5.5-6.84V3.5a1.5 1.5 0 0 0-3 0v.66A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg>${open ? `<span class="badge" aria-hidden="true">${open > 99 ? "99+" : open}</span>` : ""}</button>
       <button type="button" class="icon-btn" id="settingsBtn" data-go="settings" aria-label="${esc(name())} settings" title="${esc(name())} settings" ${S.page === "settings" ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54A.49.49 0 0 0 13.9 2h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.48a.49.49 0 0 0 .12.64l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.12.22.37.29.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .45-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button>
       <div class="menu-wrap"><button type="button" id="museumBtn" aria-haspopup="menu" aria-expanded="${S.menu}">${esc(name())} · ${esc(S.user)} ▾</button>
@@ -1321,7 +1465,10 @@
       const top = Object.values(lines.reduce((o, l) => { (o[l.path] ||= {path: l.path, n: 0}).n++; return o; }, {})).sort((x, y) => y.n - x.n || x.path.localeCompare(y.path)).slice(0, 10);
       // By day (UTC): served, unserved and unserved by reason, newest first.
       const days = Object.values(lines.reduce((o, l) => { const d = (o[l.at.slice(0, 10)] ||= {day: l.at.slice(0, 10), served: 0, unserved: 0, why: {}}); if (l.outcome === "served") d.served++; else { d.unserved++; d.why[l.reason] = (d.why[l.reason] || 0) + 1; } return o; }, {})).sort((x, y) => y.day.localeCompare(x.day));
-      const shown = lines.filter(l => (!S.outcome || l.outcome === S.outcome) && (!S.reason || l.reason === S.reason));
+      const shown = lines.filter(l => (!S.outcome || l.outcome === S.outcome) && (!S.reason || l.reason === S.reason)
+        && (!S.site || originOf(l).site === S.site) && (!S.client || originOf(l).client === S.client));
+      // The Referring site and Client filters (version 72, MON-73): the range's sites and clients, most requests first.
+      const keysOf = which => originRows(lines, which).sort((x, y) => ["-", "~"].indexOf(x.key) - ["-", "~"].indexOf(y.key) || y.n - x.n || x.key.localeCompare(y.key)).map(r => r.key);
       const signedCol = S.museum === "cinefiles"; // only a museum with signed access has the column (October 14, 2026)
       return `<div class="toolbar">${title(`${esc(name())} Past requests`)}<span class="spacer"></span>
       <div role="group" aria-label="Range">${[["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", "Last 7 days"]].map(([k, v]) => `<button type="button" data-range="${k}" class="${S.range === k ? "primary" : ""}" aria-pressed="${S.range === k}">${v}</button>`).join(" ")}</div>${readLine()}</div>
@@ -1332,9 +1479,12 @@
       <div class="card"><div class="label">By day</div><div class="tw"><table><thead><tr><th>Day (UTC)</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr></thead><tbody>${days.map(d => `<tr><td class="nowrap">${d.day}</td><td>${d.served}</td><td>${d.unserved}</td><td>${Object.entries(d.why).sort().map(([k, n]) => `${esc(k)} ${n}`).join(", ")}</td></tr>`).join("") || '<tr><td colspan="4">No requests in this range.</td></tr>'}</tbody></table></div></div>
       <div class="card"><div class="label">Most requested</div><div class="tw"><table><thead><tr><th>Blob CSID</th><th>Size</th><th>Requests</th></tr></thead><tbody>${top.map(r => `<tr><td>${pathCell(r)}</td><td>${sizeHtml(sizeOfPath(r.path))}</td><td class="num">${r.n.toLocaleString("en-US")}</td></tr>`).join("") || '<tr><td colspan="3">No requests in this range.</td></tr>'}</tbody></table></div></div>
       </div>
-      <div class="cards" style="grid-template-columns:1fr">${countsCard()}</div>
+      <div class="cards" style="grid-template-columns:repeat(auto-fit, minmax(540px, 1fr))">${sitesCard(lines)}${clientsCard(lines)}</div>
+      <div class="cards" style="grid-template-columns:1fr">${countsCard()}${originCard()}</div>
       <div class="toolbar"><label>Outcome <select id="reqOutcome"><option value="">All</option>${[["served", "Served"], ["unserved", "Unserved"]].map(([o, t]) => `<option value="${o}" ${S.outcome === o ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label>Reason <select id="reqReason" ${S.outcome === "served" ? "disabled" : ""}><option value="">Any</option>${reasons.map(([k]) => k).sort().map(k => `<option ${S.reason === k ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label><span class="spacer"></span><button>Export CSV</button></div>
+        <label>Reason <select id="reqReason" ${S.outcome === "served" ? "disabled" : ""}><option value="">Any</option>${reasons.map(([k]) => k).sort().map(k => `<option ${S.reason === k ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
+        <label>Referring site <select id="reqSite"><option value="">Any</option>${keysOf("site").map(k => `<option value="${esc(k)}" ${S.site === k ? "selected" : ""}>${esc(siteWords(k))}</option>`).join("")}</select></label>
+        <label>Client <select id="reqClient"><option value="">Any</option>${keysOf("client").map(k => `<option value="${esc(k)}" ${S.client === k ? "selected" : ""}>${esc(clientWords(k))}</option>`).join("")}</select></label><span class="spacer"></span><button title="The lines matching the range and filters, with the referring site, client and route (version 72)">Export CSV</button></div>
       ${table("lines", [
         {key: "at", title: "Time", help: "When the request reached Serena (UTC).", html: r => when(r.at)},
         {key: "outcome", title: "Outcome", help: "Served: Serena sent the file. Unserved: it sent the unavailable image instead, for the reason beside it."},
@@ -1343,6 +1493,9 @@
         {key: "size", title: "Size", help: SIZE_HELP, val: r => sizeRank(sizeOfPath(r.path)), html: r => sizeHtml(sizeOfPath(r.path))},
         {key: "kind", title: "Kind", help: "The file's kind, from the ETL list: blank only when Serena doesn't know the file.", html: r => r.kind ? esc(kindWord(r.kind)) : ""},
         {key: "cache", title: "Cache", help: "Hit: served from Serena's cached copy. Miss: fetched from CollectionSpace just then, and cached."},
+        {key: "from", title: "From", help: "The referring site (its scheme and host) and the client, as the request gave them. Not recorded: logged before Serena recorded where requests come from.",
+          val: r => { const o = originOf(r); return `${o.site === "~" ? "~~" : o.site === "-" ? "~" : o.site} ${o.client}`; },
+          html: r => { const o = originOf(r); return o.site === "~" ? '<span class="secondary">not recorded</span>' : `${keyText(o.site, k => k === "-" ? "no referring site" : k)}<div class="secondary">${esc(clientWords(o.client))}</div>`; }},
         ...(signedCol ? [{key: "signed", title: "Signed link", help: "Yes: a restricted file served on a portal's signed link.", val: r => r.signed ? "1" : "0", html: r => r.signed ? "yes" : ""}] : [])], shown, {key: "at", dir: "desc"})}`;
     },
 
@@ -1918,7 +2071,7 @@
     const lf = $("#loginForm");
     if (lf) lf.onsubmit = e => { e.preventDefault(); if ($("#loginPass").value === "wrong") { $("#loginErr").innerHTML = '<div class="err">CollectionSpace didn\'t accept that username and password.</div>'; return; } S.signedIn = true; S.timedOut = false; S.museum = clean($("#loginMuseum").value); S.user = typed($("#loginUser")) || "admin"; S.lookup = null; render(); };
     const mb = $("#museumBtn"); if (mb) mb.onclick = () => { S.menu = !S.menu; render(); };
-    document.querySelectorAll("[data-museum]").forEach(b => b.onclick = () => { S.museum = clean(b.dataset.museum); S.menu = false; S.lookup = null; S.reason = ""; render(); });
+    document.querySelectorAll("[data-museum]").forEach(b => b.onclick = () => { S.museum = clean(b.dataset.museum); S.menu = false; S.lookup = null; S.reason = ""; S.site = S.client = ""; render(); });
     const so = $("#signOut"); if (so) so.onclick = () => { S.signedIn = false; S.menu = false; render(); };
     const other = document.querySelector("[data-museum-other]"); if (other) other.onclick = () => { S.signedIn = false; S.menu = false; render(); };
     document.querySelectorAll("[data-sort]").forEach(b => b.onclick = () => {
@@ -1961,13 +2114,19 @@
         close(); render();
       };
     };
-    document.querySelectorAll("[data-range]").forEach(b => b.onclick = () => { S.range = clean(b.dataset.range); S.reason = ""; S.readNote = ""; if (S.pages.lines) S.pages.lines.page = 1; render(); });
+    document.querySelectorAll("[data-range]").forEach(b => b.onclick = () => { S.range = clean(b.dataset.range); S.reason = ""; S.site = S.client = ""; S.readNote = ""; if (S.pages.lines) S.pages.lines.page = 1; render(); });
     const reread = $("#reqRefresh"); if (reread) reread.onclick = () => readLog(true);
     if (S.page === "requests") readLog(false); // a range not read yet, or numbers over a minute old (issue #100)
     document.querySelectorAll("[data-counts-by]").forEach(b => b.onclick = () => { S.countsBy = clean(b.dataset.countsBy); render(); });
     const ct = $("#countsToggle"); if (ct) ct.onclick = () => { S.countsOpen = !S.countsOpen; render(); $("#countsToggle")?.focus(); };
     const ro = $("#reqOutcome"); if (ro) ro.onchange = () => { S.outcome = clean(ro.value); if (S.pages.lines) S.pages.lines.page = 1; render(); };
     const rr = $("#reqReason"); if (rr) rr.onchange = () => { S.reason = clean(rr.value); if (S.pages.lines) S.pages.lines.page = 1; render(); };
+    // Version 72 (MON-73): the Referring site and Client filters, and the Referring sites and clients card.
+    const rs = $("#reqSite"); if (rs) rs.onchange = () => { S.site = clean(rs.value); if (S.pages.lines) S.pages.lines.page = 1; render(); };
+    const rc = $("#reqClient"); if (rc) rc.onchange = () => { S.client = clean(rc.value); if (S.pages.lines) S.pages.lines.page = 1; render(); };
+    document.querySelectorAll("[data-origin-by]").forEach(b => b.onclick = () => { S.originBy = clean(b.dataset.originBy); render(); });
+    document.querySelectorAll("[data-origin-view]").forEach(b => b.onclick = () => { S.originView = clean(b.dataset.originView); render(); });
+    const ot = $("#originToggle"); if (ot) ot.onclick = () => { S.originOpen = !S.originOpen; render(); $("#originToggle")?.focus(); };
     document.querySelectorAll("[data-example]").forEach(b => b.onclick = () => openLookup(EXAMPLES[+clean(b.dataset.example)].input));
     document.querySelectorAll("details[data-details]").forEach(d => d.ontoggle = () => { S.open[clean(d.dataset.details)] = d.open; });
     document.querySelectorAll("[data-blob]").forEach(b => b.onclick = () => { S.blobIndex = +clean(b.dataset.blob); render(); });
@@ -2284,7 +2443,7 @@
     "2026-10-13T16:47:20Z": {site: "https://collections.example.org", client: "Firefox", route: DIRECT},
     "2026-10-13T16:55:10Z": {site: "https://pahma-portal.example.edu", client: "Safari", route: APACHE},
     "2026-10-13T16:57:41Z": {site: "https://pahma-portal.example.edu", client: "Chrome", route: APACHE},
-    "2026-10-13T16:59:02Z": {site: null, client: "Googlebot (a crawler)", route: DIRECT},
+    "2026-10-13T16:59:02Z": {site: null, client: "Googlebot", route: DIRECT},
   };
   // A made-up request ID for a sample line: in the app, the load balancer's X-Amzn-Trace-Id, which every request has
   // in every environment, logged on every line of the request, the fetch's warning included (version 66; version 65
@@ -2324,7 +2483,7 @@
       row("Request", `${when(l.at)} · ${esc(l.size)}<br>${mono(l.path)}${copyBtn(l.path)}`) +
       row("Media record", `${shortCopy(l.media)} <span class="muted">(from the ETL list)</span>`) +
       row("Linked from", from.site ? `${esc(from.site)} <span class="muted">(the referring site: its host only)</span>` : `<span class="muted">No referring site: typed, bookmarked, a crawler or an app, or a site that sends none</span>`) +
-      row("Client", esc(from.client)) +
+      row("Client", `${esc(from.client)}${typeOf(from.client) ? ` <span class="muted">(${esc(typeOf(from.client).toLowerCase())})</span>` : ""}`) +
       row("Came in through", from.route) +
       row("Answered by", `web task <span class="mono">${taskOf(l)}</span>, build ${BUILD}`) +
       row("Request ID", `${shortCopy(requestId(l))}<br><span class="muted">Every line the app logged for this request has it, in CloudWatch.</span>`));
@@ -2419,6 +2578,8 @@
   $("#mockTheme").onchange = render;
   // Version 71: the app's Reload reloads the page; here it takes the notice away, as the new page would be without it.
   $("#mockNewVersion").onchange = render;
+  // Version 72 (MON-73): months of request origins, or a build that began recording them today at 15:12.
+  $("#mockOrigin").onchange = () => { S.site = S.client = ""; render(); };
   $("#app").addEventListener("click", e => {
     if (e.target.id === "newVersionReload") { $("#mockNewVersion").checked = false; render(); }
   });
