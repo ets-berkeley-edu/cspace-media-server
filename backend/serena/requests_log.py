@@ -3,10 +3,10 @@ Past requests page; decided October 12, 2026, D100 to D113).
 
 The app logs one line per request: "served" (with the path, kind, cache hit or miss and whether a signed link was
 used) or "unserved" (with the reason and the path). Paths never carry the PDF link suffix or a query string, and no
-line holds an IP address, a signed link's uid or sig, or an email address. A report runs six fixed queries for one
+line holds an IP address, a signed link's uid or sig, or an email address. A report runs eight fixed queries for one
 museum over one range: the lines, newest first (at most MAX_LINES), served requests by day, unserved requests by day
-and reason, the most-requested paths, served requests by size (Richard, October 14, 2026), and served requests by
-cache, hit or miss (issue #96). A tally, for the
+and reason, the most-requested paths, served requests by size (Richard, October 14, 2026), served requests by
+cache, hit or miss (issue #96), and requests by referring site and by client (MON-73). A tally, for the
 worker's daily request counts (issue #96), runs two more: served requests by day and cache (hit or miss), and unserved
 requests by day and reason.
 
@@ -36,6 +36,7 @@ RANGES = {"1h": timedelta(hours=1), "24h": timedelta(hours=24), "7d": timedelta(
 DEFAULT_RANGE = "24h"
 MAX_LINES = 10_000  # the most a Logs Insights query returns (D107)
 TOP_PATHS = 10  # Most requested (issue #95)
+TOP_SITES = 10  # Top referring sites (MON-73): the rest are counted together as Other sites
 CACHE_SECONDS = 60.0  # D108: reloads within a minute don't start new queries
 FRESH_SECONDS = 10.0  # issue #100: Refresh reads the log again at most once per museum in this time
 WAIT_SECONDS = 30.0  # D108: past this, the queries are stopped and the admin is asked for a shorter range
@@ -56,6 +57,8 @@ class QueryKind(StrEnum):
     TOP_PATHS = "top_paths"
     SERVED_BY_SIZE = "served_by_size"
     SERVED_BY_CACHE = "served_by_cache"
+    SITES = "sites"  # MON-73
+    CLIENTS = "clients"  # MON-73
 
 
 class LogUnavailable(Exception):
@@ -76,6 +79,9 @@ class Line:
     cache: str  # hit or miss; "" when unserved
     signed: bool
     details: dict[str, str] = field(default_factory=dict)  # a cspace error's (MON-74); empty for any other line
+    # Where the request came from (MON-74, D318): referrer, client and route, as logged ("" for a referrer or client
+    # the request didn't send). None for a line logged before that build: not recorded, which isn't "none".
+    origin: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +89,33 @@ class Day:
     day: str  # YYYY-MM-DD, UTC
     served: int
     unserved: dict[str, int]  # by reason
+
+
+NONE = "(none)"  # a filter's value for requests that sent no referrer, or no User-Agent (MON-73)
+NOT_RECORDED = "(not recorded)"  # and for lines logged before Serena recorded where requests came from
+
+
+@dataclass
+class OriginCount:
+    """The range's requests from one referring site or one client (MON-73), served and unserved (by reason). `kind` is
+    "site" or "client"; "other" for the sites past the top TOP_SITES, counted together (`others` of them); "none" for
+    requests that sent none; "not_recorded" for lines logged before Serena recorded where requests came from."""
+    kind: str
+    key: str = ""  # the site or client family; "" for the other kinds
+    served: int = 0
+    unserved: dict[str, int] = field(default_factory=dict)
+    no_referrer: int = 0  # requests that sent no referrer (Requests by client); 0 when not recorded
+    others: int = 0
+
+    @property
+    def requests(self) -> int:
+        return self.served + sum(self.unserved.values())
+
+    def add(self, other: OriginCount) -> None:
+        self.served += other.served
+        self.no_referrer += other.no_referrer
+        for reason, n in other.unserved.items():
+            self.unserved[reason] = self.unserved.get(reason, 0) + n
 
 
 @dataclass
@@ -108,6 +141,8 @@ class Report:
     lines: list[Line]
     by_size: dict[str, int] = field(default_factory=dict)  # served requests; "" for a line logged without its size
     by_cache: dict[str, int] = field(default_factory=dict)  # served requests: hit or miss (issue #96)
+    sites: list[OriginCount] = field(default_factory=list)  # MON-73: the top sites, other, none, not recorded
+    clients: list[OriginCount] = field(default_factory=list)  # MON-73: most requests first, then none, not recorded
 
     @property
     def truncated(self) -> bool:
@@ -153,6 +188,14 @@ def query_text(kind: QueryKind, museum: str) -> str:
         return f'{base} | filter message = "served" | stats count(*) as requests by size'
     if kind is QueryKind.SERVED_BY_CACHE:
         return f'{base} | filter message = "served" | stats count(*) as requests by cache'
+    # MON-73: a line with a route was logged with its origin (every line since MON-74's build has one); a line without
+    # one is counted as not recorded. Serena logs "" for a referrer or client the request didn't send.
+    if kind is QueryKind.SITES:
+        return (f"{base} | stats count(*) as requests by referrer, message, reason, ispresent(route) as recorded "
+                f"| sort requests desc | limit {MAX_LINES}")
+    if kind is QueryKind.CLIENTS:
+        return (f"{base} | stats count(*) as requests by client, message, reason, ispresent(route) as recorded, "
+                f"isblank(referrer) as no_referrer | sort requests desc | limit {MAX_LINES}")
     return f"{base} | stats count(*) as requests by path | sort requests desc | limit {TOP_PATHS}"
 
 
@@ -181,7 +224,7 @@ def tallies(served: Iterable[Row], unserved: Iterable[Row]) -> dict[str, Tally]:
 
 
 class CloudWatchReader:
-    """Runs the six queries with CloudWatch Logs Insights, at the same time, and waits for them (D108)."""
+    """Runs the eight queries with CloudWatch Logs Insights, at the same time, and waits for them (D108)."""
 
     def __init__(self, client: Any, log_group: str, wait_seconds: float = WAIT_SECONDS, poll_seconds: float = 1.0,
                  sleep: Callable[[float], None] = time.sleep, monotonic: Callable[[], float] = time.monotonic):
@@ -252,7 +295,7 @@ class CloudWatchReader:
 
 
 class FileReader:
-    """Local development and tests (D109): the same six queries, in Python, over the JSON lines the app writes to
+    """Local development and tests (D109): the same eight queries, in Python, over the JSON lines the app writes to
     a file (and its one rotated copy, <file>.1)."""
 
     def __init__(self, path: str | Path):
@@ -311,7 +354,14 @@ class FileReader:
         paths: Counter[str] = Counter()
         sizes: Counter[str] = Counter()
         caches: Counter[str] = Counter()
+        sites: Counter[tuple[str, str, str, str]] = Counter()
+        clients: Counter[tuple[str, str, str, str, str]] = Counter()
         for at, entry in chosen:
+            recorded = "1" if entry.get("route") is not None else "0"  # Logs Insights' ispresent(route)
+            reason = _text(entry.get("reason"))
+            sites[(_text(entry.get("referrer")), entry["message"], reason, recorded)] += 1
+            no_referrer = "1" if not entry.get("referrer") else "0"  # isblank(referrer): missing or ""
+            clients[(_text(entry.get("client")), entry["message"], reason, recorded, no_referrer)] += 1
             day = f"{at.astimezone(UTC).date().isoformat()} 00:00:00.000"
             if entry["message"] == "served":
                 served[day] += 1
@@ -329,6 +379,11 @@ class FileReader:
                                   for path, n in sorted(paths.items(), key=lambda p: (-p[1], p[0]))[:TOP_PATHS]],
             QueryKind.SERVED_BY_SIZE: [{"size": size, "requests": str(n)} for size, n in sizes.items()],
             QueryKind.SERVED_BY_CACHE: [{"cache": cache, "requests": str(n)} for cache, n in caches.items()],
+            QueryKind.SITES: [{"referrer": site, "message": message, "reason": reason, "recorded": recorded,
+                               "requests": str(n)} for (site, message, reason, recorded), n in sites.items()],
+            QueryKind.CLIENTS: [{"client": client, "message": message, "reason": reason, "recorded": recorded,
+                                 "no_referrer": no_referrer, "requests": str(n)}
+                                for (client, message, reason, recorded, no_referrer), n in clients.items()],
         }
 
 
@@ -356,6 +411,62 @@ def _details(row: Row) -> dict[str, str]:
     return found
 
 
+def _origin(row: Row) -> dict[str, str] | None:
+    """A line's origin (MON-74): None when it was logged without one (before that build), which a route shows."""
+    if not row.get("route"):
+        return None
+    return {"referrer": row.get("referrer", ""), "client": row.get("client", ""), "route": row["route"]}
+
+
+def _true(value: str | None) -> bool:
+    return (value or "").lower() in ("1", "true")
+
+
+def _origin_counts(rows: Iterable[Row], field_name: str, kind: str) -> dict[tuple[str, str], OriginCount]:
+    """The SITES or CLIENTS query's rows (MON-73), added up by (kind, key): a site or client, "none", "not_recorded"."""
+    counts: dict[tuple[str, str], OriginCount] = {}
+    for row in rows:
+        key = row.get(field_name, "")
+        which = (kind, key) if _true(row.get("recorded")) and key else (
+            ("none", "") if _true(row.get("recorded")) else ("not_recorded", ""))
+        count = counts.setdefault(which, OriginCount(kind=which[0], key=which[1]))
+        n = int(row.get("requests", "0"))
+        if row.get("message") == "served":
+            count.served += n
+        else:
+            reason = row.get("reason", "")
+            count.unserved[reason] = count.unserved.get(reason, 0) + n
+        if which[0] != "not_recorded" and _true(row.get("no_referrer")):
+            count.no_referrer += n
+    return counts
+
+
+def _by_requests(counts: Iterable[OriginCount]) -> list[OriginCount]:
+    return sorted(counts, key=lambda c: (-c.requests, c.key))
+
+
+def top_sites(rows: Iterable[Row]) -> list[OriginCount]:
+    """Top referring sites (MON-73): the TOP_SITES sites with the most requests, then the rest as one "other", then
+    requests that sent none, then those not recorded."""
+    counts = _origin_counts(rows, "referrer", "site")
+    named = _by_requests(c for c in counts.values() if c.kind == "site")
+    shown = named[:TOP_SITES]
+    if rest := named[TOP_SITES:]:
+        other = OriginCount(kind="other", others=len(rest))
+        for count in rest:
+            other.add(count)
+        shown.append(other)
+    return shown + [counts[k] for k in (("none", ""), ("not_recorded", "")) if k in counts]
+
+
+def by_client(rows: Iterable[Row]) -> list[OriginCount]:
+    """Requests by client (MON-73): each family, most requests first, then requests with no User-Agent, then those not
+    recorded."""
+    counts = _origin_counts(rows, "client", "client")
+    return (_by_requests(c for c in counts.values() if c.kind == "client")
+            + [counts[k] for k in (("none", ""), ("not_recorded", "")) if k in counts])
+
+
 def build(museum: str, range_: str, start: datetime, end: datetime, rows: dict[QueryKind, list[Row]]) -> Report:
     days: dict[str, tuple[int, dict[str, int]]] = {}
     for row in rows[QueryKind.SERVED_BY_DAY]:
@@ -371,7 +482,8 @@ def build(museum: str, range_: str, start: datetime, end: datetime, rows: dict[Q
     lines = [Line(
         at=row.get("time", ""), outcome=row.get("message", ""), reason=row.get("reason", ""),
         path=row.get("path", ""), kind=row.get("kind", ""), cache=row.get("cache", ""),
-        signed=row.get("signed", "").lower() in ("true", "1"), details=_details(row)) for row in rows[QueryKind.LINES]]
+        signed=row.get("signed", "").lower() in ("true", "1"), details=_details(row), origin=_origin(row))
+        for row in rows[QueryKind.LINES]]
     return Report(
         museum=museum, range=range_, start=start, end=end,
         days=[Day(day, served, dict(sorted(unserved.items()))) for day, (served, unserved) in sorted(days.items(),
@@ -381,7 +493,9 @@ def build(museum: str, range_: str, start: datetime, end: datetime, rows: dict[Q
         lines=lines,
         by_size={row.get("size", ""): int(row.get("requests", "0")) for row in rows.get(QueryKind.SERVED_BY_SIZE, [])},
         by_cache={row.get("cache", ""): int(row.get("requests", "0"))
-                  for row in rows.get(QueryKind.SERVED_BY_CACHE, [])})
+                  for row in rows.get(QueryKind.SERVED_BY_CACHE, [])},
+        sites=top_sites(rows.get(QueryKind.SITES, [])),
+        clients=by_client(rows.get(QueryKind.CLIENTS, [])))
 
 
 class FreshReads:
@@ -440,11 +554,24 @@ class Requests:
         return report, wait
 
 
-def lines_matching(report: Report, outcome: str | None, reason: str | None) -> Iterable[Line]:
-    """The lines a filter on the page shows (D113): by outcome (served or unserved) and by reason."""
+def origin_value(line: Line, field_name: str) -> str:
+    """A line's referrer or client as a filter names it (MON-73): the value, NONE or NOT_RECORDED."""
+    if line.origin is None:
+        return NOT_RECORDED
+    return line.origin.get(field_name) or NONE
+
+
+def lines_matching(report: Report, outcome: str | None, reason: str | None, site: str | None = None,
+                   client: str | None = None) -> Iterable[Line]:
+    """The lines a filter on the page shows (D113): by outcome (served or unserved), by reason, and by referring site
+    and client (MON-73)."""
     for line in report.lines:
         if outcome and line.outcome != outcome:
             continue
         if reason and line.reason != reason:
+            continue
+        if site and origin_value(line, "referrer") != site:
+            continue
+        if client and origin_value(line, "client") != client:
             continue
         yield line

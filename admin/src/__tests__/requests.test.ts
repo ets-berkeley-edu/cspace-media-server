@@ -87,6 +87,84 @@ describe('the Past requests page', () => {
     wrapper.unmount()
   })
 
+  // MON-73: where the range's requests came from. Sample sites only.
+  const ORIGINS = {
+    ...REPORT,
+    sites: [
+      {kind: 'site', key: 'https://portal.example.edu', requests: 2, served: 1, unserved: {not_listed: 1},
+        unserved_total: 1},
+      {kind: 'other', sites: 3, requests: 3, served: 3, unserved: {}, unserved_total: 0},
+      {kind: 'none', requests: 1, served: 0, unserved: {too_large: 1}, unserved_total: 1},
+      {kind: 'not_recorded', requests: 1, served: 1, unserved: {}, unserved_total: 0}
+    ],
+    clients: [
+      {kind: 'client', key: 'Chrome', type: 'browser', requests: 2, served: 1, unserved: {not_listed: 1},
+        unserved_total: 1, no_referrer: 0},
+      {kind: 'client', key: 'Googlebot', type: 'crawler', requests: 1, served: 0, unserved: {too_large: 1},
+        unserved_total: 1, no_referrer: 1},
+      {kind: 'not_recorded', requests: 1, served: 1, unserved: {}, unserved_total: 0, no_referrer: 0}
+    ],
+    lines: [
+      {...line('2026-10-12T17:00:00.000+00:00', 'served'), origin: null},
+      {...line('2026-10-12T17:01:00.000+00:00', 'unserved', 'not_listed', 2),
+        origin: {referrer: 'https://portal.example.edu', client: 'Chrome', route: 'direct'}},
+      {...line('2026-10-12T17:02:00.000+00:00', 'served'),
+        origin: {referrer: 'https://portal.example.edu', client: 'Chrome', route: 'apache'}},
+      {...line('2026-10-12T17:03:00.000+00:00', 'unserved', 'too_large', 3),
+        origin: {referrer: '', client: 'Googlebot', route: 'direct'}}
+    ]
+  }
+
+  it('shows the top referring sites and the requests by client, as text (MON-73)', async () => {
+    fakeApi({'GET /museums/pahma/requests?range=24h': {body: ORIGINS}})
+    const wrapper = await open()
+    await flushPromises()
+    const rows = (id: string) => wrapper.findAll(`${id} tbody tr`).map(r => r.findAll('td').map(c => c.text()))
+    expect(rows('#requests-sites-table')).toEqual([
+      ['portal.example.edu', '2', '1', '1', 'not listed 1'],
+      ['Other sites (3)', '3', '3', '0', ''],
+      ['No referring site', '1', '0', '1', 'too large 1'],
+      ['Not recorded', '1', '1', '0', '']])
+    expect(wrapper.find('#requests-sites-table [title="https://portal.example.edu"]').exists()).toBe(true)
+    expect(wrapper.find('#requests-sites a').exists()).toBe(false) // never a link: the sender sets it
+    expect(rows('#requests-clients-table')).toEqual([
+      ['Chrome', 'Browser', '2', '1', '1', '0'],
+      ['Googlebot', 'Crawler', '1', '0', '1', '1'],
+      ['Not recorded', '', '1', '1', '0', '']])
+    expect(wrapper.find('#requests-clients-table tbody tr td:nth-child(5)').attributes('title')).toBe('not listed 1')
+    // The From column: the site and the client under it; a line logged before MON-74 is not recorded.
+    const from = wrapper.findAll('#requests-table tbody tr').map(r => r.findAll('td').at(-1)?.text())
+    expect(from).toEqual(['no referring siteGooglebot', 'portal.example.eduChrome', 'portal.example.eduChrome',
+      'not recorded'])
+    wrapper.unmount()
+  })
+
+  it('filters the lines by referring site and client, and exports what it shows (MON-73)', async () => {
+    fakeApi({'GET /museums/pahma/requests?range=24h': {body: ORIGINS}})
+    const wrapper = await open()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {site: string, client: string, sitesShown: {value: string, title: string}[],
+      clientsShown: {value: string, title: string}[]}
+    expect(vm.sitesShown.map(c => c.title)).toEqual(['Any', 'https://portal.example.edu', 'No referring site',
+      'Not recorded'])
+    expect(vm.clientsShown.map(c => c.value)).toEqual(['', 'Chrome', 'Googlebot', '(not recorded)'])
+    const times = () => wrapper.findAll('#requests-table tbody tr').map(row => row.find('td').text())
+    vm.site = '(none)'
+    await flushPromises()
+    expect(times()).toEqual(['2026-10-12 17:03:00 UTC'])
+    vm.site = 'https://portal.example.edu'
+    vm.client = 'Chrome'
+    await flushPromises()
+    expect(times()).toEqual(['2026-10-12 17:02:00 UTC', '2026-10-12 17:01:00 UTC'])
+    expect(wrapper.find('#export-requests').attributes('href')).toBe('/admin/v1/museums/pahma/requests/export.csv?'
+      + 'range=24h&site=https%3A%2F%2Fportal.example.edu&client=Chrome')
+    vm.site = ''
+    vm.client = '(not recorded)'
+    await flushPromises()
+    expect(times()).toEqual(['2026-10-12 17:00:00 UTC'])
+    wrapper.unmount()
+  })
+
   it('goes back to the first page for a new range or filter, and keeps it for a Refresh (MON-75)', async () => {
     const many = Array.from({length: 30}, (_, i) =>
       line(`2026-10-12T17:${String(i).padStart(2, '0')}:00.000+00:00`, 'unserved', 'cspace_error', i))

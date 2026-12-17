@@ -79,6 +79,18 @@ def client(headers: Mapping[str, str]) -> str:
     return "other"
 
 
+# The kind of client each family is, for the Past requests page's Requests by client (MON-73). A family not here
+# ("other") is "other"; no User-Agent at all ("") is "none".
+CLIENT_TYPES = {"Googlebot": "crawler", "Bingbot": "crawler", "Applebot": "crawler", "another crawler": "crawler",
+                "a script (curl)": "script", "a script (Wget)": "script", "a script (Python)": "script",
+                "Edge": "browser", "Opera": "browser", "Firefox": "browser", "Chrome": "browser", "Safari": "browser"}
+
+
+def client_type(family: str) -> str:
+    """"browser", "crawler", "script", "other" or "none" (no User-Agent) for a `client` family."""
+    return CLIENT_TYPES.get(family, "other" if family else "none")
+
+
 def route(headers: Mapping[str, str]) -> str:
     return "apache" if "x-forwarded-host" in headers or "x-forwarded-server" in headers else "direct"
 

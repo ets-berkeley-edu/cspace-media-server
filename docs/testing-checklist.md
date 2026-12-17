@@ -5246,3 +5246,83 @@ deploy that changes something in `admin/`.
   page was loaded. Reload the page to use the version Serena serves now. Anything you haven't saved will be lost.",
   with **Reload**. While the deploy is still replacing the web tasks, the line may come and go.
 - [ ] **5. Reload.** Click **Reload**. Expected: the same page loads again, still signed in, without the line.
+
+## 91. Where Past requests come from: top referring sites and requests by client, locally, then on ucb-qa (15 minutes locally, 15 on ucb-qa; before merging the pull request, then after the next deploy; MON-73)
+
+What it checks: Past requests shows where the range's requests came from (design: Admin web app, The Past requests
+page, Where requests come from; mockup version 72): **Top referring sites** and **Requests by client** cards below By
+day and Most requested, a **From** column in the table, **Referring site** and **Client** filters, and the three origin
+columns in the CSV export. The unit tests (`backend/tests/test_requests_log.py`, `admin/src/__tests__/requests.test.ts`)
+check each piece with the local stand-in for Logs Insights; only a deployed environment runs the two new Logs Insights
+queries (`ispresent(route)`, `isblank(referrer)`), so steps 7 and 8 matter most.
+
+On the local stack, from this pull request's branch (see "Testing a pull request locally" above), after
+`./serena etl pahma`, signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/:
+
+- [ ] **1. Requests from a few places.** Take the Blob CSID (`<blob>`) of the image whose URL `./serena etl pahma`
+  printed. Ask for its Thumbnail as a browser on a portal, as a browser on another site, as a crawler, and as a script,
+  and for a Blob nobody has, from the portal:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -H 'Referer: https://portal.example.edu/search?q=findme' -A 'Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/131.0 Safari/537.36' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Thumbnail/content
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -H 'Referer: https://collections.example.org/item/1' -A 'Mozilla/5.0 (Macintosh; rv:133.0) Gecko/20100101 Firefox/133.0' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Thumbnail/content
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -A 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Thumbnail/content
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8300/pahma/imageserver/blobs/<blob>/derivatives/Thumbnail/content
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' -H 'Referer: https://portal.example.edu/' -A 'Mozilla/5.0 Chrome/131.0' http://localhost:8300/pahma/imageserver/blobs/00000000-0000-4000-8000-000000000000/derivatives/Medium/content
+  ```
+
+  Expected: `302` for each (the first four served, the last the unavailable image).
+- [ ] **2. Top referring sites.** In **Past requests**, **Last hour** (Refresh if the requests aren't there yet).
+  Expected: below By day and Most requested, **Top referring sites** lists `portal.example.edu` with 2 requests (1
+  served, 1 unserved, "not listed 1"), `collections.example.org` with 1, and **No referring site** with 2 (the
+  crawler and the script), each count higher by any requests of your own in the last hour. Hovering over
+  `portal.example.edu` shows
+  `https://portal.example.edu`; no site is a link; no `/search` or `findme` anywhere. The note under the table says
+  these are requests that reached Serena, not page views.
+- [ ] **3. Requests by client.** Expected, beside it (or below it, on a narrow window): **Chrome** (Browser) with 2
+  requests, 0 with no referring site; **Firefox** (Browser) 1; **Googlebot** (Crawler) 1, 1 with no referring site;
+  **a script (curl)** (Script) 1, 1 with no referring site. Hovering over Chrome's Unserved count (1)
+  shows "not listed 1". The Requests column of each card adds up to the Served and Unserved totals at the top.
+- [ ] **4. The From column and the filters.** Expected: the table's **From** column shows each request's site (or "no
+  referring site") with its client under it. Choose **Referring site** `https://portal.example.edu`. Expected: only
+  the portal's two requests, and the address has `site=https%3A%2F%2Fportal.example.edu`. Choose **Client**
+  `Chrome` too: the same two. Choose **Referring site** "No referring site" and **Client** "Any": the other requests.
+  Then choose **Last 24 hours**. Expected: both filters back to "Any", the table on page 1.
+- [ ] **5. The export.** Choose **Referring site** `https://portal.example.edu` again and click **Export CSV**.
+  Expected: a file with the columns time (UTC), outcome, reason, path, kind, cache, signed link, referring site,
+  client, route; two rows (the served Thumbnail and the unserved Medium), each with `https://portal.example.edu`,
+  `Chrome` and `direct`. With no filter, the crawler's row has an empty referring site and `Googlebot`.
+- [ ] **6. Nothing personal in the log.** As in section 85 step 6:
+
+  ```bash
+  ./serena logs web 2>&1 | grep -cE 'findme|Gecko/20100101'
+  ```
+
+  Expected: `0` (press Ctrl-C if it waits).
+
+On ucb-qa, after the deploy that brings this pull request, signed in to PAHMA:
+
+- [ ] **7. The new queries in Logs Insights.** Open **Past requests**, **Last 24 hours**, then **Last 7 days**.
+  Expected: each loads without an error (a failed query would say "A query of the log ended failed…"); **Top referring
+  sites** lists the QA portals' hosts (for example `portal-qa.hearstmuseum.berkeley.edu`) and **No referring site**;
+  **Requests by client** lists browsers and, most likely, crawlers or scripts, with types. In each card, the Requests
+  column adds up to the Served and Unserved totals at the top. If it doesn't, the difference is probably how Logs
+  Insights groups a line without a `referrer` or `client` field: note both totals.
+- [ ] **8. Not recorded.** If the range reaches back before MON-74's deploy to QA (December 11, 2026, 07:29 UTC), each
+  card ends with **Not recorded**, and those requests' From says "not recorded"; choosing **Client** "Not recorded"
+  lists only them. If the range doesn't reach back that far, note that, and that every line has an origin.
+- [ ] **9. A request of your own.** From a QA portal's page, open an image as in section 85 step 7, then Refresh
+  Past requests (**Last hour**). Expected: the portal's host in Top referring sites and in that request's From, with
+  your browser's family under it.

@@ -1709,13 +1709,15 @@ their hashed names, with no CDN (D296).
     included, D311). Whatever arrives is logged: a browser may send no `Referer`, or only its origin. In QA and
     production the webapps load balancer redirects rather than an Apache host proxying, and the browser keeps its
     `Referer` across the redirect (testing checklist section 85, December 11, 2026); where an Apache host proxies,
-    whether it passes the `Referer` on is still to check. The referring sites are logged
-    for the cspace error dialog now; a summary of them over time is MON-73.
+    whether it passes the `Referer` on is still to check. The page shows them in totals for the range and on each line
+    (see Where requests come from, below); keeping them past the log's 30 days, with the daily request counts, is
+    still to come (MON-73).
   - **Layout** (D105). At the top, the range's totals: "Served", with the served requests by size, smallest to largest
     ("by size: Thumbnail 9 · Medium 4 · original 1"; Richard, October 14, 2026), and "Unserved", with its reasons;
-    then counts by day (served; unserved by reason) and the 10 most-requested paths; below, a table of lines, newest
-    first, sorted by a column's name and paged like the other tables, filtered by outcome and by reason; a new range,
-    outcome or reason starts the table on its first page, and a Refresh keeps the page (MON-75, December 11, 2026). Times are
+    then counts by day (served; unserved by reason) and the 10 most-requested paths; then Top referring sites and
+    Requests by client (MON-73); below, a table of lines, newest first, sorted by a column's name and paged like the
+    other tables, filtered by outcome, by reason, and by referring site and client; a new range, outcome, reason, site
+    or client starts the table on its first page, and a Refresh keeps the page (MON-75, December 11, 2026). Times are
     UTC. A Blob CSID (in the table and the most-requested list) reads as text until hovered or focused, then as a link
     that opens that size of the file in a dialog, with the request's outcome, "Media look up" (on that path) and
     "Dismiss"; a path whose CSID isn't one CollectionSpace makes stays text (D145).
@@ -1749,11 +1751,31 @@ their hashed names, with no CDN (D296).
       derivatives, which CollectionSpace staff can usually make again). A read, like Media look up, so not audited;
       each web task allows one check per file every 10 seconds (429 inside that), and CollectionSpace unreachable is a
       503 that says so.
+  - **Where requests come from** (decided December 16, 2026, MON-73; mockup version 72). From each line's `referrer`,
+    `client` and `route` (D318), for the range:
+    - **Top referring sites**: the 10 sites with the most requests, then the rest counted together as Other sites
+      (with how many), then No referring site (none sent) and Not recorded, each with its requests, served, unserved
+      and unserved by reason. A site is shown as text, without `https://` (its whole origin on hover), never as a link,
+      since the sender sets it.
+    - **Requests by client**: each client family, most requests first, with its type (browser, crawler, script,
+      other, or none for no `User-Agent`; the types are Serena's, `request_origin.CLIENT_TYPES`), served, unserved
+      (its reasons on hover), and how many of its requests sent no referrer, so crawlers and scripts can be told from
+      browsers; then No User-Agent and Not recorded.
+    - **The table** has a From column (the site, and the client under it) and Referring site and Client filters (in
+      the address, `site=` and `client=`; a site or client, `(none)` or `(not recorded)`), which a new range clears.
+    - **Not recorded.** A line logged before MON-74's build has no origin; it's counted and shown as Not recorded,
+      never as none. A line has its origin when it has a `route`, which every line since that build has (a request
+      always comes in by one route), while a referrer or client the request didn't send is logged as "".
+    - **Privacy.** Host and client family only, as logged: the page still holds no personal data, so reading it stays
+      unaudited (D111). The counts are of requests that reached Serena, not page views: a browser that already has
+      the file doesn't ask again, and the page says so.
   - **Range** (D106). The last hour, 24 hours or 7 days; 24 hours to start.
   - **More than 10,000 lines** (D107). A Logs Insights query returns at most 10,000 rows: the table lists the newest
     10,000 and says so; the counts and the most-requested paths cover every request.
-  - **Queries** (D108). The admin API runs six fixed queries (lines, with a cspace error's details and the log stream (D319), served by day, unserved by day and reason, most
-    requested, served by size, from the "served" line's size, and served by cache, hit or miss, issue #96) with CloudWatch Logs Insights on the app's log group, at the same time, and waits for them, polling
+  - **Queries** (D108). The admin API runs eight fixed queries (lines, with a cspace error's details and the log stream (D319), served by day, unserved by day and reason, most
+    requested, served by size, from the "served" line's size, served by cache, hit or miss, issue #96, and requests
+    by referrer and by client, each with its outcome and reason and whether the line has a route, the client's also
+    whether it sent no referrer, MON-73) with CloudWatch Logs Insights on the app's log group, at the same time, and waits for them, polling
     every second, for up to 30 seconds; past that it stops them and asks the admin for a shorter range (504). Each
     report is kept a minute per museum and range, so reloads don't start new queries. The page shows a spinner while
     it waits. Logs Insights can't limit a query to one museum: every query filters on the signed-in museum, which comes
@@ -1763,19 +1785,21 @@ their hashed names, with no CDN (D296).
     when Serena read the log for the numbers shown (`read_at`: up to a minute ago, as above), and Refresh reads it
     again now for the whole page: `fresh=1` on `GET …/requests` and `GET …/requests/counts` skips the kept answer and
     replaces it (the counts' stored days don't change). While it reads, the numbers stay and "Reading the log…" with
-    a spinner takes the time's place. To keep repeated clicks from flooding Logs Insights (six queries a report, two
+    a spinner takes the time's place. To keep repeated clicks from flooding Logs Insights (eight queries a report, two
     for the counts), each web task allows one fresh read per museum every 10 seconds; inside that, it returns the
     kept answer with `try_again_in` (whole seconds), and the page says "Read again less than 10 seconds ago, so Serena
     gave the same numbers. Try again in <n> seconds." The limit, like the minute, is kept in each task's memory, so
     with two web tasks a museum gets at most two fresh reads every 10 seconds. A request still needs up to about a
     minute to be searchable in Logs Insights, whatever Refresh does. The page doesn't poll.
   - **Locally** (D109). With `SERENA_LOG_FILE` (allowed only with a local DynamoDB endpoint), the app also writes its
-    log lines to that file (20 MB and one rotated copy), and the admin API runs the same six queries in Python over
+    log lines to that file (20 MB and one rotated copy), and the admin API runs the same eight queries in Python over
     it, in place of CloudWatch. Tests use the same stand-in; a separate test checks the Logs Insights query text.
   - **Who** (D111). Any admin of the museum; reading the page isn't audited (it holds no personal data).
-  - **CSV export** (D112, D113). "Export CSV" saves the lines matching the page's range and filters (at most
-    10,000), newest first (time, outcome, reason, path, kind, cache, signed link), formula-safe like the audit log's
-    export: `serena-requests-<museum>-<date>.csv`.
+  - **CSV export** (D112, D113). "Export CSV" saves the lines matching the page's range and filters (outcome,
+    reason, and since MON-73 site and client; at most 10,000), newest first (time, outcome, reason, path, kind, cache,
+    signed link, and since MON-73 referring site, client and route: blank when the request sent none, "not recorded"
+    for a line logged before MON-74's build), formula-safe like the audit log's export:
+    `serena-requests-<museum>-<date>.csv`.
   - **Daily request counts** (decided October 26, 2026, issue #96). The log is kept only 30 days, so for counts over
     weeks, months and years the worker counts each museum's requests per UTC day and keeps them in the Request counts
     table for good: served requests that were cache hits (answered from the cache) and misses (fetched from
@@ -2408,9 +2432,10 @@ The F numbers follow the team's list of follow-ups.
 - **The Media record behind a Blob.** Confirm against a real museum's CollectionSpace how the recall form finds the
   Media record whose `blobCsid` is a given Blob CSID (a search on the Media service), and whether CollectionSpace makes
   a thumbnail for a PDF.
-- **Past requests page queries in AWS.** The Logs Insights query text is tested only as text: run the six queries
+- **Past requests page queries in AWS.** The Logs Insights query text is tested only as text: run the eight queries
   against the QA environment's log group before production, to confirm the JSON fields (`message`, `logger`, `size`,
-  `museum`) and `datefloor` behave as expected.
+  `museum`, `referrer`, `client`, `route`), `datefloor`, `ispresent` and `isblank` behave as expected (MON-73 added
+  the last two; testing checklist section for MON-73).
 - **The ETL's schedule.** Since CSW-1029 (October 2026) the ETL job starts at 21:01 server time, not 03:01. In QA,
   PAHMA's ETL list for 2026-11-09 arrived at 22:02 Pacific, which fits a Pacific clock. To confirm with the ETL
   team for production: the server's clock, and whether a later museum's refresh can start after midnight Pacific,

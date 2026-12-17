@@ -118,6 +118,7 @@
           </v-card-text>
         </v-card>
       </div>
+      <RequestOrigins :sites="report.sites || []" :clients="report.clients || []" />
     </template>
     <!-- Kept mounted across ranges: it reads the daily counts, not the range (issue #96). -->
     <CacheCounts v-show="report && !loading" ref="cacheCounts" :museum="museum" />
@@ -150,11 +151,28 @@
           :disabled="outcome === 'served'"
           style="max-width: 260px"
         />
+        <!-- MON-73: the range's referring sites and clients, most requests first, then none and not recorded. -->
+        <v-select
+          id="request-site"
+          v-model="site"
+          :items="sitesShown"
+          label="Referring site"
+          hide-details
+          style="max-width: 300px"
+        />
+        <v-select
+          id="request-client"
+          v-model="client"
+          :items="clientsShown"
+          label="Client"
+          hide-details
+          style="max-width: 240px"
+        />
         <v-spacer />
         <v-btn
           id="export-requests"
           variant="outlined"
-          :href="api.requestsExportUrl(museum, range, outcome, reason)"
+          :href="api.requestsExportUrl(museum, range, outcome, reason, site, client)"
           download
         >
           Export CSV
@@ -198,6 +216,15 @@
         <template #[`item.size`]="{item}"><SizeName :size="sizeOf(item.path)" :sizes="report.sizes" /></template>
         <template #[`item.kind`]="{item}">{{ item.kind ? kindWord(item.kind) : '' }}</template>
         <template #[`item.signed`]="{item}">{{ item.signed ? 'yes' : '' }}</template>
+        <!-- Where the request came from (MON-73): the referring site, as text, and the client under it. -->
+        <template #[`item.from`]="{item}">
+          <span v-if="!item.origin" class="text-medium-emphasis">not recorded</span>
+          <template v-else>
+            <span v-if="item.origin.referrer" :title="item.origin.referrer">{{ siteText(item.origin.referrer) }}</span>
+            <span v-else class="text-medium-emphasis">no referring site</span>
+            <div class="text-medium-emphasis">{{ item.origin.client || 'no User-Agent' }}</div>
+          </template>
+        </template>
       </v-data-table>
     </template>
     <FileDialog :file="file" @close="file = null" />
@@ -226,10 +253,14 @@ import CspaceErrorDialog from '@/components/CspaceErrorDialog.vue'
 import FileLink from '@/components/FileLink.vue'
 import ColumnHeader from '@/components/ColumnHeader.vue'
 import LoadError from '@/components/LoadError.vue'
+import RequestOrigins from '@/components/RequestOrigins.vue'
 import RequestPath from '@/components/RequestPath.vue'
 import SizeName from '@/components/SizeName.vue'
 import WhenText from '@/components/WhenText.vue'
-import {PAGE_SIZES, REQUEST_RANGES, blobOfPath, blobPathOf, kindWord, mediaPathOf, reasonOf, sizeRank, when} from '@/words'
+import {
+  NONE, NOT_RECORDED, PAGE_SIZES, REQUEST_RANGES, blobOfPath, blobPathOf, kindWord, mediaPathOf, originValue, reasonOf,
+  siteText, sizeRank, when
+} from '@/words'
 import {useQueryValue, useTableState} from '@/tableState'
 
 const OUTCOMES = [{value: '', title: 'All'}, {value: 'served', title: 'Served'}, {value: 'unserved', title: 'Unserved'}]
@@ -244,6 +275,7 @@ const HEADERS = [
   {title: 'Size', key: 'size', help: SIZE_HELP},
   {title: 'Kind', key: 'kind', help: 'The file\'s kind, from the ETL list: blank only when Serena doesn\'t know the file.'},
   {title: 'Cache', key: 'cache', help: 'Hit: served from Serena\'s cached copy. Miss: fetched from CollectionSpace just then, and cached.'},
+  {title: 'From', key: 'from', help: 'The referring site (its scheme and host) and the client, as the request gave them. Not recorded: logged before Serena recorded where requests come from.'},
   {title: 'Signed link', key: 'signed', help: 'Yes: a restricted file served on a portal\'s signed link.'}
 ]
 
@@ -256,11 +288,15 @@ const museum = computed(() => ownMuseum)
 const range = useQueryValue<RequestRange>('range', '24h', ['1h', '24h', '7d'])
 const outcome = useQueryValue<string>('outcome', '')
 const reason = useQueryValue<string>('reason', '')
+const site = useQueryValue<string>('site', '') // MON-73: a site, "(none)" or "(not recorded)"
+const client = useQueryValue<string>('client', '')
 const report = ref<RequestsReport | null>(null)
 // The Signed link column only where a request can have one: a museum with signed access, Cinefiles (October 14, 2026).
 // The Size column sorts by size, smallest to largest, then any other name (Richard, October 14, 2026).
+// From sorts by the referring site, then the client; none, then not recorded, after every site (MON-73).
 const headers = computed(() => HEADERS.filter(h => h.key !== 'signed' || report.value?.signed_links).map(h => h.key === 'size'
-  ? {...h, value: (line: RequestLine) => sizeKey(line.path)} : h))
+  ? {...h, value: (line: RequestLine) => sizeKey(line.path)}
+  : h.key === 'from' ? {...h, value: (line: RequestLine) => fromKey(line)} : h))
 const loading = ref(false)
 const error = ref('')
 const file = ref<ShownFile | null>(null)
@@ -288,6 +324,11 @@ function openPath(path: string, line?: RequestLine) {
 /** A path's size: the name asked for, or '' for a path that isn't a Blob or Media path. */
 function sizeOf(path: string): string {
   return blobPathOf(path)?.size || mediaPathOf(path)?.size || ''
+}
+
+function fromKey(line: RequestLine): string {
+  const rank = (value: string) => value === NOT_RECORDED ? `2 ${value}` : value === NONE ? `1 ${value}` : `0 ${value}`
+  return `${rank(originValue(line.origin, 'referrer'))} ${rank(originValue(line.origin, 'client'))}`
 }
 
 function sizeKey(path: string): string {
@@ -318,8 +359,26 @@ const reasons = computed(() => {
   return [{value: '', title: 'Any'}, ...[...found].sort().map(r => ({value: r, title: reasonOf(r)}))]
 })
 
+// The Referring site and Client filters' choices (MON-73): the lines' values, most lines first, then none and not
+// recorded.
+function originChoices(field: 'referrer' | 'client', none: string) {
+  const counts: Record<string, number> = {}
+  for (const line of report.value?.lines || []) {
+    const value = originValue(line.origin, field)
+    counts[value] = (counts[value] || 0) + 1
+  }
+  const order = (value: string) => value === NOT_RECORDED ? 2 : value === NONE ? 1 : 0
+  return [{value: '', title: 'Any'}, ...Object.entries(counts)
+    .sort((a, b) => order(a[0]) - order(b[0]) || b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([value]) => ({value, title: value === NOT_RECORDED ? 'Not recorded' : value === NONE ? none : value}))]
+}
+const sitesShown = computed(() => originChoices('referrer', 'No referring site'))
+const clientsShown = computed(() => originChoices('client', 'No User-Agent'))
+
 const shown = computed<RequestLine[]>(() => (report.value?.lines || []).filter(line =>
-  (!outcome.value || line.outcome === outcome.value) && (!reason.value || line.reason === reason.value)))
+  (!outcome.value || line.outcome === outcome.value) && (!reason.value || line.reason === reason.value)
+  && (!site.value || originValue(line.origin, 'referrer') === site.value)
+  && (!client.value || originValue(line.origin, 'client') === client.value)))
 
 watch(outcome, value => {
   if (value === 'served') {
@@ -329,7 +388,7 @@ watch(outcome, value => {
 
 // New lines to page through start on the first page (MON-75): a page kept from another range or filter could be past
 // the end, showing none. The page in the address on first load stays, and so does a Refresh's.
-watch([museum, range, outcome, reason], () => {
+watch([museum, range, outcome, reason, site, client], () => {
   table.page = 1
 })
 
@@ -345,6 +404,8 @@ watch([museum, range], async ([m, r], before) => {
   tryAgainIn.value = null
   if (before?.[1] !== undefined) {
     reason.value = '' // a new range has its own reasons; the address's, on first load, stays
+    site.value = '' // and its own sites and clients (MON-73)
+    client.value = ''
   }
   try {
     report.value = await api.requests(m, r)

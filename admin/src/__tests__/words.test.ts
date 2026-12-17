@@ -1,5 +1,7 @@
 import {describe, expect, it} from 'vitest'
-import {FAR_PAST_TIMES, kindPlural, kindWord, middlePath, refusalWhy, stateSince, timesOver, timesText} from '@/words'
+import {
+  FAR_PAST_TIMES, kindPlural, kindWord, middlePath, originValue, refusalWhy, siteText, stateSince, timesOver, timesText
+} from '@/words'
 
 describe('how the app names kinds and paths', () => {
   it('names a kind by its word, and "file" when the kind is not known (D151)', () => {
@@ -100,5 +102,16 @@ describe('why Media look up\'s verdict refuses (issue #208)', () => {
   it('has none for a reason with a verdict of its own', () => {
     expect(refusalWhy('recalled', 'image', 'public', null)).toBeNull()
     expect(refusalWhy('media_deleted', 'image', 'public', null)).toBeNull()
+  })
+})
+
+describe('where a request came from (MON-73)', () => {
+  it('shows a site without https://, and names none and not recorded', () => {
+    expect(siteText('https://portal.example.edu')).toBe('portal.example.edu')
+    expect(siteText('http://portal.example.edu:8080')).toBe('http://portal.example.edu:8080')
+    expect(originValue({referrer: '', client: 'Chrome'}, 'referrer')).toBe('(none)')
+    expect(originValue({referrer: '', client: 'Chrome'}, 'client')).toBe('Chrome')
+    expect(originValue(null, 'client')).toBe('(not recorded)')
+    expect(originValue(undefined, 'referrer')).toBe('(not recorded)')
   })
 })
