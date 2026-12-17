@@ -5116,7 +5116,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: the same results, with seven alarms in the widget (`serena-prod-cspace-errors` too), and the link ending
   in `serena-prod`.
 
-## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81; steps 9 to 14 done on ucb-qa, 15 on ucb-prod and 16 on the QA portal December 16, 2026; 17 open)
+## 89. The placeholder image from a Media record, a Blob or an upload (20 minutes locally before merging; then 30 on ucb-qa and 15 on ucb-prod; MON-81; steps 9 to 14 done on ucb-qa, 15 on ucb-prod and 16 on the QA portal December 16, 2026, 17 on ucb-prod December 17)
 
 What it checks: decisions D329 to D333 of December 16, 2026. On Settings, an admin chooses where the museum's
 placeholder image comes from: a Media record, a Blob, or an image they upload. One is in use at a time. A source that
@@ -5194,7 +5194,11 @@ the VPN. "The picture" is now QA's URL for `59a733dd-d641-4e1a-8552`, in each of
   Expected: 1 passed. (December 16, 2026: every size was 033's again, byte for byte, and T122 passed at 0c0dfbc. The
   uploaded picture from step 9 wasn't put back, so QA stays on 033's Media record.)
 
-**On ucb-prod, after the production deploy.** Sign in to production's admin app, for PAHMA.
+**On ucb-prod, after the production deploy.** Sign in to production's admin app, for PAHMA. (December 16, 2026: the
+Deploy workflow for `ucb-prod` at 0c0dfbc, the commit QA had. Its plan replaced the web and worker task definitions for
+the new image, updated both services, and added one statement to the web role's policy, `UploadedPlaceholders`, for
+`placeholder/*` in PAHMA's bucket only. Approved and applied at 00:34 UTC on December 17: 2 added, 3 changed,
+2 destroyed, with no errors in the plan's or the apply's log.)
 
 - [x] **15. PAHMA's own picture.** Change the Placeholder image to the Blob `59a733dd-d641-4e1a-8552`. Expected: it's
   saved, with the blue note that Serena made Small and FullHD, and no warning. If the account can't read Blobs, upload
@@ -5205,9 +5209,10 @@ the VPN. "The picture" is now QA's URL for `59a733dd-d641-4e1a-8552`, in each of
   The QA portal does since December 16, 2026. PAHMA's public portal still loads them from the legacy image server, so
   it shows Serena's picture only once it's switched to Serena. (December 16, 2026, on the QA portal: the picture, in
   the results and on an Object's page.)
-- [ ] **17. The alert.** On **Alerts**, acknowledge "The placeholder image isn't set" if it's there. Expected: it
+- [x] **17. The alert.** On **Alerts**, acknowledge "The placeholder image isn't set" if it's there. Expected: it
   doesn't come back after the next day's refresh. (December 16, 2026: the 25 waiting, raised daily before the deploy,
-  acknowledged after step 15; whether it comes back shows after December 17's refresh.)
+  acknowledged after step 15. December 17: production's next refresh, `pahma-2026-12-16-1`, in at 05:53 UTC, didn't
+  raise it again: no alerts banner, so PAHMA has no unacknowledged alert.)
 
 **If the version before this one must be deployed again:** first choose a Media record or **Use default** for every
 museum. The older version can't read a Blob or an upload as the source, and while one is stored it ignores all of that
