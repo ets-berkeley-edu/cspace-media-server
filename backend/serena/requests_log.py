@@ -120,10 +120,13 @@ class OriginCount:
 
 @dataclass
 class Tally:
-    """One museum's requests in one UTC day (issue #96): served requests by cache, unserved requests by reason."""
+    """One museum's requests in one UTC day (issue #96): served requests by cache, unserved requests by reason; and
+    since MON-73 its requests by referring site and by client, each keyed by the value, NONE or NOT_RECORDED."""
     hits: int = 0
     misses: int = 0
     unserved: dict[str, int] = field(default_factory=dict)
+    sites: dict[str, int] = field(default_factory=dict)
+    clients: dict[str, int] = field(default_factory=dict)
 
     @property
     def served(self) -> int:
@@ -200,14 +203,29 @@ def query_text(kind: QueryKind, museum: str) -> str:
 
 
 def tally_texts(museum: str) -> dict[str, str]:
-    """The tally's two Logs Insights queries (issue #96): served requests by day and cache, and unserved requests by
-    day and reason (the same query as the report's)."""
-    return {"served": f'{_base(museum)} | filter message = "served" '
+    """The tally's four Logs Insights queries: served requests by day and cache, and unserved requests by day and
+    reason (the same query as the report's), issue #96; and requests by day and referring site, and by day and
+    client, each with whether the line has a route (MON-73). The sites' rows are sorted by requests, so the rows a
+    10,000-row answer leaves out are the least-requested sites, which the counts keep only as Other sites."""
+    base = _base(museum)
+    return {"served": f'{base} | filter message = "served" '
                       f"| stats count(*) as requests by datefloor(@timestamp, 1d) as day, cache",
-            "unserved": query_text(QueryKind.UNSERVED_BY_DAY, museum)}
+            "unserved": query_text(QueryKind.UNSERVED_BY_DAY, museum),
+            "sites": (f"{base} | stats count(*) as requests by datefloor(@timestamp, 1d) as day, referrer, "
+                      f"ispresent(route) as recorded | sort requests desc | limit {MAX_LINES}"),
+            "clients": (f"{base} | stats count(*) as requests by datefloor(@timestamp, 1d) as day, client, "
+                        f"ispresent(route) as recorded | sort requests desc | limit {MAX_LINES}")}
 
 
-def tallies(served: Iterable[Row], unserved: Iterable[Row]) -> dict[str, Tally]:
+def _origin_key(row: Row, field_name: str) -> str:
+    """A sites or clients row's key: the value, NONE when the request sent none, NOT_RECORDED without a route."""
+    if not _true(row.get("recorded")):
+        return NOT_RECORDED
+    return row.get(field_name) or NONE
+
+
+def tallies(served: Iterable[Row], unserved: Iterable[Row], sites: Iterable[Row] = (),
+            clients: Iterable[Row] = ()) -> dict[str, Tally]:
     """The tally's rows, by UTC day (YYYY-MM-DD). A served line's cache is hit or miss; any other is left out."""
     days: dict[str, Tally] = {}
     for row in served:
@@ -220,6 +238,11 @@ def tallies(served: Iterable[Row], unserved: Iterable[Row]) -> dict[str, Tally]:
         tally = days.setdefault(_day(row.get("day", "")), Tally())
         reason = row.get("reason", "")
         tally.unserved[reason] = tally.unserved.get(reason, 0) + int(row.get("requests", "0"))
+    for rows, field_name, counted in ((sites, "referrer", "sites"), (clients, "client", "clients")):
+        for row in rows:
+            by_key: dict[str, int] = getattr(days.setdefault(_day(row.get("day", "")), Tally()), counted)
+            key = _origin_key(row, field_name)
+            by_key[key] = by_key.get(key, 0) + int(row.get("requests", "0"))
     return days
 
 
@@ -246,7 +269,8 @@ class CloudWatchReader:
         day end falls in is kept when end is later than its midnight (today, so far)."""
         texts = {name: (text, MAX_LINES) for name, text in tally_texts(museum).items()}
         rows = self._queries(museum, start, end, texts)
-        return {day: tally for day, tally in tallies(rows["served"], rows["unserved"]).items()
+        return {day: tally for day, tally in tallies(rows["served"], rows["unserved"], rows["sites"],
+                                                     rows["clients"]).items()
                 if start.date().isoformat() <= day <= (end - timedelta(microseconds=1)).date().isoformat()}
 
     def _queries(self, museum: str, start: datetime, end: datetime,
@@ -335,14 +359,23 @@ class FileReader:
     def tally(self, museum: str, start: datetime, end: datetime) -> dict[str, Tally]:
         served: Counter[tuple[str, str]] = Counter()
         unserved: Counter[tuple[str, str]] = Counter()
+        sites: Counter[tuple[str, str, str]] = Counter()
+        clients: Counter[tuple[str, str, str]] = Counter()
         for at, entry in self._chosen(museum, start, end, inclusive=False):
             day = at.astimezone(UTC).date().isoformat()
             if entry["message"] == "served":
                 served[(day, _text(entry.get("cache")))] += 1
             else:
                 unserved[(day, _text(entry.get("reason")))] += 1
+            recorded = "1" if entry.get("route") is not None else "0"
+            sites[(day, _text(entry.get("referrer")), recorded)] += 1
+            clients[(day, _text(entry.get("client")), recorded)] += 1
         return tallies([{"day": day, "cache": cache, "requests": str(n)} for (day, cache), n in served.items()],
-                       [{"day": day, "reason": reason, "requests": str(n)} for (day, reason), n in unserved.items()])
+                       [{"day": day, "reason": reason, "requests": str(n)} for (day, reason), n in unserved.items()],
+                       [{"day": day, "referrer": site, "recorded": recorded, "requests": str(n)}
+                        for (day, site, recorded), n in sites.items()],
+                       [{"day": day, "client": client, "recorded": recorded, "requests": str(n)}
+                        for (day, client, recorded), n in clients.items()])
 
     def run(self, museum: str, start: datetime, end: datetime) -> dict[QueryKind, list[Row]]:
         chosen = self._chosen(museum, start, end)

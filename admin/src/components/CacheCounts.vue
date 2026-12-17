@@ -81,11 +81,12 @@
 <script setup lang="ts">
 import {computed, ref, watch} from 'vue'
 import {mdiChevronDown, mdiChevronRight} from '@mdi/js'
-import type {CountsPeriod, PeriodCount, RequestCounts} from '@/api'
+import type {CountsPeriod, RequestCounts} from '@/api'
 import {api, problem} from '@/api'
 import LoadError from '@/components/LoadError.vue'
 import SplitBar from '@/components/SplitBar.vue'
 import {useQueryValue} from '@/tableState'
+import {longDay, periodName, shortDay} from '@/words'
 
 const props = defineProps<{museum: string}>()
 
@@ -95,8 +96,6 @@ const PERIODS: {value: CountsPeriod, title: string, column: string}[] = [
   {value: 'month', title: 'Month', column: 'Month (UTC)'},
   {value: 'year', title: 'Year', column: 'Year (UTC)'}
 ]
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
-                'November', 'December']
 // Whether the card is open is remembered in this browser, like a filter; storage may be unavailable (private mode).
 const OPEN_KEY = 'serena.cacheCountsOpen'
 
@@ -125,19 +124,6 @@ function toggle() {
 
 const n = (value: number) => value.toLocaleString('en-US')
 const share = (part: number, whole: number) => whole ? `${Math.round(100 * part / whole)}%` : '–'
-const shortDay = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1].slice(0, 3)} ${Number(day.slice(8, 10))}`
-const longDay = (day: string) => `${shortDay(day)}, ${day.slice(0, 4)}`
-
-/** "2026-10-25", "2026-W43 (Oct 19 – Oct 25)", "October 2026" or "2026". */
-function periodName(row: PeriodCount, period: CountsPeriod): string {
-  if (period === 'week') {
-    return `${row.period} (${shortDay(row.first_day)} – ${shortDay(row.last_day)})`
-  }
-  if (period === 'month') {
-    return `${MONTHS[Number(row.period.slice(5, 7)) - 1]} ${row.period.slice(0, 4)}`
-  }
-  return row.period
-}
 
 async function load(fresh = false) {
   error.value = ''

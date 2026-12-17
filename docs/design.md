@@ -1710,8 +1710,8 @@ their hashed names, with no CDN (D296).
     production the webapps load balancer redirects rather than an Apache host proxying, and the browser keeps its
     `Referer` across the redirect (testing checklist section 85, December 11, 2026); where an Apache host proxies,
     whether it passes the `Referer` on is still to check. The page shows them in totals for the range and on each line
-    (see Where requests come from, below); keeping them past the log's 30 days, with the daily request counts, is
-    still to come (MON-73).
+    (see Where requests come from, below), and keeps them past the log's 30 days with the daily request counts
+    (MON-73).
   - **Layout** (D105). At the top, the range's totals: "Served", with the served requests by size, smallest to largest
     ("by size: Thumbnail 9 · Medium 4 · original 1"; Richard, October 14, 2026), and "Unserved", with its reasons;
     then counts by day (served; unserved by reason) and the 10 most-requested paths; then Top referring sites and
@@ -1766,6 +1766,8 @@ their hashed names, with no CDN (D296).
     - **Not recorded.** A line logged before MON-74's build has no origin; it's counted and shown as Not recorded,
       never as none. A line has its origin when it has a `route`, which every line since that build has (a request
       always comes in by one route), while a referrer or client the request didn't send is logged as "".
+    - **Over time.** Referring sites and clients, a card kept with the daily request counts (see Daily request
+      counts, below).
     - **Privacy.** Host and client family only, as logged: the page still holds no personal data, so reading it stays
       unaudited (D111). The counts are of requests that reached Serena, not page views: a browser that already has
       the file doesn't ask again, and the page says so.
@@ -1811,10 +1813,20 @@ their hashed names, with no CDN (D296).
       days, and a day missed while the worker was down is counted on its next run. A stored day is never counted
       again (a conditional write), so lines logged after its count are left out. A day with no requests is stored
       with zeros; so is a day before the environment existed, within those 28.
-    - **How.** Two Logs Insights queries per museum, however many days are missing: served requests by day and
-      cache, and unserved requests by day and reason, on the app's log group, with the page's museum filter. The
-      worker waits up to 5 minutes for them. Locally, the worker can't read the web container's log file, so it
-      counts nothing; tests count from a log file.
+    - **How.** Four Logs Insights queries per museum, however many days are missing: served requests by day and
+      cache, unserved requests by day and reason, and (MON-73) requests by day and referrer and by day and client,
+      each with whether the line has a route, on the app's log group, with the page's museum filter. The worker waits
+      up to 5 minutes for them. Locally, the worker can't read the web container's log file, so it counts nothing;
+      tests count from a log file.
+    - **Where requests came from** (decided December 17, 2026, MON-73; mockup version 72). Each day's item also
+      keeps the day's 20 referring sites with the most requests by name, the rest together as Other sites, those
+      with no referrer, and its requests by client family (and with no `User-Agent`), with a line without a route
+      counted as not recorded, as on the rest of the page; `origins_at` says when. So a site outside a day's 20
+      reads a little low over a week, month or year. The sites query sorts by requests, so a 10,000-row answer
+      leaves out only the least-requested sites; Other sites is at least what the named sites, none and not recorded
+      leave of the day's requests. A day counted before MON-73 has none: while the log still holds it, the worker's
+      next count adds them (a conditional write, once; the count itself stays), and the worker counts on its first
+      loop after a deploy. Its requests are not recorded once the log no longer holds it.
     - **On the page** (mockup version 43, Richard, October 26, 2026). A card below By day and Most requested, "From
       the cache or CollectionSpace", collapsed to start: one line of totals since the first day counted ("Since Apr
       14, 2026: 6,858 served · from the cache 5,493 (80%) · from CollectionSpace 1,365 (20%) · unserved 126") and a
@@ -1827,6 +1839,16 @@ their hashed names, with no CDN (D296).
       kept a minute; when the log can't be read, the stored counts still come, with why today's are missing. The
       Served card at the top splits the range's served requests the same way ("from the cache 15 · from
       CollectionSpace 7"), from a sixth query of the report.
+    - **Referring sites and clients, on the page** (MON-73, mockup version 72). A second card below it, collapsed
+      to start like it: one line of totals since the first day with a recorded origin (requests, the site with the
+      most and its share, no referring site, and the shares from browsers, crawlers and scripts), and the requests
+      not recorded. Opened (remembered in the browser), a Sites / Clients switch (`origins_view=`) and a Day / Week /
+      Month / Year switch (`origins=`, week to start), and a table, newest first, as many rows as the counts card:
+      Sites shows the 5 sites with the most requests over the rows shown, Other sites, No referring site and Not
+      recorded; Clients shows browser, crawler, script, other and none sent, Not recorded, and each family's
+      requests under the table; each count with its share of the row's requests. Sites are text, never links. The
+      admin API's `GET /admin/v1/museums/<museum>/requests/origins?by=day|week|month|year` serves it from the same
+      days as `/requests/counts`, read once for both cards and kept a minute.
 - **Browser tests.** `serenade/`, written as the team writes them for BOA, Damien and Diablo (pytest and page
   objects), run with `./serena ui` against the local stack and the simulator's synthetic accounts (decided October
   10, 2026). Not in CI yet. A second set, `serenade/aws/`, checks a deployed environment after a deploy or resume
@@ -2433,9 +2455,9 @@ The F numbers follow the team's list of follow-ups.
   Media record whose `blobCsid` is a given Blob CSID (a search on the Media service), and whether CollectionSpace makes
   a thumbnail for a PDF.
 - **Past requests page queries in AWS.** The Logs Insights query text is tested only as text: run the eight queries
-  against the QA environment's log group before production, to confirm the JSON fields (`message`, `logger`, `size`,
-  `museum`, `referrer`, `client`, `route`), `datefloor`, `ispresent` and `isblank` behave as expected (MON-73 added
-  the last two; testing checklist section for MON-73).
+  and the daily counts' four against the QA environment's log group before production, to confirm the JSON fields
+  (`message`, `logger`, `size`, `museum`, `referrer`, `client`, `route`), `datefloor`, `ispresent` and `isblank`
+  behave as expected (MON-73 added the last two; testing checklist sections 91 and 92).
 - **The ETL's schedule.** Since CSW-1029 (October 2026) the ETL job starts at 21:01 server time, not 03:01. In QA,
   PAHMA's ETL list for 2026-11-09 arrived at 22:02 Pacific, which fits a Pacific clock. To confirm with the ETL
   team for production: the server's clock, and whether a later museum's refresh can start after midnight Pacific,

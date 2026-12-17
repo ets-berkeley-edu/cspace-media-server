@@ -8,22 +8,34 @@ import pytest
 from conftest import TENANTS
 from fastapi.testclient import TestClient
 from test_admin import Clock, make_app, sign_in
-from test_requests_log import FakeLogs, cells, served, unserved, write
+from test_requests_log import FakeLogs, cells, origin, served, unserved, write
 
 from serena import museum, tables
 from serena.config import Settings
 from serena.museum_settings import MuseumSettings
 from serena.refreshes import Refreshes
 from serena.request_counts import (
+    DAY_TOP_SITES,
+    OTHER_SITES,
     DayCount,
     RequestCounts,
     by_period,
     earliest_countable,
+    kept_sites,
     latest_countable,
     period_bounds,
     period_of,
 )
-from serena.requests_log import MAX_LINES, CloudWatchReader, FileReader, LogUnavailable, tally_texts
+from serena.requests_log import (
+    MAX_LINES,
+    NONE,
+    NOT_RECORDED,
+    CloudWatchReader,
+    FileReader,
+    LogUnavailable,
+    Tally,
+    tally_texts,
+)
 from serena.store import Store
 from serena.worker import COUNT_RETRY_SECONDS, Worker, WorkerServices
 
@@ -63,7 +75,7 @@ def test_the_file_reader_tallies_by_day(log_file: Path) -> None:
     assert days["2026-10-25"].unserved == {"not_listed": 1, "recalled": 2}
 
 
-def test_cloudwatch_tallies_with_two_queries() -> None:
+def test_cloudwatch_tallies_with_four_queries() -> None:
     class Tallying(FakeLogs):
         def get_query_results(self, queryId: str) -> dict[str, Any]:
             text = self.started[int(queryId[1:]) - 1]["queryString"]
@@ -71,6 +83,14 @@ def test_cloudwatch_tallies_with_two_queries() -> None:
                 rows = [cells(day="2026-10-24 00:00:00.000", cache="hit", requests="5"),
                         cells(day="2026-10-24 00:00:00.000", cache="miss", requests="2"),
                         cells(day="2026-10-26 00:00:00.000", cache="hit", requests="9")]
+            elif "day, referrer" in text:  # MON-73
+                rows = [cells(day="2026-10-24 00:00:00.000", referrer="https://portal.example.edu", recorded="1",
+                              requests="4"),
+                        cells(day="2026-10-24 00:00:00.000", referrer="", recorded="1", requests="2"),
+                        cells(day="2026-10-24 00:00:00.000", recorded="0", requests="1")]
+            elif "day, client" in text:
+                rows = [cells(day="2026-10-24 00:00:00.000", client="Chrome", recorded="1", requests="6"),
+                        cells(day="2026-10-24 00:00:00.000", recorded="0", requests="1")]
             else:
                 rows = [cells(day="2026-10-25 00:00:00.000", reason="recalled", requests="3")]
             return {"status": "Complete", "results": rows}
@@ -84,6 +104,26 @@ def test_cloudwatch_tallies_with_two_queries() -> None:
     assert sorted(days) == ["2026-10-24", "2026-10-25"]
     assert (days["2026-10-24"].hits, days["2026-10-24"].misses, days["2026-10-24"].unserved) == (5, 2, {})
     assert (days["2026-10-25"].served, days["2026-10-25"].unserved) == (0, {"recalled": 3})
+    assert days["2026-10-24"].sites == {"https://portal.example.edu": 4, NONE: 2, NOT_RECORDED: 1}
+    assert days["2026-10-24"].clients == {"Chrome": 6, NOT_RECORDED: 1}
+
+
+def test_the_tally_counts_sites_and_clients_by_day_with_lines_without_a_route() -> None:
+    texts = tally_texts("pahma")
+    assert len(texts) == 4
+    assert ("stats count(*) as requests by datefloor(@timestamp, 1d) as day, referrer, ispresent(route) as recorded "
+            f"| sort requests desc | limit {MAX_LINES}") in texts["sites"]
+    assert "by datefloor(@timestamp, 1d) as day, client, ispresent(route) as recorded" in texts["clients"]
+
+
+def test_the_file_reader_tallies_sites_and_clients(log_file: Path) -> None:
+    write(log_file, [{**served(YESTERDAY), **origin("https://portal.example.edu")},
+                     {**unserved(YESTERDAY), **origin("https://portal.example.edu", "Firefox", "apache")},
+                     {**served(YESTERDAY), **origin("", "")}, served(YESTERDAY)])  # the last logged before MON-74
+    day = FileReader(log_file).tally("pahma", datetime(2026, 10, 25, tzinfo=UTC),
+                                     datetime(2026, 10, 26, tzinfo=UTC))["2026-10-25"]
+    assert day.sites == {"https://portal.example.edu": 2, NONE: 1, NOT_RECORDED: 1}
+    assert day.clients == {"Chrome": 1, "Firefox": 1, NONE: 1, NOT_RECORDED: 1}
 
 
 def test_the_tally_queries_are_limited_to_the_museum() -> None:
@@ -149,6 +189,47 @@ def test_no_log_no_count(store: Store) -> None:
 
 
 # --- weeks, months and years
+
+def test_a_day_keeps_its_top_sites_and_its_clients(store: Store, log_file: Path) -> None:
+    """MON-73: the day's DAY_TOP_SITES sites with the most requests by name, the rest as Other sites."""
+    lines = [{**served(YESTERDAY), **origin(f"https://site{i:02d}.example.org")} for i in range(DAY_TOP_SITES + 2)]
+    lines += [{**served(YESTERDAY), **origin("https://portal.example.edu")}] * 3
+    lines += [{**unserved(YESTERDAY), **origin("", "Googlebot")}, served(YESTERDAY)]
+    write(log_file, lines)
+    counts(store, log_file).count_missing("pahma")
+    day = counts(store, log_file).days("pahma", date(2026, 10, 25), date(2026, 10, 25))[0]
+    assert day.origins and day.origins_at == "2026-10-26T05:00:00+00:00"
+    assert day.sites["https://portal.example.edu"] == 3 and len(day.sites) == DAY_TOP_SITES + 3
+    assert (day.sites[OTHER_SITES], day.sites[NONE], day.sites[NOT_RECORDED]) == (3, 1, 1)
+    assert "https://site21.example.org" not in day.sites  # the last by name, after the top 20
+    assert day.clients == {"Chrome": DAY_TOP_SITES + 5, "Googlebot": 1, NOT_RECORDED: 1}
+    quiet = counts(store, log_file).days("pahma", date(2026, 10, 24), date(2026, 10, 24))[0]
+    assert (quiet.origins, quiet.sites, quiet.clients) == (True, {}, {})
+
+
+def test_other_sites_covers_what_the_logs_answer_left_out() -> None:
+    assert kept_sites({"https://a.example.org": 5, NONE: 2}, requests=10) == {
+        "https://a.example.org": 5, OTHER_SITES: 3, NONE: 2}
+    assert kept_sites({"https://a.example.org": 5}) == {"https://a.example.org": 5}
+
+
+def test_a_day_counted_before_gets_its_origins_once_and_keeps_its_count(store: Store, log_file: Path) -> None:
+    """MON-73's first count adds where requests came from to the days the log still holds; an older day keeps none."""
+    stored(store, "pahma", DayCount("2026-10-25", 2, 1, {"recalled": 1}, "before"),
+           DayCount("2026-09-01", 4, counted_at="long before"))
+    write(log_file, [{**served(YESTERDAY), **origin("https://portal.example.edu")}, {**served(YESTERDAY), **origin()},
+                     served(YESTERDAY), {**unserved(YESTERDAY, "recalled"), **origin("", "a script (curl)")}])
+    written = counts(store, log_file).count_missing("pahma")
+    assert "2026-10-25" in written and len(written) == 28  # 27 days counted, and the 25th's origins
+    days = {c.day: c for c in counts(store, log_file).days("pahma", date(2026, 9, 1), date(2026, 10, 25))}
+    day = days["2026-10-25"]
+    assert (day.hits, day.misses, day.unserved, day.counted_at) == (2, 1, {"recalled": 1}, "before")
+    assert (day.origins_at, day.sites) == ("2026-10-26T05:00:00+00:00", {"https://portal.example.edu": 1, NONE: 2,
+                                                                         NOT_RECORDED: 1})
+    assert day.clients == {"Chrome": 2, "a script (curl)": 1, NOT_RECORDED: 1}
+    assert not days["2026-09-01"].origins and days["2026-09-01"].where_from() == ({NOT_RECORDED: 4},) * 2
+    assert counts(store, log_file).count_missing("pahma") == []  # once
+
 
 def test_periods() -> None:
     assert period_of("2026-10-25", "week") == "2026-W43"  # a Sunday ends the ISO week
@@ -307,6 +388,59 @@ def test_a_fresh_summary_reads_the_log_again_at_most_every_10_seconds(store: Sto
     assert request_counts.summary("pahma", "day", fresh=True).hits == 2
 
 
+def test_where_requests_came_from_by_period(store: Store, log_file: Path) -> None:
+    """MON-73: the Referring sites and clients card's numbers, with today's from the log."""
+    stored(store, "pahma", DayCount("2026-10-18", 5),  # counted before Serena kept origins: not recorded
+           DayCount("2026-10-20", 3, 1, sites={"https://portal.example.edu": 3, NONE: 1},
+                    clients={"Chrome": 3, "Googlebot": 1}, origins=True),
+           DayCount("2026-10-25", 2, sites={"https://collections.example.org": 2},
+                    clients={"Safari": 1, NONE: 1}, origins=True))
+    write(log_file, [{**served(NOW - timedelta(hours=1)), **origin("https://portal.example.edu", "a script (curl)")}])
+    summary = counts(store, log_file).origins("pahma", "week")
+    assert (summary.today, summary.since, summary.counted_since) == ("2026-10-26", "2026-10-20", "2026-10-18")
+    assert (summary.requests, summary.top_site, summary.no_referrer, summary.not_recorded) == (
+        7, ("https://portal.example.edu", 4), 1, 5)
+    assert summary.types == {"browser": 4, "crawler": 1, "script": 1, "other": 0, "none": 1}
+    assert [(r.period, r.requests, r.sites, r.live, r.partial) for r in summary.rows] == [
+        ("2026-W44", 1, {"https://portal.example.edu": 1}, True, False),
+        ("2026-W43", 6, {"https://portal.example.edu": 3, "https://collections.example.org": 2, NONE: 1}, False, False),
+        ("2026-W42", 5, {NOT_RECORDED: 5}, False, True)]  # counting began on Sunday, Oct 18
+    assert summary.rows[1].clients == {"Chrome": 3, "Googlebot": 1, "Safari": 1, NONE: 1}
+    assert summary.rows[1].types == {"browser": 4, "crawler": 1, "script": 0, "other": 0, "none": 1}
+    days = counts(store, log_file).origins("pahma", "day").rows
+    assert [r.period for r in days] == ["2026-10-26", "2026-10-25", "2026-10-20", "2026-10-18"]
+
+
+def test_the_two_cards_asking_at_once_read_the_log_once(store: Store, log_file: Path) -> None:
+    """MON-73: Past requests' counts card and Referring sites and clients card load together."""
+    import threading
+    import time
+
+    class Slow(FileReader):
+        reads = 0
+
+        def tally(self, museum: str, start: datetime, end: datetime) -> dict[str, Tally]:
+            Slow.reads += 1
+            time.sleep(0.2)
+            return super().tally(museum, start, end)
+
+    request_counts = RequestCounts(store, Slow(log_file), 30, clock=lambda: NOW)
+    cards = [threading.Thread(target=request_counts.summary, args=("pahma", "day")),
+             threading.Thread(target=request_counts.origins, args=("pahma", "week"))]
+    for card in cards:
+        card.start()
+    for card in cards:
+        card.join()
+    assert Slow.reads == 1
+
+
+def test_no_origins_recorded_yet(store: Store) -> None:
+    stored(store, "pahma", DayCount("2026-10-25", 7))
+    summary = RequestCounts(store, None, 30, clock=lambda: NOW).origins("pahma", "month")
+    assert (summary.since, summary.requests, summary.top_site, summary.not_recorded) == (None, 0, None, 7)
+    assert summary.live_unavailable == "The request log isn't available in this environment."
+
+
 def test_the_api(store: Store, s3: Any, secretsmanager: Any, log_file: Path) -> None:
     app = make_app(store, s3, secretsmanager)
     app.state.admin.sessions.clock = Clock()
@@ -332,3 +466,34 @@ def test_the_api(store: Store, s3: Any, secretsmanager: Any, log_file: Path) -> 
     assert client.get(url, params={"by": "month"}).json()["rows"][0]["period"] == "2026-10"
     assert client.get(url, params={"by": "decade"}).status_code == 422
     assert client.get("/admin/v1/museums/bampfa/requests/counts").status_code in (401, 403)  # signed in to PAHMA
+
+
+def test_the_origins_api(store: Store, s3: Any, secretsmanager: Any, log_file: Path) -> None:
+    """MON-73: GET /requests/origins, by week to start."""
+    app = make_app(store, s3, secretsmanager)
+    app.state.admin.sessions.clock = Clock()
+    app.state.request_counts = RequestCounts(store, FileReader(log_file), 30, clock=lambda: NOW)
+    client = TestClient(app, base_url="http://testserver")
+    stored(store, "pahma", DayCount("2026-10-19", 4),
+           DayCount("2026-10-25", 7, 1, {"not_listed": 1},
+                    sites=kept_sites({"https://portal.example.edu": 6, "https://a.example.org": 1, NONE: 2}),
+                    clients={"Chrome": 7, "Bingbot": 2}, origins=True))
+    url = "/admin/v1/museums/pahma/requests/origins"
+    assert client.get(url).status_code == 401
+    sign_in(client)
+    types = {"browser": 7, "crawler": 2, "script": 0, "other": 0, "none": 0}
+    assert client.get(url).json() == {
+        "by": "week", "today": "2026-10-26", "since": "2026-10-25", "counted_since": "2026-10-19",
+        "totals": {"requests": 9, "no_referrer": 2, "types": types, "not_recorded": 4,
+                   "top_site": {"key": "https://portal.example.edu", "requests": 6}},
+        "rows": [{"period": "2026-W44", "first_day": "2026-10-26", "last_day": "2026-11-01", "requests": 0,
+                  "sites": {}, "other_sites": 0, "no_referrer": 0, "clients": {},
+                  "types": dict.fromkeys(types, 0), "not_recorded": 0, "live": True, "partial": False},
+                 {"period": "2026-W43", "first_day": "2026-10-19", "last_day": "2026-10-25", "requests": 13,
+                  "sites": {"https://portal.example.edu": 6, "https://a.example.org": 1}, "other_sites": 0,
+                  "no_referrer": 2, "clients": {"Chrome": 7, "Bingbot": 2}, "types": types, "not_recorded": 4,
+                  "live": False, "partial": False}],
+        "live_unavailable": None, "read_at": NOW.isoformat(), "try_again_in": None}
+    assert client.get(url, params={"by": "day"}).json()["rows"][1]["period"] == "2026-10-25"
+    assert client.get(url, params={"by": "decade"}).status_code == 422
+    assert client.get("/admin/v1/museums/bampfa/requests/origins").status_code in (401, 403)
