@@ -5596,3 +5596,60 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   note those that did). Expect the cache's share of requests (hits) to be about a quarter in the first days, rising
   toward two-thirds over the first month (`docs/access-log-analysis.md`). Then update MON-33 with the time of step 10,
   and the design's Migration step 3 in a docs pull request.
+
+## 95. Memory and disk on the CloudWatch dashboard, on ucb-qa, then ucb-prod (30 minutes; after merging the pull request; MON-104; D336)
+
+What it does: the dashboard `serena-<env>` gets two more graphs. **Memory (%)** shows the app's and the worker's memory.
+**App disk (%), at each fetch** shows how full the app tasks' own disk is, where fetched files are checked before they
+go to S3. The app now logs that figure with each fetch, and a metric filter on its log makes the graph. **Unserved
+requests, by reason** also counts `fetch_busy` (a file not fetched because the disk was too full). There are no new
+alarms, and the deployer's policy already allows all of it, so Ops has nothing to change. The new metrics cost under $1
+a month for each environment.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged, with your
+`deploy/environments/ucb-qa.local.conf` and `ucb-prod.local.conf`. Sign in first:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. The plan on ucb-qa.** It only reads.
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: `module.core.aws_cloudwatch_dashboard.main` changed in place, and two adds,
+  `module.core.aws_cloudwatch_log_metric_filter.disk_used` and
+  `module.core.aws_cloudwatch_log_metric_filter.unserved["fetch-busy"]`. No alarm is added or changed. Other changes may
+  come from the new image and from commits merged since QA's last deploy.
+- [ ] **2. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the apply succeeds.
+- [ ] **3. Make a fetch.** The disk graph has points only when the app fetches a file it doesn't have yet. QA's readers
+  may already have caused some. If not, open an image in QA that Serena hasn't served before (one of the synthetic
+  records' sizes, since most of PAHMA QA's real files are missing). In the admin app's **Past requests**, it shows as
+  fetched from CollectionSpace.
+- [ ] **4. The graphs.** Wait about 10 minutes after the fetch. Then get the dashboard's link:
+
+  ```bash
+  cd <your clone> && ./serena aws status --env ucb-qa
+  ```
+
+  Open the `Dashboard:` link, signed in to QA's AWS account. Expected, in one row under **Healthy app tasks** and
+  **App answers**:
+  - **CPU (%)**, as before.
+  - **Memory (%)**: four lines, the app's and the worker's average and highest, with history from before the deploy
+    (ECS already kept it).
+  - **App disk (%), at each fetch**: **Highest** and **Lowest**, with points at the times of fetches, both low.
+  - **Unserved requests, by reason**: `fetch_busy` is in the list, normally with no data.
+- [ ] **5. The disk returns to its baseline.** After a few days with fetches, look at **App disk (%), at each fetch**
+  over that time. Expected: **Lowest** stays level between deploys. If it keeps rising, fetched files are being left
+  behind: note it.
+- [ ] **6. Production.** Do steps 1 to 5 with `ucb-prod`. The pipeline deploy of production is approved by a reviewer,
+  as usual. Expected: the same results, on the dashboard `serena-prod`. The disk graph fills in once a portal sends its
+  requests to production.

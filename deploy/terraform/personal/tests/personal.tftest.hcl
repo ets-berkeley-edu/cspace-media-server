@@ -106,18 +106,23 @@ run "names_and_sizes" {
   }
 
   assert {
-    condition     = length(module.core.test.unserved_patterns) == 4 && module.core.test.unserved_patterns["cspace-refused"] == "{ $.message = \"unserved\" && $.reason = \"cspace_refused\" }" && module.core.test.unserved_patterns["cspace-errors"] == "{ $.message = \"unserved\" && $.reason = \"cspace_error\" }"
-    error_message = "Four metric filters on unserved requests, from the app's log lines (D202, D203; cspace_error split from cspace_refused November 6, 2026)."
+    condition     = length(module.core.test.unserved_patterns) == 5 && module.core.test.unserved_patterns["cspace-refused"] == "{ $.message = \"unserved\" && $.reason = \"cspace_refused\" }" && module.core.test.unserved_patterns["cspace-errors"] == "{ $.message = \"unserved\" && $.reason = \"cspace_error\" }"
+    error_message = "Five metric filters on unserved requests, from the app's log lines (D202, D203; cspace_error split from cspace_refused November 6, 2026; fetch_busy D336)."
   }
 
   assert {
-    condition     = !contains(keys(module.core.test.alarms_enabled), "cspace-errors") && contains(keys(module.core.test.alarms_enabled), "cspace-refused")
-    error_message = "No cspace-errors alarm without cspace_errors_alarm (production only, D317); its metric stays."
+    condition     = !contains(keys(module.core.test.alarms_enabled), "cspace-errors") && !contains(keys(module.core.test.alarms_enabled), "fetch-busy") && contains(keys(module.core.test.alarms_enabled), "cspace-refused")
+    error_message = "No cspace-errors alarm without cspace_errors_alarm (production only, D317), and none for fetch-busy (D336); their metrics stay."
   }
 
   assert {
-    condition     = module.core.test.dashboard.name == "serena-dev" && length(module.core.test.dashboard.alarms) == 6 && contains(module.core.test.dashboard.alarms, "arn:aws:cloudwatch:us-west-2:123456789012:alarm:serena-dev-web-5xx") && module.core.test.dashboard.metrics == 4
-    error_message = "The dashboard serena-<env> shows every alarm (the 5xx alarm too) and all four unserved metrics, cspace-errors' included (D328)."
+    condition     = module.core.test.dashboard.name == "serena-dev" && length(module.core.test.dashboard.alarms) == 6 && contains(module.core.test.dashboard.alarms, "arn:aws:cloudwatch:us-west-2:123456789012:alarm:serena-dev-web-5xx") && length(module.core.test.dashboard.metrics["Unserved requests, by reason (15 minutes)"]) == 5
+    error_message = "The dashboard serena-<env> shows every alarm (the 5xx alarm too) and all five unserved metrics, those without an alarm included (D328, D336)."
+  }
+
+  assert {
+    condition     = length(module.core.test.dashboard.metrics["Memory (%)"]) == 4 && length(module.core.test.dashboard.metrics["App disk (%), at each fetch"]) == 2 && module.core.test.disk_used_filter.value == "$.disk_used_percent"
+    error_message = "The dashboard graphs the app's and the worker's memory, and the app's disk from the figure it logs at each fetch (D336)."
   }
 }
 

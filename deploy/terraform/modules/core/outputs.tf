@@ -63,11 +63,12 @@ output "test" {
       { for k, a in aws_cloudwatch_metric_alarm.unserved : k => a.actions_enabled },
       { web-down = aws_cloudwatch_metric_alarm.web_down.actions_enabled, worker-down = aws_cloudwatch_metric_alarm.worker_down.actions_enabled },
     )
+    disk_used_filter  = { pattern = aws_cloudwatch_log_metric_filter.disk_used.pattern, value = aws_cloudwatch_log_metric_filter.disk_used.metric_transformation[0].value }
     unserved_patterns = { for k, f in aws_cloudwatch_log_metric_filter.unserved : k => f.pattern }
     dashboard = {
       name    = aws_cloudwatch_dashboard.main.dashboard_name
       alarms  = local.dashboard_widgets[0].properties.alarms
-      metrics = length(local.dashboard_widgets[4].properties.metrics)
+      metrics = { for w in local.dashboard_widgets : w.properties.title => w.properties.metrics if w.type == "metric" }
     }
     etl_reader_policies = { for m, p in aws_secretsmanager_secret_policy.etl_reader : m => {
       policy = jsondecode(p.policy), block_public_policy = p.block_public_policy, secret = p.secret_arn

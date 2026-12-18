@@ -1,6 +1,6 @@
 # The environment's CloudWatch dashboard, serena-<env> (D328): the alarms' states at the top, then the numbers they
-# watch, so one page shows whether Serena is well and what fired. It only reads metrics the alarms already use; it
-# sends nothing. CloudWatch → Dashboards in the console, or the link ./serena aws status prints.
+# watch, and the tasks' memory and disk (D336), so one page shows whether Serena is well and what fired. It sends
+# nothing. CloudWatch → Dashboards in the console, or the link ./serena aws status prints.
 #
 # The alarm widget takes ARNs, built from the alarms' names so that the body is known at plan (terraform test reads
 # it). The first three dashboards in an account are free, then $3 a month each.
@@ -21,7 +21,7 @@ locals {
       }
     },
     {
-      type = "metric", x = 0, y = 4, width = 8, height = 6
+      type = "metric", x = 0, y = 4, width = 12, height = 6
       properties = {
         title  = "Healthy app tasks"
         region = var.region
@@ -35,7 +35,7 @@ locals {
       }
     },
     {
-      type = "metric", x = 8, y = 4, width = 8, height = 6
+      type = "metric", x = 12, y = 4, width = 12, height = 6
       properties = {
         title  = "App answers"
         region = var.region
@@ -50,7 +50,7 @@ locals {
       }
     },
     {
-      type = "metric", x = 16, y = 4, width = 8, height = 6
+      type = "metric", x = 0, y = 10, width = 8, height = 6
       properties = {
         title  = "CPU (%)"
         region = var.region
@@ -64,7 +64,39 @@ locals {
       }
     },
     {
-      type = "metric", x = 0, y = 10, width = 24, height = 6
+      type = "metric", x = 8, y = 10, width = 8, height = 6
+      properties = {
+        title  = "Memory (%)"
+        region = var.region
+        view   = "timeSeries"
+        period = 300
+        yAxis  = { left = { min = 0, max = 100 } }
+        metrics = [
+          ["AWS/ECS", "MemoryUtilization", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.web.name, { stat = "Average", label = "App, average" }],
+          ["AWS/ECS", "MemoryUtilization", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.web.name, { stat = "Maximum", label = "App, highest" }],
+          ["AWS/ECS", "MemoryUtilization", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.worker.name, { stat = "Average", label = "Worker, average" }],
+          ["AWS/ECS", "MemoryUtilization", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.worker.name, { stat = "Maximum", label = "Worker, highest" }],
+        ]
+      }
+    },
+    # The app tasks' own disk, where fetched files are checked (not S3), measured at each fetch (alerts.tf): no fetches,
+    # no points. The highest shows how near it came to full; the lowest should stay level, or files are left behind.
+    {
+      type = "metric", x = 16, y = 10, width = 8, height = 6
+      properties = {
+        title  = "App disk (%), at each fetch"
+        region = var.region
+        view   = "timeSeries"
+        period = 300
+        yAxis  = { left = { min = 0, max = 100 } }
+        metrics = [
+          [local.metric_namespace, "DiskUsed", { stat = "Maximum", label = "Highest" }],
+          [local.metric_namespace, "DiskUsed", { stat = "Minimum", label = "Lowest" }],
+        ]
+      }
+    },
+    {
+      type = "metric", x = 0, y = 16, width = 24, height = 6
       properties = {
         title   = "Unserved requests, by reason (15 minutes)"
         region  = var.region
