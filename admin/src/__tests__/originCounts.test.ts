@@ -103,7 +103,7 @@ describe('referring sites and clients over time', () => {
     const {wrapper} = await open()
     await flushPromises()
     expect(wrapper.find('#origin-counts-totals').text()).toBe('No origins recorded yet.')
-    expect(wrapper.find('#origin-counts-live').text()).toBe('Today\'s couldn\'t be read from the log: Try again in a minute.')
+    expect(wrapper.find('#origin-counts-live').text()).toBe('Today\'s sites and clients couldn\'t be read from the log: Try again in a minute.')
     wrapper.unmount()
   })
 })

@@ -60,7 +60,7 @@
           </span>
         </div>
         <p v-if="origins.live_unavailable" id="origin-counts-live" class="text-medium-emphasis mt-2 mb-0">
-          Today's couldn't be read from the log: {{ origins.live_unavailable }}
+          Today's sites and clients couldn't be read from the log: {{ origins.live_unavailable }}
         </p>
         <div v-if="open" id="origin-counts-body">
           <p class="text-medium-emphasis mt-3 mb-2">
