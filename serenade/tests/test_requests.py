@@ -150,7 +150,9 @@ def test_t61_the_csv_export_follows_the_filters(driver: WebDriver, base_url: str
     assert status == 200
     assert f'filename="serena-requests-{MUSEUM}-{datetime.now(UTC).date().isoformat()}.csv"' in disposition
     rows = list(csv.reader(io.StringIO(text)))
-    assert rows[0] == ["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link"]
+    assert rows[0] == ["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link",
+                       "referring site", "client", "route"]  # the last three since MON-73
+    assert all(len(row) == len(rows[0]) for row in rows[1:])
     assert rows[1:] and {row[1] for row in rows[1:]} == {"unserved"}
     paths = {row[3] for row in rows[1:]}
     assert {UNKNOWN_PATH, BAD_CSID_PATH, THUMBNIAL, UNKNOWN_MEDIA_PATH} <= paths, paths  # as requested, no query

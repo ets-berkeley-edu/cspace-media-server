@@ -435,7 +435,8 @@ Start afresh from the pull request's branch (see the top of this file).
 - [x] Choose Outcome "Unserved": expect the two unserved lines. Choose Reason "not listed": still two. Choose Outcome
   "Served": expect your two lines, and the Reason filter cleared and greyed out.
 - [x] With Outcome "Unserved", click "Export CSV". Expect a file `serena-requests-pahma-<today>.csv` with the columns
-  time (UTC), outcome, reason, path, kind, cache and signed link, and the two unserved lines only.
+  time (UTC), outcome, reason, path, kind, cache, signed link, referring site, client and route (the last three since
+  MON-73, section 91), and the two unserved lines only.
 - [x] Click "Last hour", then "Last 7 days": each shows the spinner, then the same counts (everything happened today).
 - [x] Open "Overview": expect "What Serena served and couldn't serve is on the Past requests page; "Media look up" says
   why for any one file."
