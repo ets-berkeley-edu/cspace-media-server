@@ -10,7 +10,7 @@ Serena accepts only these shapes under …/<tenant>/imageserver/:
     media/<media CSID>/blob/content
 
 The PDF link suffix carries the signed-in visitor's email address: it is accepted, thrown away here, and never logged,
-recorded or forwarded. Use log_path() for anything that records a path."""
+recorded or forwarded. Use log_path() for anything that records a path, request_log_path() for a request's own."""
 from __future__ import annotations
 
 import re
@@ -32,6 +32,8 @@ _MEDIA_ORIGINAL = re.compile(r"media/(?P<csid>[^/]+)/blob/content")
 _PDF = re.compile(rf"blobs/(?P<csid>[^/]+)/content/(?:linked_pdf|inline_pdf):[^/]{{0,{SUFFIX_MAX}}}")
 # Anything that looks like the PDF link suffix, anywhere in a path, raw or percent-encoded.
 _SUFFIX_ANYWHERE = re.compile(r"(?i)\b(linked_pdf|inline_pdf)(:|%3A)[^/?#]*")
+# Characters nobody can see in a path: line breaks, tabs and the other ASCII controls.
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 LOG_PATH_MAX = 300
 
 
@@ -132,3 +134,16 @@ def log_path(path: str) -> str:
     """The path as it may be logged or recorded: the PDF link suffix removed, the length bounded."""
     cleaned = _SUFFIX_ANYWHERE.sub(r"\1:", path)
     return cleaned if len(cleaned) <= LOG_PATH_MAX else cleaned[:LOG_PATH_MAX] + "…"
+
+
+def request_log_path(raw: str, parsed: str) -> str:
+    """log_path() for a request: `raw` is its decoded path as the server received it, `parsed` the same from
+    request.url, which silently drops line breaks and tabs. A path with a control character is shown with it
+    percent-encoded (`…/content%0A`), so that a refused path doesn't look like the one Serena serves. With anything
+    like the PDF link suffix in it, the control characters are dropped instead, so none can hide the suffix."""
+    if not _CONTROL.search(raw):
+        return log_path(parsed)
+    if _SUFFIX_ANYWHERE.search(_CONTROL.sub("", raw)):
+        return log_path(_CONTROL.sub("", parsed))
+    visible = re.split(r"[?#]", raw, maxsplit=1)[0]  # as request.url ends the path
+    return log_path(_CONTROL.sub(lambda m: f"%{ord(m[0]):02X}", visible))

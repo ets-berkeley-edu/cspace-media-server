@@ -27,6 +27,9 @@ describe('Past requests paths', () => {
     expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB}/content`)).toEqual({blob: BLOB, size: 'original'})
     expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB}/derivatives/Thumbnial/content`)?.size).toBe('Thumbnial')
     expect(blobPathOf('/pahma/imageserver/blobs/not-a-csid/content')).toEqual({blob: 'not-a-csid', size: 'original'})
+    // A refused path's line break, as Serena logs it (December 18, 2026): not the Blob path without it.
+    expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB}/content%0A`)).toBeNull()
+    expect(shortPath(`/pahma/imageserver/blobs/${BLOB}/content%0A`)).toMatch(/\/content%0A$/)
     expect(blobPathOf(`/pahma/imageserver/media/${MEDIA}/blob/derivatives/Medium/content`)).toBeNull()
     expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB}`)).toBeNull()
     expect(blobPathOf('/pahma/imageserver/blobs/not.a.csid/content')).toBeNull()

@@ -1566,8 +1566,11 @@ their hashed names, with no CDN (D296).
     "Media <shortened Media CSID>" in the Blob CSID column, with its size, and opens its file the same way (pull
     request 15, D179). Any other path (a bare `/blobs/<CSID>`) shows the path itself, shortened
     in the middle to its first 26 and last 14 characters, with "(not a Blob path)" and no size; ⧉ only when it's
-    shortened. The Size column sorts by size, smallest to largest: the
-    museum's derivatives in their configured order, then the original file, then anything else. A size that isn't
+    shortened. A line break or other control character in a path is logged percent-encoded (`…/content%0A`), so such a
+    path shows as one of these, not as the Blob path without it (December 18, 2026; lines logged before don't have
+    it). In a path with anything like the PDF link suffix, it's dropped instead, so it can't hide the suffix. The Size
+    column sorts by size, smallest to largest: the museum's derivatives in their configured order, then the
+    original file, then anything else. A size that isn't
     one of the museum's shows the name asked for and a muted "(invalid)" (a mistake, or a size only other museums
     serve), and sorts last. The "Signed link" column appears only for a museum with signed access (Cinefiles), which
     the report says (`signed_links`).
@@ -1597,9 +1600,10 @@ their hashed names, with no CDN (D296).
     (WCAG 1.4.13); a shortened CSID carries the whole CSID for a screen reader, and a path's link names the whole
     path.
   - **The file dialog** says the one reason there's no picture: a PDF (with "Open it in a new tab"), a 3D model, an
-    audio file, a
-    file this page can't show (a TIFF, say), or nothing to show because Serena has no cached copy and CollectionSpace
-    has no such file or can't be reached. The admin API's 404 for a preview carries that sentence.
+    audio file, a file of a type this page can't preview (a TIFF, say, which Serena may still serve), a file over the
+    size limit, or nothing to show because Serena has no cached copy and CollectionSpace has no such file, answered
+    with an error or can't be reached. The admin API's 404 for a preview carries that sentence (one reason each since
+    December 18, 2026).
 - **First-release features:**
   - alerts: the bell, the banner, the Alerts page and acknowledging there, one at a time or all at once (see Watchdog
     and alerts);
