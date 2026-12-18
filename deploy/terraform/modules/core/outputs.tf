@@ -63,6 +63,12 @@ output "test" {
       { for k, a in aws_cloudwatch_metric_alarm.unserved : k => a.actions_enabled },
       { web-down = aws_cloudwatch_metric_alarm.web_down.actions_enabled, worker-down = aws_cloudwatch_metric_alarm.worker_down.actions_enabled },
     )
+    # Which alarms email when they clear, and how many of how many windows fire them (MON-76).
+    alarm_windows = merge(
+      { for k, a in aws_cloudwatch_metric_alarm.unserved : k => { ok = length(coalesce(a.ok_actions, [])) > 0, fire = "${a.datapoints_to_alarm}/${a.evaluation_periods}" } },
+      { for k, a in { web-5xx = aws_cloudwatch_metric_alarm.web_errors, web-down = aws_cloudwatch_metric_alarm.web_down, worker-down = aws_cloudwatch_metric_alarm.worker_down } :
+      k => { ok = length(coalesce(a.ok_actions, [])) > 0, fire = "${coalesce(a.datapoints_to_alarm, a.evaluation_periods)}/${a.evaluation_periods}" } },
+    )
     unserved_patterns = { for k, f in aws_cloudwatch_log_metric_filter.unserved : k => f.pattern }
     dashboard = {
       name    = aws_cloudwatch_dashboard.main.dashboard_name

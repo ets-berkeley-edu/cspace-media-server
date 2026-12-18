@@ -1,8 +1,9 @@
 # Alerts and alarms (design: Watchdog and alerts, Logs and metrics; D201 to D204).
 #
 # One SNS topic per environment, encrypted with Serena's key (kms.tf lets CloudWatch alarms use it). The worker emails
-# the watchdog's alerts to it (SERENA_ALERT_TOPIC_ARN), and the alarms below publish to it when they fire and when they
-# clear. Its one email subscription, ALERT_EMAIL, is confirmed with ./serena aws confirm-alerts, so that unsubscribing
+# the watchdog's alerts to it (SERENA_ALERT_TOPIC_ARN), and the alarms below publish to it when they fire. The two
+# "down" alarms also email when they clear; the alarms that count requests in a window don't, and fire only when 2 of 3
+# windows in a row cross the threshold, so one busy window doesn't email twice (MON-76). Its one email subscription, ALERT_EMAIL, is confirmed with ./serena aws confirm-alerts, so that unsubscribing
 # needs an AWS sign-in.
 #
 # The alarms' numbers come from the load balancer, ECS, and metric filters on the JSON lines the app already logs
@@ -77,13 +78,13 @@ resource "aws_cloudwatch_metric_alarm" "unserved" {
   metric_name         = each.value.metric
   statistic           = "Sum"
   period              = 900
-  evaluation_periods  = 1
+  evaluation_periods  = 3
+  datapoints_to_alarm = 2
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = each.value.threshold
   treat_missing_data  = "notBreaching"
   actions_enabled     = var.running
   alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
 
   depends_on = [aws_cloudwatch_log_metric_filter.unserved]
 }
@@ -125,7 +126,7 @@ resource "aws_cloudwatch_metric_alarm" "worker_down" {
   ok_actions          = [aws_sns_topic.alerts.arn]
 }
 
-# 3. The app answers with errors.
+# 3. The app answers with errors (in 2 of 3 five-minute windows).
 resource "aws_cloudwatch_metric_alarm" "web_errors" {
   alarm_name          = "${local.name}-web-5xx"
   alarm_description   = "Serena's app answered 5 or more requests with a 5xx in 5 minutes: ./serena aws logs web."
@@ -134,11 +135,11 @@ resource "aws_cloudwatch_metric_alarm" "web_errors" {
   dimensions          = { LoadBalancer = var.load_balancer_arn_suffix, TargetGroup = var.target_group_arn_suffix }
   statistic           = "Sum"
   period              = 300
-  evaluation_periods  = 1
+  evaluation_periods  = 3
+  datapoints_to_alarm = 2
   comparison_operator = "GreaterThanOrEqualToThreshold"
   threshold           = 5
   treat_missing_data  = "notBreaching"
   actions_enabled     = var.running
   alarm_actions       = [aws_sns_topic.alerts.arn]
-  ok_actions          = [aws_sns_topic.alerts.arn]
 }

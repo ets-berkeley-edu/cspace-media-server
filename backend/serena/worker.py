@@ -350,7 +350,8 @@ def build_services(settings: Settings | None = None) -> WorkerServices:
     refreshes = Refreshes(store)
     if not settings.alert_topic_arn:
         log.warning("no alert topic: alerts are recorded and logged, not emailed")
-    watchdog = Watchdog(museums, museum_settings, refreshes, Alerts(store, sns, settings.alert_topic_arn),
+    watchdog = Watchdog(museums, museum_settings, refreshes, Alerts(store, sns, settings.alert_topic_arn,
+                                                                             env_name=settings.env_name),
                         store=store)
     # The daily request counts read the app's log group (issue #96); locally, the web container's log file isn't
     # the worker's, so there's nothing to count.

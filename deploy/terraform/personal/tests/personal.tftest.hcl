@@ -116,6 +116,11 @@ run "names_and_sizes" {
   }
 
   assert {
+    condition     = alltrue([for k in ["internal-errors", "cspace-refused", "cspace-unavailable", "web-5xx"] : module.core.test.alarm_windows[k] == { ok = false, fire = "2/3" }]) && module.core.test.alarm_windows["web-down"] == { ok = true, fire = "5/5" } && module.core.test.alarm_windows["worker-down"] == { ok = true, fire = "10/10" }
+    error_message = "The alarms that count requests fire on 2 of 3 windows and send no cleared email; the two down alarms email when they clear (MON-76)."
+  }
+
+  assert {
     condition     = module.core.test.dashboard.name == "serena-dev" && length(module.core.test.dashboard.alarms) == 6 && contains(module.core.test.dashboard.alarms, "arn:aws:cloudwatch:us-west-2:123456789012:alarm:serena-dev-web-5xx") && module.core.test.dashboard.metrics == 4
     error_message = "The dashboard serena-<env> shows every alarm (the 5xx alarm too) and all four unserved metrics, cspace-errors' included (D328)."
   }
