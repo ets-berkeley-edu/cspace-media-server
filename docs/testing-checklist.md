@@ -5597,6 +5597,29 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   toward two-thirds over the first month (`docs/access-log-analysis.md`). Then update MON-33 with the time of step 10,
   and the design's Migration step 3 in a docs pull request.
 
+## 94. Past requests: a refused path's line break, and why a file has no preview (about 10 minutes; MON-105)
+
+What it checks: a path with an encoded line break shows it on Past requests (`…/content%0A`), instead of looking like
+the Blob path without it, and the file dialog gives the one reason it has no picture. Both were found in the first
+hours of PAHMA's cutover (section 93, step 11). The unit tests check every case; this checks a deployed environment.
+Below, `<Serena QA's campus name>` is `DOMAIN_NAME` in `ucb-qa.local.conf`, and `<001>` record 001's Blob CSID (section
+63).
+
+- [ ] **1. The line break.** After `ucb-qa` runs this change, from anywhere:
+
+  ```bash
+  curl -s -o /dev/null -w '%{http_code}\n' "https://<Serena QA's campus name>/pahma/imageserver/blobs/<001>/content%0a"
+  ```
+
+  Expected: `302`. Then, a minute or so later, in the admin app's **Past requests** for PAHMA, with Outcome
+  **Unserved** and Reason **unknown path**: the request's path ends in `/content%0A`, with "(not a Blob path)", and
+  it isn't a link. Requests logged before this deploy still show without the line break.
+- [ ] **2. A TIFF.** In **Media look up**, look up a Blob whose original is a TIFF, and click **original** in its sizes
+  table. Expected: "The file is a TIFF, which this page can't preview. That doesn't affect whether Serena serves it."
+  If QA has none with a file, do this step in production: `5c085a4e-bfc7-4721-a1f6` is one of PAHMA's.
+- [ ] **3. Production.** After the next production deploy: step 1 with production's campus name and the Blob in step 2,
+  then step 2.
+
 ## 95. Memory and disk on the CloudWatch dashboard, on ucb-qa, then ucb-prod (30 minutes; after merging the pull request; MON-104; D336)
 
 What it does: the dashboard `serena-<env>` gets two more graphs. **Memory (%)** shows the app's and the worker's memory.

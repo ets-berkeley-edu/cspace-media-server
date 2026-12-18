@@ -68,11 +68,15 @@ def placeholder_url(base_url: str) -> str:
     return f"{base_url}/default/placeholder.svg" if base_url else "/placeholder.svg"
 
 
+def _log_path(request: Request) -> str:
+    return paths.request_log_path(request.scope["path"], request.url.path)
+
+
 def _unavailable(request: Request, tenant: str | None, reason: Reason, kind: str | None = None,
                  details: dict[str, object] | None = None) -> RedirectResponse:
     """The unavailable image; for a placeholder image that no source is chosen for, the generic picture (D168).
     Either way no-store, so a change takes effect at once. `details`: a cspace error's, for its line (MON-74)."""
-    report(_recorder(request), tenant, reason, paths.log_path(request.url.path), kind,
+    report(_recorder(request), tenant, reason, _log_path(request), kind,
            {**request_origin.origin(request.headers), **(details or {})})
     base = request.app.state.settings.unavailable_base_url
     url = placeholder_url(base) if reason is Reason.PLACEHOLDER_NOT_SET else unavailable_url(base, tenant)
@@ -98,7 +102,7 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
     except signing.KeyNotReady:
         log.warning("the CloudFront signing key has no key ID yet: ./serena aws cdn-key finishes it")
         return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind)
-    served = {**request_origin.origin(request.headers), "museum": tenant, "path": paths.log_path(request.url.path),
+    served = {**request_origin.origin(request.headers), "museum": tenant, "path": _log_path(request),
               "size": size, "kind": kind, "cache": cache, "signed": signed_kid is not None}
     if signed_kid is not None:
         log.info("served", extra={**served, "kid": signed_kid})
@@ -183,7 +187,7 @@ def _answer(request: Request, tenant: str, rest: str) -> Response:
         # Already logged, with the museum; fail closed (design: Signed links).
         return _unavailable(request, tenant, Reason.INTERNAL_ERROR)
     except Exception:
-        log.exception("internal error", extra={"museum": tenant, "path": paths.log_path(request.url.path)})
+        log.exception("internal error", extra={"museum": tenant, "path": _log_path(request)})
         return _unavailable(request, tenant, Reason.INTERNAL_ERROR)
 
 

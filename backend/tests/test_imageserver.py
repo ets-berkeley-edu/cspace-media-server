@@ -98,6 +98,16 @@ def test_a_line_break_in_the_path_gets_the_unavailable_image(client: TestClient,
     assert response.status_code == 302
     assert response.headers["location"] == "/unavailable/pahma.svg"
     assert _last(recorder)[:2] == ("pahma", reason)
+    # Recorded with the line break in sight, not as the path without it (December 18, 2026).
+    assert _last(recorder)[2] == path.replace("%0d", "%0D").replace("%0a", "%0A").replace("%20", " ")
+
+
+@pytest.mark.parametrize("suffix", [f"linked_pdf:{EMAIL}%0a", f"linked_%0apdf:{EMAIL}", f"linked_pdf%0d%0a:{EMAIL}",
+                                    f"linked_pdf:%0a{EMAIL}", f"inline%00_pdf:{EMAIL}", f"x%0a%3F{EMAIL}"])
+def test_a_control_character_never_hides_the_pdf_link_suffix(client: TestClient, recorder: MemoryRecorder,
+                                                              suffix: str) -> None:
+    client.get(f"/cinefiles/imageserver/blobs/{CSID}/content/{suffix}")
+    assert EMAIL not in _last(recorder)[2] and EMAIL.split("@")[0] not in _last(recorder)[2]
 
 
 def test_a_line_break_in_the_museum_gets_the_default_image(client: TestClient, recorder: MemoryRecorder) -> None:
