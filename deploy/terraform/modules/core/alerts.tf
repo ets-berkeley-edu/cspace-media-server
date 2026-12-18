@@ -25,7 +25,8 @@ locals {
 
   # Unserved requests worth a metric (D202), by the reason the app logs with "unserved" (backend/serena/unserved.py).
   # Each has an alarm, but cspace-errors only where cspace_errors_alarm is true (production, D317): QA's
-  # CollectionSpace lacks most of the files its readers ask for, so there the alarm would only repeat that.
+  # CollectionSpace lacks most of the files its readers ask for, so there the alarm would only repeat that. One without
+  # a threshold has no alarm: fetch-busy is only on the dashboard, beside the disk use that explains it (D336).
   unserved_metrics = {
     internal-errors = {
       reason      = "internal_error"
@@ -51,8 +52,14 @@ locals {
       threshold   = 20
       description = "CollectionSpace didn't answer, or answered 429 or 5xx, for 20 or more of Serena's fetches in 15 minutes."
     }
+    fetch-busy = {
+      reason      = "fetch_busy"
+      metric      = "FetchBusy"
+      threshold   = null
+      description = null
+    }
   }
-  unserved_alarms = { for k, v in local.unserved_metrics : k => v if k != "cspace-errors" || var.cspace_errors_alarm }
+  unserved_alarms = { for k, v in local.unserved_metrics : k => v if v.threshold != null && (k != "cspace-errors" || var.cspace_errors_alarm) }
 }
 
 resource "aws_cloudwatch_log_metric_filter" "unserved" {
@@ -66,6 +73,22 @@ resource "aws_cloudwatch_log_metric_filter" "unserved" {
     namespace = local.metric_namespace
     value     = "1"
     unit      = "Count"
+  }
+}
+
+# How full the app task's own disk is, in percent, logged with each fetch and each one refused for lack of disk
+# (backend/serena/fetch.py, D336). ECS reports disk use only through Container Insights, which costs far more. Only for
+# the dashboard: no alarm.
+resource "aws_cloudwatch_log_metric_filter" "disk_used" {
+  name           = "${local.name}-disk-used"
+  log_group_name = aws_cloudwatch_log_group.web.name
+  pattern        = "{ $.disk_used_percent >= 0 }"
+
+  metric_transformation {
+    name      = "DiskUsed"
+    namespace = local.metric_namespace
+    value     = "$.disk_used_percent"
+    unit      = "Percent"
   }
 }
 

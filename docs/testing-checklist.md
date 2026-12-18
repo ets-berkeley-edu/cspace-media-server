@@ -4100,6 +4100,9 @@ deployed environment, straight to Serena and through the webapps-qa redirect. Be
 - [ ] **4. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
   approved by a reviewer from Ops who didn't start the run): step 2 with production's campus name and one of PAHMA's
   real public Blob CSIDs (Media look up shows one), and step 3 on webapps once Ops' production rule is in place.
+  (December 18, 2026, at 5a0eb77 (section 93, step 7): step 2 with Blob `5c085a4e-bfc7-4721-a1f6`, as expected: both
+  line breaks a `302` to `…/pahma/unavailable.svg`, the plain path a `302` to a signed address under
+  `/pahma/objects/`. Step 3 waits for MON-33.)
 
 ## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request; steps 1 to 8 done on ucb-stage2 December 7 and 8, 2026)
 
@@ -4223,6 +4226,13 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Then, a few days later, Past requests for PAHMA in production: any refusal of an audio file with "wrong content
   type" or "too large" names a type to add to the allowlist or a limit to raise; note it in MON-60.
+  (December 18, 2026, at 5a0eb77 (section 93, step 7): the list showed five public audio Blobs, and more. With
+  `6a7dbd1a-80a9-43b3-bbb1`: step 3, Serena's `302` with `cache-control: private, max-age=909` and the CORS header,
+  then CloudFront's `200`, `content-type: audio/aac`, 2,681,663 bytes, `max-age=900`, the CORS header; step 4, `206`
+  with `content-range: bytes 0-1023/2681663`, then `bytes 2681563-2681662/2681663`; step 6, it played to the end in
+  Chrome (CloudFront's `206` in the Network tab) and in Safari. Chrome showed its length as 2:54, Safari as 2:40: a raw
+  AAC file has no length in it, so each browser estimates it; the bytes were the same. Past requests is still to
+  check, a few days from now.)
 
 ## 79. Media look up says an unknown CSID once, locally, then on ucb-qa (10 minutes; before merging the pull request, then after the next deploy; step 3 done on ucb-qa December 9, 2026)
 
@@ -5460,7 +5470,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
 **Before the redirect: production itself.**
 
-- [ ] **1. Production runs main's latest build.**
+- [x] **1. Production runs main's latest build.**
 
   ```bash
   cd <your clone> && ./serena aws status --env ucb-prod
@@ -5470,11 +5480,16 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   services running; `Open images: anyone reaches the image paths and /health (D311)`; `Image delivery: on`; no
   secret `NOT SET` under PAHMA; and `Alarms: on`, with no `firing:`. If the image is older, deploy production first
   (`deploy-run --env ucb-qa`, then `--env ucb-prod`).
+  (December 18, 2026: as expected, `Image: 5a0eb7726ccf`, the pipeline's deploy approved by Ops that morning (the
+  latest commit with code; `main` was at f1f213b, which only added this section); web running 2 of 2, worker 1 of 1;
+  open images, image delivery on, PAHMA's CollectionSpace account and ETL token set, `Alarms: on`, none firing.)
 - [ ] **2. Alerts reach someone.** In the same output, expect `Alert email: <the Ops list>`, without `NOT CONFIRMED`.
   `none` or `NOT CONFIRMED` means nobody gets production's alarm emails (MON-76: Ops unsubscribed once because QA sent
   too many). Stop here until it's fixed: resubscribe with `./serena aws confirm-alerts --env ucb-prod` and the link
   from AWS's email, then check again. Ask Ops to confirm that their list still delivers the alerts to them, since after
   the move these alerts are the first sign that PAHMA's images are failing.
+  (December 18, 2026: `Alert email:` the Ops list, without `NOT CONFIRMED`. Ops' confirmation that the list delivers
+  to them is still to note.)
 - [ ] **3. Last night's ETL list update.** Sign in to production's admin app (`https://<production's campus
   name>/admin/`, from campus or the VPN) as a PAHMA admin. In **Past refreshes**, expect PAHMA's latest refresh from
   last night, **Updated**. On **Alerts**, expect none open (for example, no "The placeholder image isn't set"). Then:
@@ -5484,6 +5499,8 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   ```
 
   Expected: five rows, `image` and `public`, each with an address on production's campus name.
+  (December 18, 2026: five rows as expected, and more listed. Some of PAHMA's CSIDs are 23 characters, four groups,
+  not a full UUID: older records' CSIDs, served like any other (step 6). Past refreshes and Alerts are still to note.)
 - [ ] **4. PAHMA's settings.** In the admin app, open **Settings** and check PAHMA's size limits, its delta threshold
   and its placeholder image (`deploy/README.md`, Adding a museum, step 8). Note anything you change.
 - [ ] **5. The AWS tests, read-only.** On the VPN:
@@ -5496,7 +5513,11 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   T103 and T104), and T108, which skips because the VPN's address is admitted. On December 15, 2026, that was
   `13 passed, 6 skipped`. Then, from a phone's hotspot (off campus and off the VPN),
   `./serena aws test --env ucb-prod -k t108`: `1 passed`.
-- [ ] **6. Side by side with the legacy imageserver.** Twenty of PAHMA's public images, each fetched from the legacy
+  (December 18, 2026: `1 failed, 12 passed, 6 skipped`, the six expected skips. The failure was T91's second check:
+  the checkout was at f1f213b, which only added this section, and production ran 5a0eb77. Its first check, `/health`
+  answering `200 ok`, passed. Run from a checkout of the commit production runs, T91 passes. The hotspot run of T108
+  is still to do.)
+- [x] **6. Side by side with the legacy imageserver.** Twenty of PAHMA's public images, each fetched from the legacy
   imageserver (`<the webapps host>`, before the redirect) and from Serena, comparing the answer, the content type
   and the picture's size in pixels:
 
@@ -5513,12 +5534,19 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   `DIFFERENT` line, look up its Blob CSID in the admin app's **Media look up**, which says why Serena answers as it
   does, and note it. If Serena gives its unavailable image (`image/svg+xml`) for images the legacy imageserver serves,
   stop: that's what PAHMA's visitors would see after step 9.
-- [ ] **7. The production checks left open.** Do them now, from Serena's own address, and tick them in their own
+  (December 18, 2026: twenty lines, all `same`, each `200 image/jpeg` from both, sizes from 305 by 548 to 999 by 666
+  pixels, including Blobs with 23-character CSIDs.)
+- [x] **7. The production checks left open.** Do them now, from Serena's own address, and tick them in their own
   sections. Their steps on the webapps host wait for step 9:
   - Section 76, step 7: CORS (steps 1, 2 and 4 with `--env ucb-prod`).
   - Section 77, step 4: a line break in an image path (step 2).
   - Section 78, step 9: audio, if `./serena aws list pahma --env ucb-prod --kind audio --limit 5` lists any.
   - Section 88, step 7: the dashboard, which you'll watch in step 11.
+
+  (December 18, 2026: section 76's checks from Serena's own address had passed on December 15; its steps 5 and 6 wait
+  for step 9. Section 77's step 2 passed in production; its step 3 waits for step 9. PAHMA has public audio, and
+  section 78's steps 3, 4 and 6 passed with it; Past requests for audio refusals is a few days away. The dashboard
+  waits for step 11.)
 - [ ] **8. Your decisions, noted here.**
   - **PAHMA's staff.** Send PAHMA's contact a few of their records' images at Serena's address (from step 3's list,
     or records they name), and note who checked them and when (scheme 8, step 3).
@@ -5569,7 +5597,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   toward two-thirds over the first month (`docs/access-log-analysis.md`). Then update MON-33 with the time of step 10,
   and the design's Migration step 3 in a docs pull request.
 
-## 94. Past requests: a refused path's line break, and why a file has no preview (about 10 minutes)
+## 94. Past requests: a refused path's line break, and why a file has no preview (about 10 minutes; MON-105)
 
 What it checks: a path with an encoded line break shows it on Past requests (`…/content%0A`), instead of looking like
 the Blob path without it, and the file dialog gives the one reason it has no picture. Both were found in the first
@@ -5591,3 +5619,60 @@ Below, `<Serena QA's campus name>` is `DOMAIN_NAME` in `ucb-qa.local.conf`, and 
   If QA has none with a file, do this step in production: `5c085a4e-bfc7-4721-a1f6` is one of PAHMA's.
 - [ ] **3. Production.** After the next production deploy: step 1 with production's campus name and the Blob in step 2,
   then step 2.
+
+## 95. Memory and disk on the CloudWatch dashboard, on ucb-qa, then ucb-prod (30 minutes; after merging the pull request; MON-104; D336)
+
+What it does: the dashboard `serena-<env>` gets two more graphs. **Memory (%)** shows the app's and the worker's memory.
+**App disk (%), at each fetch** shows how full the app tasks' own disk is, where fetched files are checked before they
+go to S3. The app now logs that figure with each fetch, and a metric filter on its log makes the graph. **Unserved
+requests, by reason** also counts `fetch_busy` (a file not fetched because the disk was too full). There are no new
+alarms, and the deployer's policy already allows all of it, so Ops has nothing to change. The new metrics cost under $1
+a month for each environment.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged, with your
+`deploy/environments/ucb-qa.local.conf` and `ucb-prod.local.conf`. Sign in first:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. The plan on ucb-qa.** It only reads.
+
+  ```bash
+  cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
+  ```
+
+  Expected: `module.core.aws_cloudwatch_dashboard.main` changed in place, and two adds,
+  `module.core.aws_cloudwatch_log_metric_filter.disk_used` and
+  `module.core.aws_cloudwatch_log_metric_filter.unserved["fetch-busy"]`. No alarm is added or changed. Other changes may
+  come from the new image and from commits merged since QA's last deploy.
+- [ ] **2. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the apply succeeds.
+- [ ] **3. Make a fetch.** The disk graph has points only when the app fetches a file it doesn't have yet. QA's readers
+  may already have caused some. If not, open an image in QA that Serena hasn't served before (one of the synthetic
+  records' sizes, since most of PAHMA QA's real files are missing). In the admin app's **Past requests**, it shows as
+  fetched from CollectionSpace.
+- [ ] **4. The graphs.** Wait about 10 minutes after the fetch. Then get the dashboard's link:
+
+  ```bash
+  cd <your clone> && ./serena aws status --env ucb-qa
+  ```
+
+  Open the `Dashboard:` link, signed in to QA's AWS account. Expected, in one row under **Healthy app tasks** and
+  **App answers**:
+  - **CPU (%)**, as before.
+  - **Memory (%)**: four lines, the app's and the worker's average and highest, with history from before the deploy
+    (ECS already kept it).
+  - **App disk (%), at each fetch**: **Highest** and **Lowest**, with points at the times of fetches, both low.
+  - **Unserved requests, by reason**: `fetch_busy` is in the list, normally with no data.
+- [ ] **5. The disk returns to its baseline.** After a few days with fetches, look at **App disk (%), at each fetch**
+  over that time. Expected: **Lowest** stays level between deploys. If it keeps rising, fetched files are being left
+  behind: note it.
+- [ ] **6. Production.** Do steps 1 to 5 with `ucb-prod`. The pipeline deploy of production is approved by a reviewer,
+  as usual. Expected: the same results, on the dashboard `serena-prod`. The disk graph fills in once a portal sends its
+  requests to production.
