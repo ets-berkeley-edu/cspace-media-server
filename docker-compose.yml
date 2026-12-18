@@ -31,7 +31,7 @@ services:
   # The AWS stand-in: moto, the same library and version the tests use (backend/requirements-dev.txt).
   # Its state is at http://localhost:9300/moto-api/
   moto:
-    image: motoserver/moto:5.2.6
+    image: motoserver/moto:5.2.7
     ports: ["${SERENA_MOTO_PORT:-9300}:5000"]
 
   fakecspace:
@@ -77,7 +77,7 @@ services:
   # The admin app on Vite's dev server, forwarding /admin/v1 to the app. Sign in with the simulator's synthetic
   # accounts: admin (every museum), pahma-admin (PAHMA only), viewer (no Serena role); each password is its username.
   admin:
-    image: node:22.23.5-alpine
+    image: node:22.24.0-alpine
     working_dir: /app
     command: ["sh", "-c", "npm ci && npm run dev -- --host 0.0.0.0"]
     environment:
