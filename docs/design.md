@@ -2283,8 +2283,14 @@ their hashed names, with no CDN (D296).
   alarmed for now. While an environment is paused, the alarms send nothing.
 - **Dashboard (decided December 14, 2026, D328).** Each environment has a CloudWatch dashboard, `serena-<env>`, made
   by Terraform: the alarms' states at the top, then the app's healthy tasks, its answers (requests, 4xx, 5xx), the
-  app's and the worker's CPU, and the unserved requests by reason (all four, `cspace_error` too where it has no
-  alarm). It only shows the metrics the alarms already use, and sends nothing. `./serena aws status` prints its link.
+  app's and the worker's CPU and memory, the app's disk, and the unserved requests by reason (all five, `cspace_error`
+  too where it has no alarm). It sends nothing. `./serena aws status` prints its link.
+  Memory, disk and `fetch_busy` were added on December 18, 2026 (D336). Memory shows the average and the highest
+  figure, since a task that reaches its limit is stopped. Disk is the app tasks' own (see Local disk, then S3), not S3:
+  the app logs how full it is (`disk_used_percent`) with each fetch, while the file is still on it, and with each fetch
+  refused for lack of disk, and a metric filter makes the graph. With no fetches there are no points, and the worker's
+  disk isn't measured. ECS Container Insights would measure both, but was set aside: about $18 a month for each
+  environment, against under $1. None of the three has an alarm.
   The deployer may write only dashboards named `serena-*`.
 - **Configuration.** Settings come from environment variables prefixed `SERENA_` (never a secret: those are in Secrets
   Manager). Each museum has a YAML file in `backend/serena/museums/`: its derivatives, whether it serves the original
