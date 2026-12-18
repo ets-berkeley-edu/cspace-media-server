@@ -5435,3 +5435,136 @@ On ucb-qa, after the deploy that brings this pull request, signed in to the QA d
   ecs update-service --force-new-deployment` at 00:38 UTC; the new task logged "worker started" at 00:40:15, and no
   "requests counted" by 00:45, when the log since 00:15 held only the deploy's worker start (00:19:44), its count
   (00:19:47) and the new start.)
+
+## 93. PAHMA's production cutover: the checks before, the redirect, and the first day (about 2 hours over two days, with Ops for the redirect rule; MON-33)
+
+What it checks: that production is ready to take PAHMA's image requests from the legacy imageserver, and then the
+move itself (design: Migration, step 3; `deploy/README.md`, Adding a museum, steps 8 to 10; `docs/testing.md`, scheme
+8). The move is MON-33: one redirect rule that Ops adds on the webapps host's load balancer, sending
+`/pahma/imageserver/*` to the same path on Serena production with a `302`. It's the rule rehearsed on QA in section
+75's step 7 (MON-34). Serena's side was opened to anyone in section 75's step 8 (December 15, 2026). Image URLs don't
+change, and the other museums stay on the legacy imageserver, which keeps running. Going back is Ops deleting the rule.
+
+Steps 1 to 8 change nothing a visitor sees. Do them on the day of the move or the day before, after the latest deploy
+of production. Step 9 is the first that any visitor can notice (from then on, every PAHMA image request goes to
+Serena). Choose a time when Ops can delete the rule quickly if needed: not late on a Friday, and not just before the
+campus winter closure.
+
+Below, `<your clone>` is a clone of this repository on `main`, with your `deploy/environments/ucb-prod.local.conf`;
+`<production's campus name>` is production's `DOMAIN_NAME`, and `<the webapps host>` is the public name that PAHMA's
+portal links its images to. `./serena aws test` needs `SERENADE_ADMIN_USER` (section 75). Run the commands signed in:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+**Before the redirect: production itself.**
+
+- [ ] **1. Production runs main's latest build.**
+
+  ```bash
+  cd <your clone> && ./serena aws status --env ucb-prod
+  ```
+
+  Expected: `Image:` starts with the short commit `git log -1 --format=%h` gives on `main`; the web and worker
+  services running; `Open images: anyone reaches the image paths and /health (D311)`; `Image delivery: on`; no
+  secret `NOT SET` under PAHMA; and `Alarms: on`, with no `firing:`. If the image is older, deploy production first
+  (`deploy-run --env ucb-qa`, then `--env ucb-prod`).
+- [ ] **2. Alerts reach someone.** In the same output, expect `Alert email: <the Ops list>`, without `NOT CONFIRMED`.
+  `none` or `NOT CONFIRMED` means nobody gets production's alarm emails (MON-76: Ops unsubscribed once because QA sent
+  too many). Stop here until it's fixed: resubscribe with `./serena aws confirm-alerts --env ucb-prod` and the link
+  from AWS's email, then check again. Ask Ops to confirm that their list still delivers the alerts to them, since after
+  the move these alerts are the first sign that PAHMA's images are failing.
+- [ ] **3. Last night's ETL list update.** Sign in to production's admin app (`https://<production's campus
+  name>/admin/`, from campus or the VPN) as a PAHMA admin. In **Past refreshes**, expect PAHMA's latest refresh from
+  last night, **Updated**. On **Alerts**, expect none open (for example, no "The placeholder image isn't set"). Then:
+
+  ```bash
+  cd <your clone> && ./serena aws list pahma --env ucb-prod --kind image --limit 5
+  ```
+
+  Expected: five rows, `image` and `public`, each with an address on production's campus name.
+- [ ] **4. PAHMA's settings.** In the admin app, open **Settings** and check PAHMA's size limits, its delta threshold
+  and its placeholder image (`deploy/README.md`, Adding a museum, step 8). Note anything you change.
+- [ ] **5. The AWS tests, read-only.** On the VPN:
+
+  ```bash
+  cd <your clone> && ./serena aws test --env ucb-prod
+  ```
+
+  Expected: every test passes except those that change data, which skip against a real CollectionSpace (T92 to T94,
+  T103 and T104), and T108, which skips because the VPN's address is admitted. On December 15, 2026, that was
+  `13 passed, 6 skipped`. Then, from a phone's hotspot (off campus and off the VPN),
+  `./serena aws test --env ucb-prod -k t108`: `1 passed`.
+- [ ] **6. Side by side with the legacy imageserver.** Twenty of PAHMA's public images, each fetched from the legacy
+  imageserver (`<the webapps host>`, before the redirect) and from Serena, comparing the answer, the content type
+  and the picture's size in pixels:
+
+  ```bash
+  cd <your clone> && ./serena aws list pahma --env ucb-prod --kind image --limit 20 | awk '$1 == "image" && $2 == "public" {print $4}' > /tmp/serena-sample.txt && wc -l < /tmp/serena-sample.txt
+  ```
+
+  ```bash
+  while read -r s; do l="https://<the webapps host>/${s#https://*/}"; a="$(curl -sL -o /tmp/legacy.img -w '%{http_code} %{content_type}' "$l") $(sips -g pixelWidth -g pixelHeight /tmp/legacy.img 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; b="$(curl -sL -o /tmp/serena.img -w '%{http_code} %{content_type}' "$s") $(sips -g pixelWidth -g pixelHeight /tmp/serena.img 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; [ "$a" = "$b" ] && r=same || r=DIFFERENT; echo "$r  legacy: $a  serena: $b  ${s##*/blobs/}"; done < /tmp/serena-sample.txt
+  ```
+
+  Expected: one line for each image, each `same`, both `200 image/jpeg` with the same width and height. Serena's
+  first request for an image waits for its fetch from CollectionSpace, so the loop takes a minute or two. For a
+  `DIFFERENT` line, look up its Blob CSID in the admin app's **Media look up**, which says why Serena answers as it
+  does, and note it. If Serena gives its unavailable image (`image/svg+xml`) for images the legacy imageserver serves,
+  stop: that's what PAHMA's visitors would see after step 9.
+- [ ] **7. The production checks left open.** Do them now, from Serena's own address, and tick them in their own
+  sections. Their steps on the webapps host wait for step 9:
+  - Section 76, step 7: CORS (steps 1, 2 and 4 with `--env ucb-prod`).
+  - Section 77, step 4: a line break in an image path (step 2).
+  - Section 78, step 9: audio, if `./serena aws list pahma --env ucb-prod --kind audio --limit 5` lists any.
+  - Section 88, step 7: the dashboard, which you'll watch in step 11.
+- [ ] **8. Your decisions, noted here.**
+  - **PAHMA's staff.** Send PAHMA's contact a few of their records' images at Serena's address (from step 3's list,
+    or records they name), and note who checked them and when (scheme 8, step 3).
+  - **The fetch rate with Lyrasis** (MON-43). The cache starts empty, so in the first days most requests are fetched
+    from PAHMA's CollectionSpace, up to `SERENA_CSPACE_CONCURRENCY` (4) calls at a time per web task. Note whether
+    you agreed a rate with Lyrasis, or are going ahead with the current limit.
+  - **The time** of step 9, and who at Ops can delete the rule during the first day if needed.
+
+**The redirect (MON-33's steps 2 to 6, with Ops).** `<a PAHMA Blob CSID>` is one of step 6's, served the same by both.
+
+- [ ] **9. The rule, for test requests only.** Tell Ops that production is ready (MON-33, step 2). Ops adds the rule
+  with its `X-Serena-Test: 1` condition, so that only requests with that header are redirected. From anywhere:
+
+  ```bash
+  curl -sIL -H 'X-Serena-Test: 1' 'https://<the webapps host>/pahma/imageserver/blobs/<a PAHMA Blob CSID>/derivatives/Medium/content?x=1' | grep -iE '^HTTP|^location|^content-type'
+  ```
+
+  Expected: a `302` to the same path on production's campus name, with `?x=1` kept; a second `302` to a signed address
+  under `/pahma/objects/` on production's CloudFront address; then `200` with `content-type: image/jpeg`. Without the
+  header, the same command gives the legacy imageserver's answer: `200` and `image/jpeg`, with no `302`. With the
+  header, another museum's image path on the webapps host (any one from its portal) is still answered there, with
+  no `302`.
+- [ ] **10. The rule, for everyone.** Ops removes the `X-Serena-Test` condition (MON-33, step 5). Note the time. Then:
+  - Step 9's command **without** the header gives step 9's three answers (`302`, `302`, `200`).
+  - PAHMA's production portal: open a search with images, then an object's page. Expect the images as before. In the
+    browser's developer tools (Network), an image's request gets a `302` to production's campus name.
+  - In the admin app's **Past requests**, within a few minutes, requests from PAHMA's portal (its host under
+    **Referring sites and clients**).
+  - Another museum's portal still shows its images from the legacy imageserver.
+
+  Going back, at any time: ask Ops to delete the rule (MON-33, step 6), then check that step 9's command without the
+  header gives `200` from the webapps host again. Nothing else changes.
+
+**The first day.**
+
+- [ ] **11. The first hour.** Keep the dashboard (the `Dashboard:` link in `status`) and **Past requests** open:
+  - Every alarm stays **OK**. A firing `serena-prod-web-5xx`, `-web-down`, `-internal-errors` or `-cspace-refused`
+    alarm is a reason to go back.
+  - **From the cache or CollectionSpace**: mostly fetched from CollectionSpace at first (the cache is empty).
+  - **Unserved requests, by reason**: a few `not_listed`, `restricted` and `unknown_path` are normal (links to
+    images that aren't public, or broken paths). A steady stream of `cspace_error`, or `not_listed` for images that
+    the portal shows, is not: look a few up in **Media look up**.
+
+  Note the counts after an hour, and anything that made you consider going back.
+- [ ] **12. The next morning.** After the night's ETL run, **Past refreshes** shows PAHMA's refresh **Updated**;
+  `./serena aws status --env ucb-prod` shows `Alarms: on` with nothing firing; and no alert email came overnight (or
+  note those that did). Expect the cache's share of requests (hits) to be about a quarter in the first days, rising
+  toward two-thirds over the first month (`docs/access-log-analysis.md`). Then update MON-33 with the time of step 10,
+  and the design's Migration step 3 in a docs pull request.
