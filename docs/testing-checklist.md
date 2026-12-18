@@ -5219,7 +5219,7 @@ the new image, updated both services, and added one statement to the web role's 
 museum. The older version can't read a Blob or an upload as the source, and while one is stored it ignores all of that
 museum's changed settings.
 
-## 90. The admin app says when a new version is deployed (10 minutes on ucb-qa, over two deploys; MON-92; steps 1 to 3 done on ucb-qa December 18, 2026)
+## 90. The admin app says when a new version is deployed (10 minutes on ucb-qa, over two deploys; MON-92; done on ucb-qa December 18, 2026)
 
 What it checks: decision D334 of December 16, 2026. An admin app tab opened before a deploy keeps running the old code
 until it's reloaded. Now the page says that Serena admin has changed since it was loaded, with a Reload button. The
@@ -5247,11 +5247,16 @@ deploy that changes something in `admin/`.
   Expected: no line saying Serena admin has changed. Leave this tab open, and don't reload it, until the next deploy.
   (December 18, 2026, Past requests signed in to PAHMA QA: no notice. Step 4 needs a tab opened before the next deploy
   that changes `admin/`: open one again before that deploy if this one is gone.)
-- [ ] **4. The notice, after the next deploy that changes `admin/`.** Go back to the tab from step 3 (sign in again if it
+- [x] **4. The notice, after the next deploy that changes `admin/`.** Go back to the tab from step 3 (sign in again if it
   asks; don't reload). Expected: within a minute, a blue line under the app bar: "Serena admin has changed since this
   page was loaded. Reload the page to use the version Serena serves now. Anything you haven't saved will be lost.",
-  with **Reload**. While the deploy is still replacing the web tasks, the line may come and go.
-- [ ] **5. Reload.** Click **Reload**. Expected: the same page loads again, still signed in, without the line.
+  with **Reload**. While the deploy is still replacing the web tasks, the line may come and go. (December 18, 2026,
+  01:19 UTC, on ucb-qa: the tab opened at 00:57 UTC on PAHMA QA's Settings, running `index-Co4qqRKm.js`, showed the
+  line with **Reload** once the deploy of 7ebf9b1 (#348, a one-line wording fix in the admin app) served
+  `index-Bwz2EQR5.js`; still signed in.)
+- [x] **5. Reload.** Click **Reload**. Expected: the same page loads again, still signed in, without the line. (December
+  18, 2026: Settings again, signed in, no line; the page runs `index-Bwz2EQR5.js`, the script `x-serena-app` names,
+  and the app bar reads 7ebf9b19fd88.)
 
 ## 91. Where Past requests come from: top referring sites and requests by client, locally, then on ucb-qa (15 minutes locally, 15 on ucb-qa; before merging the pull request, then after the next deploy; MON-73; done locally December 17 and on ucb-qa December 18, 2026, step 8's filter not reachable there)
 
