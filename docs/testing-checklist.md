@@ -5455,10 +5455,10 @@ move itself (design: Migration, step 3; `deploy/README.md`, Adding a museum, ste
 75's step 7 (MON-34). Serena's side was opened to anyone in section 75's step 8 (December 15, 2026). Image URLs don't
 change, and the other museums stay on the legacy imageserver, which keeps running. Going back is Ops deleting the rule.
 
-Steps 1 to 8 change nothing a visitor sees. Do them on the day of the move or the day before, after the latest deploy
-of production. Step 9 is the first that any visitor can notice (from then on, every PAHMA image request goes to
-Serena). Choose a time when Ops can delete the rule quickly if needed: not late on a Friday, and not just before the
-campus winter closure.
+Steps 1 to 8 change nothing a visitor sees. Do them on the day of the move or the day before, after the latest deploy of
+production. Step 9 redirects only requests with a test header, so visitors don't notice it either. Step 10 is the first
+that any visitor can notice (from then on, every PAHMA image request goes to Serena). Choose a time when Ops can delete
+the rule quickly if needed: not late on a Friday, and not just before the campus winter closure.
 
 Below, `<your clone>` is a clone of this repository on `main`, with your `deploy/environments/ucb-prod.local.conf`;
 `<production's campus name>` is production's `DOMAIN_NAME`, and `<the webapps host>` is the public name that PAHMA's
@@ -5557,7 +5557,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
 **The redirect (MON-33's steps 2 to 6, with Ops).** `<a PAHMA Blob CSID>` is one of step 6's, served the same by both.
 
-- [ ] **9. The rule, for test requests only.** Tell Ops that production is ready (MON-33, step 2). Ops adds the rule
+- [x] **9. The rule, for test requests only.** Tell Ops that production is ready (MON-33, step 2). Ops adds the rule
   with its `X-Serena-Test: 1` condition, so that only requests with that header are redirected. From anywhere:
 
   ```bash
@@ -5569,6 +5569,14 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   header, the same command gives the legacy imageserver's answer: `200` and `image/jpeg`, with no `302`. With the
   header, another museum's image path on the webapps host (any one from its portal) is still answered there, with
   no `302`.
+  (December 18, 2026: Ops added the rule on the load balancer's HTTPS:443 listener, priority 10, the same conditions
+  and action as on QA (section 75, step 7): host, `/pahma/imageserver/*` and `X-Serena-Test: 1`; a `302` to
+  production's campus name, port 443, `/#{path}`, `#{query}`. Checked with Blob `5c085a4e-bfc7-4721-a1f6`, as
+  expected: with the header, the load balancer's `302` (`Server: awselb/2.0`) to production's campus name with
+  `?x=1` kept, then Serena's `302` to a signed address under `/pahma/objects/`, then `200 image/jpeg`. The header's
+  name matched in lower case too. The `location:` carries `:443`, from the rule's port, as on QA: harmless. Without
+  the header, Apache's `200 image/jpeg`; a BAMPFA image path with the header, Apache's `200`, not redirected. A
+  browser sends no such header, so in a browser PAHMA's images still come from the legacy imageserver until step 10.)
 - [ ] **10. The rule, for everyone.** Ops removes the `X-Serena-Test` condition (MON-33, step 5). Note the time. Then:
   - Step 9's command **without** the header gives step 9's three answers (`302`, `302`, `200`).
   - PAHMA's production portal: open a search with images, then an object's page. Expect the images as before. In the
