@@ -4965,7 +4965,8 @@ the ETL list gets a cspace error there: section 63 and the PAHMA QA notes):
   ```
 
   Expected: the "unserved" line and the fetch's warning ("CollectionSpace answered the fetch with an error"), with the
-  same `request_id`. QA's log group is `/serena/qa/web`. (December 11, 2026, step 8's request, searched between 14:00 and
+  same `request_id`. QA's log group is `/serena/qa/web`. (December 11, 2026, step 8's request, searched between 14:00
+  and
   14:15 UTC: both lines with its request ID; the "unserved" line with `referrer` (the host only), `client`, `route`
   `direct` and `build`; nothing personal.)
 - [x] **10. Check with CollectionSpace now, on QA.** In the dialog, click **Check with CollectionSpace now**. Expected:
@@ -5219,7 +5220,7 @@ the new image, updated both services, and added one statement to the web role's 
 museum. The older version can't read a Blob or an upload as the source, and while one is stored it ignores all of that
 museum's changed settings.
 
-## 90. The admin app says when a new version is deployed (10 minutes on ucb-qa, over two deploys; MON-92)
+## 90. The admin app says when a new version is deployed (10 minutes on ucb-qa, over two deploys; MON-92; steps 1 to 3 done on ucb-qa December 18, 2026)
 
 What it checks: decision D334 of December 16, 2026. An admin app tab opened before a deploy keeps running the old code
 until it's reloaded. Now the page says that Serena admin has changed since it was loaded, with a Reload button. The
@@ -5229,9 +5230,11 @@ look by eye, in a real deploy.
 It takes two deploys: a tab opened before the first one has no code to notice it with. The second can be any later
 deploy that changes something in `admin/`.
 
-- [ ] **1. Deploy this change to ucb-qa,** through the pipeline as usual. Expected: the plan changes only the new
-  image's task definitions and what uses them.
-- [ ] **2. Each answer names the app's script.**
+- [x] **1. Deploy this change to ucb-qa,** through the pipeline as usual. Expected: the plan changes only the new
+  image's task definitions and what uses them. (December 18, 2026, 00:22 UTC: `deploy-run --env ucb-qa` deployed
+  35a4723, with MON-73's #344 and #345; the apply was "2 added, 2 changed, 2 destroyed": the web and worker task
+  definitions replaced and their services updated, nothing else.)
+- [x] **2. Each answer names the app's script.**
 
   ```bash
   curl -sS -D - -o /dev/null https://<QA's address>/admin/v1/museums | grep -i x-serena-app
@@ -5239,16 +5242,19 @@ deploy that changes something in `admin/`.
   ```
 
   `<QA's address>` is the host name of QA's admin app. Run it from a campus address or the VPN. Expected:
-  `x-serena-app: /admin/assets/index-<hash>.js`, then the same path from the page.
-- [ ] **3. No notice on an up-to-date page.** Open QA's admin app in a new tab, sign in to PAHMA and open **Settings**.
+  `x-serena-app: /admin/assets/index-<hash>.js`, then the same path from the page. (December 18, 2026, 00:3x UTC, on
+  ucb-qa, at 35a4723: `x-serena-app: /admin/assets/index-Co4qqRKm.js`, and the page's script the same path.)
+- [x] **3. No notice on an up-to-date page.** Open QA's admin app in a new tab, sign in to PAHMA and open **Settings**.
   Expected: no line saying Serena admin has changed. Leave this tab open, and don't reload it, until the next deploy.
+  (December 18, 2026, Past requests signed in to PAHMA QA: no notice. Step 4 needs a tab opened before the next deploy
+  that changes `admin/`: open one again before that deploy if this one is gone.)
 - [ ] **4. The notice, after the next deploy that changes `admin/`.** Go back to the tab from step 3 (sign in again if it
   asks; don't reload). Expected: within a minute, a blue line under the app bar: "Serena admin has changed since this
   page was loaded. Reload the page to use the version Serena serves now. Anything you haven't saved will be lost.",
   with **Reload**. While the deploy is still replacing the web tasks, the line may come and go.
 - [ ] **5. Reload.** Click **Reload**. Expected: the same page loads again, still signed in, without the line.
 
-## 91. Where Past requests come from: top referring sites and requests by client, locally, then on ucb-qa (15 minutes locally, 15 on ucb-qa; before merging the pull request, then after the next deploy; MON-73)
+## 91. Where Past requests come from: top referring sites and requests by client, locally, then on ucb-qa (15 minutes locally, 15 on ucb-qa; before merging the pull request, then after the next deploy; MON-73; done locally December 17 and on ucb-qa December 18, 2026, step 8's filter not reachable there)
 
 What it checks: Past requests shows where the range's requests came from (design: Admin web app, The Past requests
 page, Where requests come from; mockup version 72): **Top referring sites** and **Requests by client** cards below By
@@ -5260,7 +5266,7 @@ queries (`ispresent(route)`, `isblank(referrer)`), so steps 7 and 8 matter most.
 On the local stack, from this pull request's branch (see "Testing a pull request locally" above), after
 `./serena etl pahma`, signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/:
 
-- [ ] **1. Requests from a few places.** Take the Blob CSID (`<blob>`) of the image whose URL `./serena etl pahma`
+- [x] **1. Requests from a few places.** Take the Blob CSID (`<blob>`) of the image whose URL `./serena etl pahma`
   printed. Ask for its Thumbnail as a browser on a portal, as a browser on another site, as a crawler, and as a script,
   and for a Blob nobody has, from the portal:
 
@@ -5284,51 +5290,70 @@ On the local stack, from this pull request's branch (see "Testing a pull request
   curl -s -o /dev/null -w '%{http_code}\n' -H 'Referer: https://portal.example.edu/' -A 'Mozilla/5.0 Chrome/131.0' http://localhost:8300/pahma/imageserver/blobs/00000000-0000-4000-8000-000000000000/derivatives/Medium/content
   ```
 
-  Expected: `302` for each (the first four served, the last the unavailable image).
-- [ ] **2. Top referring sites.** In **Past requests**, **Last hour** (Refresh if the requests aren't there yet).
+  Expected: `302` for each (the first four served, the last the unavailable image). (Done by Claude on the local stack
+  from the pull request's branch, December 17, 2026, before merging #344: as written.)
+- [x] **2. Top referring sites.** In **Past requests**, **Last hour** (Refresh if the requests aren't there yet).
   Expected: below By day and Most requested, **Top referring sites** lists `portal.example.edu` with 2 requests (1
   served, 1 unserved, "not listed 1"), `collections.example.org` with 1, and **No referring site** with 2 (the
   crawler and the script), each count higher by any requests of your own in the last hour. Hovering over
   `portal.example.edu` shows
   `https://portal.example.edu`; no site is a link; no `/search` or `findme` anywhere. The note under the table says
-  these are requests that reached Serena, not page views.
-- [ ] **3. Requests by client.** Expected, beside it (or below it, on a narrow window): **Chrome** (Browser) with 2
+  these are requests that reached Serena, not page views. (Done by Claude on the local stack from the pull request's
+  branch, December 17, 2026, before merging #344: as written: `portal.example.edu` 2, `collections.example.org` 1, No
+  referring site 2; no link, no `findme`.)
+- [x] **3. Requests by client.** Expected, beside it (or below it, on a narrow window): **Chrome** (Browser) with 2
   requests, 0 with no referring site; **Firefox** (Browser) 1; **Googlebot** (Crawler) 1, 1 with no referring site;
   **a script (curl)** (Script) 1, 1 with no referring site. Hovering over Chrome's Unserved count (1)
-  shows "not listed 1". The Requests column of each card adds up to the Served and Unserved totals at the top.
-- [ ] **4. The From column and the filters.** Expected: the table's **From** column shows each request's site (or "no
+  shows "not listed 1". The Requests column of each card adds up to the Served and Unserved totals at the top. (Done
+  by Claude on the local stack from the pull request's branch, December 17, 2026, before merging #344: as written:
+  Chrome 2, Firefox 1, Googlebot 1, a script (curl) 1; the cards side by side only on a wide window.)
+- [x] **4. The From column and the filters.** Expected: the table's **From** column shows each request's site (or "no
   referring site") with its client under it. Choose **Referring site** `https://portal.example.edu`. Expected: only
   the portal's two requests, and the address has `site=https%3A%2F%2Fportal.example.edu`. Choose **Client**
   `Chrome` too: the same two. Choose **Referring site** "No referring site" and **Client** "Any": the other requests.
-  Then choose **Last 24 hours**. Expected: both filters back to "Any", the table on page 1.
-- [ ] **5. The export.** Choose **Referring site** `https://portal.example.edu` again and click **Export CSV**.
+  Then choose **Last 24 hours**. Expected: both filters back to "Any", the table on page 1. (Done by Claude on the
+  local stack from the pull request's branch, December 17, 2026, before merging #344: as written; a new range cleared
+  both filters.)
+- [x] **5. The export.** Choose **Referring site** `https://portal.example.edu` again and click **Export CSV**.
   Expected: a file with the columns time (UTC), outcome, reason, path, kind, cache, signed link, referring site,
   client, route; two rows (the served Thumbnail and the unserved Medium), each with `https://portal.example.edu`,
-  `Chrome` and `direct`. With no filter, the crawler's row has an empty referring site and `Googlebot`.
-- [ ] **6. Nothing personal in the log.** As in section 85 step 6:
+  `Chrome` and `direct`. With no filter, the crawler's row has an empty referring site and `Googlebot`. (Done by
+  Claude on the local stack from the pull request's branch, December 17, 2026, before merging #344: as written, read
+  through the export's address with each filter.)
+- [x] **6. Nothing personal in the log.** As in section 85 step 6:
 
   ```bash
   ./serena logs web 2>&1 | grep -cE 'findme|Gecko/20100101'
   ```
 
-  Expected: `0` (press Ctrl-C if it waits).
+  Expected: `0` (press Ctrl-C if it waits). (Done by Claude on the local stack from the pull request's branch,
+  December 17, 2026, before merging #344: as written: `0` in the web log and its log file.)
 
 On ucb-qa, after the deploy that brings this pull request, signed in to PAHMA:
 
-- [ ] **7. The new queries in Logs Insights.** Open **Past requests**, **Last 24 hours**, then **Last 7 days**.
+- [x] **7. The new queries in Logs Insights.** Open **Past requests**, **Last 24 hours**, then **Last 7 days**.
   Expected: each loads without an error (a failed query would say "A query of the log ended failed…"); **Top referring
   sites** lists the QA portals' hosts (for example `portal-qa.hearstmuseum.berkeley.edu`) and **No referring site**;
   **Requests by client** lists browsers and, most likely, crawlers or scripts, with types. In each card, the Requests
   column adds up to the Served and Unserved totals at the top. If it doesn't, the difference is probably how Logs
-  Insights groups a line without a `referrer` or `client` field: note both totals.
+  Insights groups a line without a `referrer` or `client` field: note both totals. (December 18, 2026, 00:35 UTC, on
+  ucb-qa, at 35a4723: Last 24 hours had no requests; Last 7 days loaded without an error, Top referring sites
+  `portal-qa.hearstmuseum.berkeley.edu` 37,472, No referring site 230, Not recorded 539; Requests by client Chrome
+  37,474 (2 with no referring site), a script (Python) 199, a script (curl) 29, Not recorded 539. Each card adds up to
+  38,241, the Served 190 and Unserved 38,051 at the top; no link.)
 - [ ] **8. Not recorded.** If the range reaches back before MON-74's deploy to QA (December 11, 2026, 07:29 UTC), each
   card ends with **Not recorded**, and those requests' From says "not recorded"; choosing **Client** "Not recorded"
-  lists only them. If the range doesn't reach back that far, note that, and that every line has an origin.
-- [ ] **9. A request of your own.** From a QA portal's page, open an image as in section 85 step 7, then Refresh
+  lists only them. If the range doesn't reach back that far, note that, and that every line has an origin. (December
+  18, 2026: each card ended with Not recorded (539 in Last 7 days). The filter isn't reachable on QA, as in section 85
+  step 11: the table's newest 10,000 lines all date from December 11, 14:07 UTC or later, so none is not recorded and
+  the Client filter offers no Not recorded. The unit tests cover it.)
+- [x] **9. A request of your own.** From a QA portal's page, open an image as in section 85 step 7, then Refresh
   Past requests (**Last hour**). Expected: the portal's host in Top referring sites and in that request's From, with
-  your browser's family under it.
+  your browser's family under it. (December 18, 2026, 00:36:32 UTC: from `portal-qa`'s home page, a Thumbnail of a
+  SERENA-TEST record on Serena QA, served; after Refresh, Last hour listed it with From
+  `portal-qa.hearstmuseum.berkeley.edu` / Chrome, in both cards and in today's row of Referring sites and clients.)
 
-## 92. Referring sites and clients over time, locally, then on ucb-qa (10 minutes locally, 20 on ucb-qa; before merging the pull request, then after the next deploy; MON-73)
+## 92. Referring sites and clients over time, locally, then on ucb-qa (10 minutes locally, 20 on ucb-qa; before merging the pull request, then after the next deploy; MON-73; done locally December 17 and on ucb-qa December 18, 2026)
 
 What it checks: the second part of MON-73 (design: Daily request counts, Where requests came from, and Referring
 sites and clients, on the page; mockup version 72). Each day's count now keeps the day's 20 referring sites with the
@@ -5344,32 +5369,40 @@ On the local stack, from this pull request's branch (see "Testing a pull request
 signed in to PAHMA as `admin` (password `admin`) at http://localhost:5373/admin/. Locally the worker can't read the
 web container's log, so it stores nothing, and the card has only today's row, read from the log:
 
-- [ ] **1. Collapsed.** In **Past requests**, below **From the cache or CollectionSpace**, expect **Referring sites and
+- [x] **1. Collapsed.** In **Past requests**, below **From the cache or CollectionSpace**, expect **Referring sites and
   clients**, collapsed, with one line: "Since <today>: <n> requests", "most from portal.example.edu (<share>)", "no
   referring site <share>", and "browser … · crawler … · script …". Hovering over `portal.example.edu` shows
-  `https://portal.example.edu`; nothing in the card is a link.
-- [ ] **2. Sites.** Click its title. Expect a **Sites** / **Clients** switch and a **Day** / **Week** / **Month** /
+  `https://portal.example.edu`; nothing in the card is a link. (Done by Claude on the local stack from the pull
+  request's branch, December 17, 2026, before merging #345: as written: "Since Dec 17, 2026: 5 requests", most from
+  portal.example.edu (40%), no referring site 40%, browser 60% · crawler 20% · script 20%.)
+- [x] **2. Sites.** Click its title. Expect a **Sites** / **Clients** switch and a **Day** / **Week** / **Month** /
   **Year** switch, **Week** chosen, and one row, this week "(so far)": its requests, then `portal.example.edu`,
   `collections.example.org`, Other sites, and No referring site, each count with its share of the row. No Not
-  recorded column (every line on the local stack has its origin).
-- [ ] **3. Clients, and the address.** Click **Clients**, then **Day**. Expect the columns Browser, Crawler, Script,
+  recorded column (every line on the local stack has its origin). (Done by Claude on the local stack from the pull
+  request's branch, December 17, 2026, before merging #345: as written.)
+- [x] **3. Clients, and the address.** Click **Clients**, then **Day**. Expect the columns Browser, Crawler, Script,
   Other, None sent; "On this day: Chrome … · Firefox … · Googlebot … · a script (curl) …" under the table; and
   `origins_view=clients&origins=day` in the address. Reload: the card is still open, on Clients by day. Click
-  **Refresh** at the top: the row reads again with the rest of the page.
+  **Refresh** at the top: the row reads again with the rest of the page. (Done by Claude on the local stack from the
+  pull request's branch, December 17, 2026, before merging #345: as written: "On this day: Chrome 2 · a script (curl)
+  1 · Firefox 1 · Googlebot 1"; still open on Clients by day after a reload; Refresh read the row again.)
 
 On ucb-qa, after the deploy that brings this pull request, signed in to the QA deploy profile:
 
-- [ ] **4. The worker adds origins to the days it counted before.** Within a minute or two of the new worker task
-  starting, expect one "requests counted" line per museum, with `days` 0 and `origins_added` 28 (fewer for a museum
-  whose days the old worker hadn't all counted, which then shows them under `days`):
+- [x] **4. The worker adds origins to the days it counted before.** Within a minute or two of the new worker task
+  starting, expect one "requests counted" line per museum, with `days` 0 and `origins_added` 28, or 27 within the
+  hour after midnight UTC (fewer for a museum whose days the old worker hadn't all counted, which then shows them under
+  `days`):
 
   ```bash
   aws logs filter-log-events --profile serena-qa-deploy --region us-west-2 --log-group-name /serena/qa/worker --start-time "$(( $(date +%s) - 1800 ))000" --filter-pattern '"requests counted"' --query 'events[].message' --output text | tr '\t' '\n'
   ```
 
   Expect no "requests not counted" line. If there is one, its error says why (for example, a query Logs Insights
-  refused): note it.
-- [ ] **5. A day's item.** For a day after December 11, 2026 (when QA began recording where requests come from), with
+  refused): note it. (December 18, 2026, 00:19:47 UTC, the new worker's first loop: `"days": 0, "origins_added": 27,
+  "first": "2026-11-20", "last": "2026-12-16"`, no "requests not counted". 27, not 28: within the hour after midnight
+  UTC the day just ended isn't countable yet.)
+- [x] **5. A day's item.** For a day after December 11, 2026 (when QA began recording where requests come from), with
   requests:
 
   ```bash
@@ -5378,13 +5411,22 @@ On ucb-qa, after the deploy that brings this pull request, signed in to the QA d
 
   Expect `counted_at` unchanged from before the deploy and `origins_at` the deploy's time, `sites` with the QA
   portals' hosts (at most 20 by name, then `(other sites)`, `(none)`) and `clients` with families. For a day before
-  December 11, expect `(not recorded)` for most of the day's requests.
-- [ ] **6. The card's weeks.** In **Past requests**, open **Referring sites and clients**, **Sites**, **Week**. Expect
+  December 11, expect `(not recorded)` for most of the day's requests. (December 18, 2026, for 2026-12-11:
+  `counted_at` 2026-12-12T01:00:02 as before, `origins_at` 2026-12-18T00:19:44; `sites` portal-qa 37,459, `(none)` 2,
+  `(not recorded)` 560; `clients` Chrome 37,461, `(not recorded)` 560: both 38,021.)
+- [x] **6. The card's weeks.** In **Past requests**, open **Referring sites and clients**, **Sites**, **Week**. Expect
   the weeks since the counts began, newest first; the weeks before December 11 mostly **Not recorded**; the weeks
   after with the QA portals' hosts as columns. The totals line starts "Since Dec 11, 2026" (or the first day QA
-  recorded an origin), and "not recorded: …" counts the rest.
-- [ ] **7. The sums.** For the latest whole week, the row's Requests should equal the counts card's Served plus
+  recorded an origin), and "not recorded: …" counts the rest. (December 18, 2026: weeks W46 (from Nov 12) to W51, W46
+  to W49 empty; W50 portal-qa 37,471 (97%), No referring site 2, Not recorded 1,216 (3%); W51 so far 229. Totals:
+  "Since Dec 11, 2026: 37,702 requests", most from portal-qa (99%), not recorded 1,216. Clients by week: Chrome 37,474
+  · a script (Python) 199 · a script (curl) 29.)
+- [x] **7. The sums.** For the latest whole week, the row's Requests should equal the counts card's Served plus
   Unserved for the same week (**From the cache or CollectionSpace**, **Week**). A small difference means lines came
-  in after the day was counted: note it.
-- [ ] **8. A restart adds nothing.** Stop the worker's task (the service starts another). Expect no "requests counted"
-  line from the new task: every day has its count and its origins.
+  in after the day was counted: note it. (December 18, 2026: W51 229 = 168 served + 61 unserved; W50 38,689 = 525 +
+  38,164.)
+- [x] **8. A restart adds nothing.** Stop the worker's task (the service starts another). Expect no "requests counted"
+  line from the new task: every day has its count and its origins. (December 18, 2026: the worker restarted with `aws
+  ecs update-service --force-new-deployment` at 00:38 UTC; the new task logged "worker started" at 00:40:15, and no
+  "requests counted" by 00:45, when the log since 00:15 held only the deploy's worker start (00:19:44), its count
+  (00:19:47) and the new start.)
