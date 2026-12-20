@@ -5605,7 +5605,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   toward two-thirds over the first month (`docs/access-log-analysis.md`). Then update MON-33 with the time of step 10,
   and the design's Migration step 3 in a docs pull request.
 
-## 94. Past requests: a refused path's line break, and why a file has no preview (about 10 minutes; MON-105)
+## 94. Past requests: a refused path's line break, and why a file has no preview (about 10 minutes; MON-105; steps 1 and 2 done on ucb-qa December 18, 2026)
 
 What it checks: a path with an encoded line break shows it on Past requests (`…/content%0A`), instead of looking like
 the Blob path without it, and the file dialog gives the one reason it has no picture. Both were found in the first
@@ -5613,7 +5613,7 @@ hours of PAHMA's cutover (section 93, step 11). The unit tests check every case;
 Below, `<Serena QA's campus name>` is `DOMAIN_NAME` in `ucb-qa.local.conf`, and `<001>` record 001's Blob CSID (section
 63).
 
-- [ ] **1. The line break.** After `ucb-qa` runs this change, from anywhere:
+- [x] **1. The line break.** After `ucb-qa` runs this change, from anywhere:
 
   ```bash
   curl -s -o /dev/null -w '%{http_code}\n' "https://<Serena QA's campus name>/pahma/imageserver/blobs/<001>/content%0a"
@@ -5621,14 +5621,16 @@ Below, `<Serena QA's campus name>` is `DOMAIN_NAME` in `ucb-qa.local.conf`, and 
 
   Expected: `302`. Then, a minute or so later, in the admin app's **Past requests** for PAHMA, with Outcome
   **Unserved** and Reason **unknown path**: the request's path ends in `/content%0A`, with "(not a Blob path)", and
-  it isn't a link. Requests logged before this deploy still show without the line break.
-- [ ] **2. A TIFF.** In **Media look up**, look up a Blob whose original is a TIFF, and click **original** in its sizes
+  it isn't a link. Requests logged before this deploy still show without the line break. (December 18, 2026, build
+  `424769e`: `302` to the unavailable image; on Past requests as expected, seen in the unfiltered list.)
+- [x] **2. A TIFF.** In **Media look up**, look up a Blob whose original is a TIFF, and click **original** in its sizes
   table. Expected: "The file is a TIFF, which this page can't preview. That doesn't affect whether Serena serves it."
   If QA has none with a file, do this step in production: `5c085a4e-bfc7-4721-a1f6` is one of PAHMA's.
+  (December 18, 2026: record 004's TIFF gave that sentence.)
 - [ ] **3. Production.** After the next production deploy: step 1 with production's campus name and the Blob in step 2,
   then step 2.
 
-## 95. Memory and disk on the CloudWatch dashboard, on ucb-qa, then ucb-prod (30 minutes; after merging the pull request; MON-104; D336)
+## 95. Memory and disk on the CloudWatch dashboard, on ucb-qa, then ucb-prod (30 minutes; after merging the pull request; MON-104; D336; steps 1 to 4 done on ucb-qa December 18, 2026)
 
 What it does: the dashboard `serena-<env>` gets two more graphs. **Memory (%)** shows the app's and the worker's memory.
 **App disk (%), at each fetch** shows how full the app tasks' own disk is, where fetched files are checked before they
@@ -5644,7 +5646,7 @@ Below, `<your clone>` is a clone of this repository on `main`, after this pull r
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. The plan on ucb-qa.** It only reads.
+- [x] **1. The plan on ucb-qa.** It only reads.
 
   ```bash
   cd <your clone> && set -o pipefail; ./serena aws plan --env ucb-qa 2>&1 | tfsummary
@@ -5653,19 +5655,21 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Expected: `module.core.aws_cloudwatch_dashboard.main` changed in place, and two adds,
   `module.core.aws_cloudwatch_log_metric_filter.disk_used` and
   `module.core.aws_cloudwatch_log_metric_filter.unserved["fetch-busy"]`. No alarm is added or changed. Other changes may
-  come from the new image and from commits merged since QA's last deploy.
-- [ ] **2. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+  come from the new image and from commits merged since QA's last deploy. (December 18, 2026, from the pipeline's plan:
+  4 to add, 3 to change, 2 to destroy: these three, and the new image's two task definitions and their services.)
+- [x] **2. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
 
   ```bash
   cd <your clone> && ghwatch deploy.yml
   ```
 
-  Expected: the apply succeeds.
-- [ ] **3. Make a fetch.** The disk graph has points only when the app fetches a file it doesn't have yet. QA's readers
+  Expected: the apply succeeds. (December 18, 2026: run 50412598544, `424769e`, started with `deploy-run`.)
+- [x] **3. Make a fetch.** The disk graph has points only when the app fetches a file it doesn't have yet. QA's readers
   may already have caused some. If not, open an image in QA that Serena hasn't served before (one of the synthetic
   records' sizes, since most of PAHMA QA's real files are missing). In the admin app's **Past requests**, it shows as
-  fetched from CollectionSpace.
-- [ ] **4. The graphs.** Wait about 10 minutes after the fetch. Then get the dashboard's link:
+  fetched from CollectionSpace. (December 18, 2026: five sizes of records 002, 007, 010 and 020, each a miss, at
+  00:18 UTC.)
+- [x] **4. The graphs.** Wait about 10 minutes after the fetch. Then get the dashboard's link:
 
   ```bash
   cd <your clone> && ./serena aws status --env ucb-qa
@@ -5678,6 +5682,10 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
     (ECS already kept it).
   - **App disk (%), at each fetch**: **Highest** and **Lowest**, with points at the times of fetches, both low.
   - **Unserved requests, by reason**: `fetch_busy` is in the list, normally with no data.
+
+  (December 18, 2026: as expected, with the six alarms OK. Memory: the app about 5%; the worker's highest about 14%
+  before the deploy and 6% after it. Disk: one point, about 7%, at about 00:15 UTC. With one fetch time, Highest and
+  Lowest are nearly the same, so only one dot shows. `fetch_busy` in the list, no data.)
 - [ ] **5. The disk returns to its baseline.** After a few days with fetches, look at **App disk (%), at each fetch**
   over that time. Expected: **Lowest** stays level between deploys. If it keeps rising, fetched files are being left
   behind: note it.
