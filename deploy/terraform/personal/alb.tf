@@ -7,6 +7,7 @@ resource "aws_lb" "main" {
 
   # A miss answers only once the file is stored (design: Image fetch). CloudFront stops waiting sooner
   # (origin_read_timeout, D184); a fetch it gave up on still finishes, so the next request is a hit.
+  # The app's --timeout-keep-alive (deploy/Dockerfile) must stay longer than this (MON-112).
   idle_timeout               = 300
   drop_invalid_header_fields = true
 }
