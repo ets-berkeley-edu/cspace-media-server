@@ -1366,6 +1366,10 @@ Those decisions still hold, for all three sources:
   paths is at least 300 seconds too, so a first request for a very large original gets the image (D295). In personal
   environments and stage 1, CloudFront, in front of the load balancer, waits 60 seconds; a longer first fetch gets a
   504 there, and the next request is a hit (D184). No CloudFront timeout quota increase is needed.
+- **Idle connections.** The load balancer keeps its connections to the app open between requests, to reuse them. The app
+  keeps an idle one for 310 seconds, longer than the load balancer's 300, so the load balancer always closes it first
+  (decided December 19, 2026, MON-112). Until then the app closed it after 5 seconds, uvicorn's default, and a request
+  sent at that moment was lost: the load balancer answered `502` to 6 of production's first 82,000 or so requests.
 
 ## Storage
 

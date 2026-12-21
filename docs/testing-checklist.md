@@ -5693,6 +5693,32 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   as usual. Expected: the same results, on the dashboard `serena-prod`. The disk graph fills in once a portal sends its
   requests to production.
 
+## 96. No 502s from idle connections, on ucb-qa, then ucb-prod (10 minutes, then a look a week later; after merging the pull request; MON-112)
+
+What it does: the app now keeps an idle connection from the load balancer open for 310 seconds, longer than the load
+balancer's 300. Before, it closed it after 5, and a request sent at that moment got a `502`. Only the image's start
+command changes; the Terraform files change only in comments.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged. Sign in first:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the apply succeeds, and `./serena aws status --env ucb-qa` shows the new image, web running 2 of 2 and no
+  alarm firing.
+- [ ] **2. Deploy ucb-prod** the same way, approved by a reviewer. Expected: the same, with `--env ucb-prod`. Note the
+  time.
+- [ ] **3. A week later, production's 502s.** In CloudWatch › Metrics › ApplicationELB › Per AppELB Metrics, choose
+  `HTTPCode_ELB_502_Count` for `serena-prod`, with the statistic Sum, from the time of step 2. Expected: no data, or
+  none outside a deploy. Before the fix, production had 6 in its first day and a half with PAHMA's traffic.
+
 ## 97. Past requests: collapsible panes, locally, then on ucb-qa (5 minutes each; before merging the pull request, then after the next deploy; MON-113; steps 1 to 6 done locally December 20, 2026)
 
 What it checks: every pane on Past requests collapses to one line with a summary, the browser remembers each pane, and
