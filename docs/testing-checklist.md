@@ -5490,7 +5490,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   the move these alerts are the first sign that PAHMA's images are failing.
   (December 18, 2026: `Alert email:` the Ops list, without `NOT CONFIRMED`. Ops' confirmation that the list delivers
   to them is still to note.)
-- [ ] **3. Last night's ETL list update.** Sign in to production's admin app (`https://<production's campus
+- [x] **3. Last night's ETL list update.** Sign in to production's admin app (`https://<production's campus
   name>/admin/`, from campus or the VPN) as a PAHMA admin. In **Past refreshes**, expect PAHMA's latest refresh from
   last night, **Updated**. On **Alerts**, expect none open (for example, no "The placeholder image isn't set"). Then:
 
@@ -5500,9 +5500,13 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Expected: five rows, `image` and `public`, each with an address on production's campus name.
   (December 18, 2026: five rows as expected, and more listed. Some of PAHMA's CSIDs are 23 characters, four groups,
-  not a full UUID: older records' CSIDs, served like any other (step 6). Past refreshes and Alerts are still to note.)
-- [ ] **4. PAHMA's settings.** In the admin app, open **Settings** and check PAHMA's size limits, its delta threshold
+  not a full UUID: older records' CSIDs, served like any other (step 6). Past refreshes: Updated. Alerts: none open.)
+- [x] **4. PAHMA's settings.** In the admin app, open **Settings** and check PAHMA's size limits, its delta threshold
   and its placeholder image (`deploy/README.md`, Adding a museum, step 8). Note anything you change.
+  (December 20, 2026, after the move: the size limits, the delta threshold (5%), the ETL's settings and the watchdog's
+  deadline at their default values; the placeholder image is Blob `59a733dd-d641-4e1a-8552`, PAHMA's "Image
+  restricted" picture. The audit log is kept 183 days instead of 90, changed by another of PAHMA's admins on December
+  18, which raised the "An admin changed a setting" alert, as it should.)
 - [ ] **5. The AWS tests, read-only.** On the VPN:
 
   ```bash
@@ -5588,6 +5592,12 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Going back, at any time: ask Ops to delete the rule (MON-33, step 6), then check that step 9's command without the
   header gives `200` from the webapps host again. Nothing else changes.
 
+  (December 18, 2026: Ops removed the condition between 17:08 and 17:18 UTC, about 09:15 Pacific; Ops has the exact
+  time. Without the header, step 9's Blob gets the load balancer's `302` to Serena, then `200 image/jpeg` in the end
+  (checked again December 19). Past requests showed PAHMA's portal among the referring sites within minutes. December
+  20: a BAMPFA image path is still answered by Apache, `200`, not redirected. Still to note: the portal's pages and
+  another museum's portal, seen in a browser.)
+
 **The first day.**
 
 - [ ] **11. The first hour.** Keep the dashboard (the `Dashboard:` link in `status`) and **Past requests** open:
@@ -5599,11 +5609,21 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
     the portal shows, is not: look a few up in **Media look up**.
 
   Note the counts after an hour, and anything that made you consider going back.
+  (The first hour's own counts weren't noted. From Past requests, read December 21 at 05:09 UTC, served and unserved by
+  UTC day: December 18, 10,733 and 115; December 19, 68,957 and 147; December 20, 95,302 and 221. In the 7 days to then,
+  523 unserved of 208,072 (0.25%): 398 `not_listed`, 100 `unknown_path`, 11 `placeholder_not_set` (all December 16,
+  before the move), 8 `derivative_not_served`, 4 `bad_csid`, 1 `no_file`, 1 `recalled` (an admin's test); no
+  `cspace_error`, `cspace_unavailable`, `cspace_refused`, `too_large`, `wrong_content_type`, `fetch_busy` or
+  `internal_error`. 97 of the `unknown_path` came on December 20, probably from one Python script: still to look into.
+  The cache answered about 10% on the first afternoon (a total since October 29) and 47% of the last 24 hours, when
+  56,209 files were fetched from CollectionSpace, about 0.65 a second on average. The alarms' states are still to note.)
 - [ ] **12. The next morning.** After the night's ETL run, **Past refreshes** shows PAHMA's refresh **Updated**;
   `./serena aws status --env ucb-prod` shows `Alarms: on` with nothing firing; and no alert email came overnight (or
   note those that did). Expect the cache's share of requests (hits) to be about a quarter in the first days, rising
   toward two-thirds over the first month (`docs/access-log-analysis.md`). Then update MON-33 with the time of step 10,
   and the design's Migration step 3 in a docs pull request.
+  (PAHMA's refreshes of December 18 and 19, the first two nights after the move: both Updated, 975,064 rows, at 05:52
+  UTC. No alert waiting on December 20. Still to note: `status`, and whether any alert email came.)
 
 ## 94. Past requests: a refused path's line break, and why a file has no preview (about 10 minutes; MON-105; steps 1 and 2 done on ucb-qa December 18, 2026)
 
