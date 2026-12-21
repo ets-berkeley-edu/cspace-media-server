@@ -40,4 +40,7 @@ RUN chmod -R a+rX /app
 USER serena
 EXPOSE 8000
 # The app. The worker's task runs: python -m serena.worker
-CMD ["uvicorn", "serena.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-server-header"]
+# The app keeps an idle connection open longer than the load balancer does (idle_timeout, 300 seconds), so the load
+# balancer closes it first. With uvicorn's own 5 seconds, a request sent just as the app closed got a 502 (MON-112).
+CMD ["uvicorn", "serena.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-server-header", \
+     "--timeout-keep-alive", "310"]
