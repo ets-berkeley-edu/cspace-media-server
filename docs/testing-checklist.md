@@ -5725,14 +5725,16 @@ Below, `<your clone>` is a clone of this repository on `main`, after this pull r
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+- [x] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
 
   ```bash
   cd <your clone> && ghwatch deploy.yml
   ```
 
   Expected: the apply succeeds, and `./serena aws status --env ucb-qa` shows the new image, web running 2 of 2 and no
-  alarm firing.
+  alarm firing. (December 20, 2026: run 50736274660, `3c6dea4`, started with `deploy-run`: "2 added, 2 changed, 2
+  destroyed", the web and worker task definitions and their services. Status: image `3c6dea4303d6`, web 2 of 2, worker
+  1 of 1, no alarm named as firing.)
 - [ ] **2. Deploy ucb-prod** the same way, approved by a reviewer. Expected: the same, with `--env ucb-prod`. Note the
   time.
 - [ ] **3. A week later, production's 502s.** In CloudWatch › Metrics › ApplicationELB › Per AppELB Metrics, choose
