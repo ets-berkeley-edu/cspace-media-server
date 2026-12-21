@@ -5739,7 +5739,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   `HTTPCode_ELB_502_Count` for `serena-prod`, with the statistic Sum, from the time of step 2. Expected: no data, or
   none outside a deploy. Before the fix, production had 6 in its first day and a half with PAHMA's traffic.
 
-## 97. Past requests: collapsible panes, locally, then on ucb-qa (5 minutes each; before merging the pull request, then after the next deploy; MON-113; steps 1 to 6 done locally December 20, 2026)
+## 97. Past requests: collapsible panes, locally, then on ucb-qa (5 minutes each; before merging the pull request, then after the next deploy; MON-113; done December 20, 2026)
 
 What it checks: every pane on Past requests collapses to one line with a summary, the browser remembers each pane, and
 "Expand all" / "Collapse all" does them all. The unit tests and the Selenium test T158 (`./serena test`) check the same
@@ -5774,5 +5774,8 @@ real requests. It changes nothing in Serena.
   reads **Collapse all**. Click it. Expected: every pane collapses, and the button reads **Expand all** again.
 - [x] **6. By keyboard.** Press Tab to a pane's name and press Enter. Expected: it opens or collapses, and the focus
   stays on it.
-- [ ] **7. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 6 on its Past requests page for PAHMA. Expected:
-  the same, with QA's own requests.
+- [x] **7. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 6 on its Past requests page for PAHMA. Expected:
+  the same, with QA's own requests. (December 20, 2026, by Claude in a browser, on `3c6dea4`: as expected. Last 7 days
+  changed 10 requests to 640, and "11 requests match the filters" for cspace error, the count in Unserved. One click on
+  **Collapse all** did nothing, and the panes stayed open; nobody else was using the page. It worked every time after:
+  10 clicks on QA, in the same conditions too, and 192 on the local stack. Not explained.)
