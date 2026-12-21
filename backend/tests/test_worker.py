@@ -1,5 +1,6 @@
 import gzip
 import hashlib
+import weakref
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,10 +10,12 @@ from etl_helpers import auth, is_problem, start
 from fastapi.testclient import TestClient
 
 from serena import museum, tables
+from serena import servability_update as updating
 from serena.config import Settings
 from serena.museum_settings import MuseumSettings
 from serena.refreshes import Refreshes
 from serena.servability_update import current_rows
+from serena.servable_list import Row, read_rows
 from serena.store import Store
 from serena.worker import Worker, WorkerServices
 
@@ -86,6 +89,35 @@ def test_the_next_day_deletes_writes_and_leaves_alone(client: TestClient, worker
     assert refresh["update"] == {"deleted": 2, "written": 2, "unchanged": 97, "recalls_ended": 0,
                                  "recalls_kept": 0}
     assert served(store) == second
+
+
+class _Rows(dict[str, Row]):
+    """A list's rows that a weak reference can follow (a plain dict takes none)."""
+
+
+def test_the_previous_list_is_let_go_before_the_update(client: TestClient, worker: Worker, store: Store, clock: Any,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:
+    """The check holds two ETL lists, the previous and the new, and the update one. The previous list used to stay
+    in memory through the update, which made the update the worker's peak (measured December 21, 2026)."""
+    refresh_date(client, worker, {"b1": "m1"})
+    clock.now = datetime(2026, 10, 11, 10, 30, tzinfo=UTC)
+    read: list[weakref.ref[_Rows]] = []
+    held: list[bool] = []
+    update = updating.update
+
+    def reading(handle: Any) -> _Rows:
+        rows = _Rows(read_rows(handle))
+        read.append(weakref.ref(rows))
+        return rows
+
+    def updated(*args: Any, **kwargs: Any) -> updating.Counts:
+        held.extend(ref() is not None for ref in read)
+        return update(*args, **kwargs)
+
+    monkeypatch.setattr("serena.worker.read_rows", reading)
+    monkeypatch.setattr(updating, "update", updated)
+    assert refresh_date(client, worker, {"b1": "m1"})["state"] == "updated"
+    assert held == [False, True]  # the previous list, then the new one the update applies
 
 
 def test_too_many_changes_fail_the_check(client: TestClient, worker: Worker, store: Store, clock: Any) -> None:
