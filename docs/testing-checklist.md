@@ -4104,7 +4104,7 @@ deployed environment, straight to Serena and through the webapps-qa redirect. Be
   line breaks a `302` to `…/pahma/unavailable.svg`, the plain path a `302` to a signed address under
   `/pahma/objects/`. Step 3 waits for MON-33.)
 
-## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request; steps 1 to 8 done on ucb-stage2 December 7 and 8, 2026)
+## 78. Audio served, on ucb-stage2, then ucb-prod (30 minutes in each, and an optional 35-minute wait; with Ops as reviewers; after merging the pull request; steps 1 to 8 done on ucb-stage2 December 7 and 8, 2026, step 9 on ucb-prod December 18 and 20)
 
 What it checks: Serena serves audio files, as their original file only (design: Kinds, Audio; D312 to D315; MON-60).
 Video is still refused. A browser's `<audio>` player fetches the file from the signed CloudFront address in Range
@@ -4215,7 +4215,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   (MB)", 500, the default value. Any size limit an admin changed before this deploy still shows as changed, with its
   value (D315): if none was changed on ucb-stage2, say so here; the unit tests check it. (December 8, 2026: as
   expected. No size limit had been changed on ucb-stage2, only the placeholder image.)
-- [ ] **9. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
+- [x] **9. Production.** With the next production deploy (the Deploy workflow with `-f environment=ucb-prod`,
   approved by a reviewer from Ops who didn't start the run): step 1; steps 3, 4 and 6 with production's campus name
   and one of PAHMA's real public audio Blobs, which this lists (if it lists none, PAHMA has no public audio, and
   steps 3, 4 and 6 wait until it has):
@@ -4231,8 +4231,10 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   then CloudFront's `200`, `content-type: audio/aac`, 2,681,663 bytes, `max-age=900`, the CORS header; step 4, `206`
   with `content-range: bytes 0-1023/2681663`, then `bytes 2681563-2681662/2681663`; step 6, it played to the end in
   Chrome (CloudFront's `206` in the Network tab) and in Safari. Chrome showed its length as 2:54, Safari as 2:40: a raw
-  AAC file has no length in it, so each browser estimates it; the bytes were the same. Past requests is still to
-  check, a few days from now.)
+  AAC file has no length in it, so each browser estimates it; the bytes were the same.
+  Past requests, read December 21 at 05:09 UTC for the 7 days before: no request of any kind refused with "wrong
+  content type" or "too large", so no type to add and no limit to raise. It doesn't count requests by kind, so how
+  many audio files were asked for isn't known. MON-60 is resolved.)
 
 ## 79. Media look up says an unknown CSID once, locally, then on ucb-qa (10 minutes; before merging the pull request, then after the next deploy; step 3 done on ucb-qa December 9, 2026)
 
@@ -5549,7 +5551,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   (December 18, 2026: section 76's checks from Serena's own address had passed on December 15; its steps 5 and 6 wait
   for step 9. Section 77's step 2 passed in production; its step 3 waits for step 9. PAHMA has public audio, and
-  section 78's steps 3, 4 and 6 passed with it; Past requests for audio refusals is a few days away. The dashboard
+  section 78's steps 3, 4 and 6 passed with it; Past requests showed no audio refused in the days after. The dashboard
   waits for step 11.)
 - [ ] **8. Your decisions, noted here.**
   - **PAHMA's staff.** Send PAHMA's contact a few of their records' images at Serena's address (from step 3's list,
