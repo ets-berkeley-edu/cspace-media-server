@@ -195,14 +195,16 @@ def answer_of(status: int, location: str | None) -> str:
 def replay(base_url: str, requests: list[tuple[float, str, str, str, str]], *, speed: float, concurrency: int,
            follow: int, timeout: float = 180.0, clock: Callable[[], float] = time.monotonic,
            sleep: Callable[[float], None] = time.sleep, progress: Callable[[str], None] | None = None,
-           ) -> list[Outcome]:
+           stop: Callable[[list[Outcome]], bool] | None = None) -> list[Outcome]:
     """Sends the requests at their times divided by `speed`, at most `concurrency` at once, each thread keeping its
     own connection. Follows one 302 in `follow` (0: none).
 
     A request that fails before any answer on a connection that has already had one is sent once more, on a new
     connection: CloudFront closes idle keep-alive connections, and the first replay in stage 1 lost 653 requests that
     way, none of which reached Serena. Only a second failure, a failure on a new connection, or a timeout counts as
-    "no answer"."""
+    "no answer".
+
+    `stop`, asked before each request with the outcomes so far, ends the replay early: nothing more is sent."""
     target = urllib.parse.urlsplit(base_url)
     jobs: queue.Queue[tuple[float, str, str, str] | None] = queue.Queue(maxsize=concurrency)
     outcomes: list[Outcome] = []
@@ -262,6 +264,10 @@ def replay(base_url: str, requests: list[tuple[float, str, str, str, str]], *, s
         wait = due - (clock() - start)
         if wait > 0:
             sleep(wait)
+        if stop:
+            with lock:
+                if stop(outcomes):
+                    break
         jobs.put((due, method, path, museum))  # waits while every thread is busy: then requests go late
         if progress and n % 1000 == 0:
             progress(f"  {n} of {total} sent")

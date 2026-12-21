@@ -80,7 +80,7 @@ The local stack, from the repository's root (Docker only; never AWS or a real Co
 ./serena down          # stop; moto forgets everything
 ```
 
-AWS (`deploy/README.md`): `./serena aws deploy | plan | status | logs | etl <museum> | replay | pause | resume |
+AWS (`deploy/README.md`): `./serena aws deploy | plan | status | logs | etl <museum> | replay | fill-cache | pause | resume |
 cdn-key | confirm-alerts | destroy | rehearsal-vpc | settings push|set|pull|show|migrate|delete | pipeline | sim-secrets`
 (`deploy/aws.sh`, Terraform in `deploy/terraform/`, the production image `deploy/Dockerfile`).
 The person deploying runs them in their own AWS account (D277). In the UC Berkeley environments, only Richard runs

@@ -5776,3 +5776,45 @@ real requests. It changes nothing in Serena.
   stays on it.
 - [ ] **7. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 6 on its Past requests page for PAHMA. Expected:
   the same, with QA's own requests.
+
+## 98. Filling QA's cache with files production has served, and load-testing QA (about 15 minutes for the trial; D337, D338; steps 1 to 3 done on ucb-qa December 20, 2026)
+
+This copies real images into ucb-qa's cache from production's Serena, so that QA can be load-tested. It only reads from
+production, and asks only for files production's log shows it has already served. The list of those files is outside the
+repository.
+
+- [x] **1. The trial: the 1,000 most requested files.** Signed in to QA's AWS account:
+
+  ```bash
+  cd <your clone>
+  ```
+
+  ```bash
+  ./serena aws fill-cache pahma --env ucb-qa --list <the list> --source https://<production's Serena> --limit 1000
+  ```
+
+  It says what it will do and asks; answer `y`. Expected: a line of counts every 100 files, then `Done in … minutes`,
+  with nearly all of them `stored`, a few `not servable in QA` (the placeholder image is one) and no failures. Note the
+  minutes and the MB stored: they say how long and how large the whole list would be. (December 20, 2026: 976 stored,
+  24 not servable, no failures, 109.7 MB in 3.3 minutes. These were all `Medium`; an `OriginalJpeg` averages about 2 MB.)
+- [x] **2. QA serves them.** Take an image from the top of the list, and open its address on QA:
+  `https://<QA's Serena>/pahma/imageserver/blobs/<Blob CSID>/derivatives/<size>/content`. Expected: the image, and in the
+  admin app's **Past requests** a line saying it came from the cache. (December 20, 2026: 10 images, each with the
+  right bytes; Past requests not looked at.)
+- [x] **3. Production fetched nothing for it.** Look at production's log for the trial's minutes. Expected: the trial's
+  requests are cache hits. A miss would mean production had to fetch that file from CollectionSpace: stop, and find out
+  why before going on. (December 20, 2026: every one a cache hit.)
+- [ ] **4. More of the list.** Run step 1's command again with `--limit 20000` (about 16 GB, a little over an hour).
+  Expected: the first 976 are `already cached`, then the rest are stored, and the command ends by naming the list of
+  files QA has, `<the list>.cached.tsv`. Ctrl-C stops only the display (and then that list isn't saved: run the command
+  again once the task has ended); the command prints how to stop the task.
+- [ ] **5. The load test, planned.** Sends nothing:
+
+  ```bash
+  ./serena aws replay --env ucb-qa --events <production's log> --cached <the list>.cached.tsv --busiest hour --speed 20 --dry-run
+  ```
+
+  Expected: the slice, its number of requests, and how many a second they'd be.
+- [ ] **6. The load test.** The same command without `--dry-run`, first with `--speed 1` for a few minutes' slice
+  (`--from … --minutes 5`), then with `--speed 20`. Expected: every answer `served`, few or none late, then the web
+  tasks' CPU and memory. QA's alarms stay OK.

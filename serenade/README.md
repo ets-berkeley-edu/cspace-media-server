@@ -220,6 +220,38 @@ repository.
   September 2026's busiest minute cold took about 25% CPU in the busiest minute and 7% memory (checklist section 32).
 - **Tested** in `backend/tests/test_replay.py` (CI's backend job), with logs made up in the tests.
 
+## Filling QA's cache
+
+`load/cache_fill.py` copies files another Serena (production) has already served into QA's cache, so that QA can be
+tried with real images, which PAHMA QA's CollectionSpace doesn't have (D337; checklist section 98). First make the list
+from that Serena's log, outside the repository, then run it:
+
+```
+python3 serenade/load/served_list.py --events events.json --museum pahma --out served.tsv
+./serena aws fill-cache pahma --env ucb-qa --list served.tsv --source https://<the other Serena> --limit 1000
+```
+
+- **Only files already served.** The other Serena has them in its cache, so it fetches and stores nothing new. The
+  requests are in its log and its request counts, though.
+- **What each file ends as**: `stored`; `already cached`; `not servable in QA` (not on QA's list, restricted, recalled
+  or the placeholder image) or `not served by QA` (a size), neither of which is asked for; or a failure (`no answer`,
+  `not a stored file`, `download failed`, `wrong bytes`, `wrong content type`, `too large`, `error`). After 20 failures
+  in a row it stops.
+- **At the end** the command saves the list of files QA has beside `--list`, as `<list>.cached.tsv`.
+- **Tested** in `backend/tests/test_cache_fill.py` (CI's backend job).
+
+## Load-testing QA with production's requests
+
+`load/replay_served.py` sends QA the requests in another Serena's log, for the files QA has cached (D338):
+
+```
+./serena aws replay --env ucb-qa --events events.json --cached served.cached.tsv --busiest hour --speed 20 --dry-run
+```
+
+Without `--dry-run` it sends them, then prints what the other replay does. It stops early if more than 2% of the answers
+aren't a stored file. All the requests are cache hits, so it tries Serena's answering, not its fetching. Tested in
+`backend/tests/test_replay_served.py`.
+
 ## Packages
 
 Pinned with hashes in `requirements.txt`; change `requirements.in` and run

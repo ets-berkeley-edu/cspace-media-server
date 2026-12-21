@@ -25,6 +25,12 @@
 #                              the cleaned access logs (serenade/load/replay.py, D278-D288), then the web and worker
 #                              services' CPU and memory from CloudWatch for the run. --dry-run prints the slice and
 #                              the ./serena aws etl --sizes command to run first, sending nothing
+#   ./serena aws replay --events EVENTS.json --cached CACHED.tsv (--busiest hour | --from TIME [--minutes N])
+#                              [--speed X] [--concurrency N] [--follow N] [--dry-run]   ucb-qa only: replay another
+#                              Serena's requests, for the files fill-cache put in QA (D338)
+#   ./serena aws fill-cache MUSEUM --list FILE --source URL [--limit N] [--per-second N]   ucb-qa only: fill QA's cache
+#                              with files another Serena has already served (serenade/load/cache_fill.py, D337), as
+#                              one task in QA; asks first. Run again, it carries on where it stopped
 #   ./serena aws cspace-secret MUSEUM   set a museum's read-only CollectionSpace account (asks; nothing is shown or saved)
 #   ./serena aws etl-token MUSEUM [--show]   make a museum's new ETL token (the old one keeps working until the
 #                              next); shows it once, for the ETL's token file. Where the museum's ETL server reads it
@@ -1862,16 +1868,25 @@ serenade_venv() {  # serenade_venv COMMAND: makes serenade/.venv once (the AWS t
 
 # The access-log replay (D278-D288): only against an environment with the simulator, whose misses fetch from it, never
 # from a museum's CollectionSpace (D279); from this computer, through CloudFront, as visitors' requests come (D286).
+# With --events (D338), another Serena's requests against QA only, for files QA has cached, so that none is a miss
+# either (serenade/load/replay_served.py).
 replay_logs() {  # replay_logs [serenade/load/replay.py options]
   load_env
-  [ "$SIMULATED_CSPACE" = true ] && [ "$OPEN_IMAGES" = false ] ||
-    die "'$ENV' isn't an environment with the simulator and closed images: the replay runs only against one (D279)."
-  local museum arg dry=false url summary metric svc
+  local museum arg dry=false url summary metric svc module=replay allowed=SERENA_REPLAY_SIMULATED
+  for arg in "$@"; do
+    [ "$arg" != --dry-run ] || dry=true
+    case "$arg" in --events|--events=*) module=replay_served allowed=SERENA_REPLAY_QA ;; esac
+  done
+  if [ "$module" = replay_served ]; then
+    [ "$ENV" = ucb-qa ] && [ "$NAME" = serena-qa ] || die "replay --events runs only against QA (--env ucb-qa), not '$ENV'."
+  else
+    [ "$SIMULATED_CSPACE" = true ] && [ "$OPEN_IMAGES" = false ] ||
+      die "'$ENV' isn't an environment with the simulator and closed images: the replay runs only against one (D279)."
+  fi
   museum="$(museum_names | head -n 1)"
-  for arg in "$@"; do [ "$arg" != --dry-run ] || dry=true; done
   serenade_venv replay
   if [ "$dry" = true ]; then
-    serenade/.venv/bin/python -m serenade.load.replay --museum "$museum" --env "$ENV" "$@"
+    serenade/.venv/bin/python -m "serenade.load.$module" --museum "$museum" --env "$ENV" "$@"
     return
   fi
   check_account; need_terraform; tf_init "$ROOT"; need_deployed
@@ -1879,7 +1894,7 @@ replay_logs() {  # replay_logs [serenade/load/replay.py options]
   url="$(app_url)"
   case "$url" in https://*) ;; *) die "'$ENV' has no address yet: run ./serena aws deploy again." ;; esac
   summary="$(mktemp)"
-  SERENA_REPLAY_SIMULATED=true serenade/.venv/bin/python -m serenade.load.replay --url "$url" --museum "$museum" \
+  env "$allowed=true" serenade/.venv/bin/python -m "serenade.load.$module" --url "$url" --museum "$museum" \
     --env "$ENV" --summary "$summary" "$@" || { rm -f "$summary"; die "The replay stopped; nothing was changed."; }
   local start end
   start="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["window"]["start"])' "$summary")"
@@ -1897,6 +1912,85 @@ replay_logs() {  # replay_logs [serenade/load/replay.py options]
         serenade/.venv/bin/python -m serenade.load.metrics "$svc ${metric%Utilization}"
     done
   done
+}
+
+# Fills QA's cache with files another Serena (production) has already served (D337): PAHMA QA's CollectionSpace has the
+# records but not the files. One task, from the web service's own task definition and network, so nothing is deployed.
+# The deployer's permissions cover every serena-* environment, so this refuses all but QA, and so does the script.
+fill_cache() {  # fill_cache MUSEUM --list FILE --source URL [--limit N] [--per-second N]
+  local museum="${1:-}" list="" source="" limit=0 rate=5 script=serenade/load/cache_fill.py
+  shift || true
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "$1 needs a value"
+    case "$1" in
+      --list) list="$2" ;; --source) source="$2" ;; --limit) limit="$2" ;; --per-second) rate="$2" ;;
+      *) die "Usage: ./serena aws fill-cache <museum> --list FILE --source URL [--limit N] [--per-second N]" ;;
+    esac
+    shift 2
+  done
+  load_env
+  [ "$ENV" = ucb-qa ] && [ "$NAME" = serena-qa ] || die "fill-cache runs only against QA (--env ucb-qa), not '$ENV'."
+  need_museum "$museum" fill-cache
+  [ -f "$list" ] || die "--list needs the file made by serenade/load/served_list.py."
+  case "$source" in https://*) ;; *) die "--source needs the other Serena's address, https://..." ;; esac
+  case "$limit" in ''|*[!0-9]*) die "--limit needs a whole number (0 for the whole list)" ;; esac
+  case "$rate" in ''|0|*[!0-9]*) die "--per-second needs a whole number, 1 or more" ;; esac
+  check_account
+  local service definition network bucket prefix sum overrides task id ok state code token="" next out
+  service="$(aws_ ecs describe-services --cluster "$NAME" --services web --query 'services[0]' --output json)"
+  definition="$(printf '%s' "$service" | python3 -c 'import json,sys; print(json.load(sys.stdin)["taskDefinition"])')"
+  network="$(printf '%s' "$service" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["networkConfiguration"]))')"
+  bucket="$(aws_ ecs describe-task-definition --task-definition "$definition" \
+    --query "taskDefinition.containerDefinitions[0].environment[?name=='SERENA_BUCKETS'].value | [0]" --output text |
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1], ""))' "$museum")"
+  case "$bucket" in "$NAME-$museum-"*) ;; *) die "Couldn't find QA's bucket for $museum. Nothing was changed." ;; esac
+  echo "One task in '$ENV' will look at $([ "$limit" = 0 ] && echo "every file" || echo "the first $limit files") in $list, and store in QA's bucket and"
+  echo "cache index those QA may serve and hasn't cached, read from $source at most $rate a second."
+  read -r -p "Go ahead? [y/N] " ok
+  case "$ok" in y|Y|yes) ;; *) die "Stopped; nothing was changed." ;; esac
+  # Under servable-list/, where the app's role may read; each run's files stay there, as every file in the bucket does.
+  prefix="servable-list/cache-fill/$(date -u +%Y%m%dT%H%M%SZ)"
+  aws_ s3 cp --only-show-errors "$script" "s3://$bucket/$prefix/cache_fill.py"
+  aws_ s3 cp --only-show-errors "$list" "s3://$bucket/$prefix/served.tsv"
+  sum="$(shasum -a 256 "$script" | cut -d' ' -f1)"
+  overrides="$(python3 - "$bucket" "$prefix" "$sum" "$museum" "$source" "$limit" "$rate" <<'PY'
+import json, sys
+bucket, prefix, digest, museum, source, limit, rate = sys.argv[1:]
+start = ("import boto3, hashlib, sys\n"
+         "bucket, key, digest = sys.argv[1:4]\n"
+         "code = boto3.client('s3').get_object(Bucket=bucket, Key=key)['Body'].read()\n"
+         "if hashlib.sha256(code).hexdigest() != digest: sys.exit('Not the script that was sent.')\n"
+         "del sys.argv[1:4]\n"
+         "exec(compile(code, 'cache_fill.py', 'exec'))\n")
+command = ["python", "-c", start, bucket, f"{prefix}/cache_fill.py", digest, "--museum", museum,
+           "--list", f"{prefix}/served.tsv", "--source", source, "--limit", limit, "--per-second", rate]
+print(json.dumps({"containerOverrides": [{"name": "web", "command": command}]}))
+PY
+)"
+  task="$(aws_ ecs run-task --cluster "$NAME" --task-definition "$definition" --launch-type FARGATE --count 1 \
+    --network-configuration "$network" --overrides "$overrides" --query 'tasks[0].taskArn' --output text)"
+  case "$task" in arn:*) ;; *) die "The task didn't start: $task" ;; esac
+  id="${task##*/}"
+  echo "Started task $id. Ctrl-C stops only this display, not the task. To stop the task:"
+  echo "  aws --profile $AWS_PROFILE --region $AWS_REGION ecs stop-task --cluster $NAME --task $id"
+  while :; do
+    state="$(retry aws_ ecs describe-tasks --cluster "$NAME" --tasks "$task" --query 'tasks[0].lastStatus' --output text)"
+    [ "$state" != STOPPED ] || sleep 10   # its last lines reach the log a few seconds after it ends
+    # The stream doesn't exist until the task has started, so an error here is only "nothing yet".
+    while out="$(aws_ logs get-log-events --log-group-name "/serena/$SERENA_ENV_NAME/web" --log-stream-name "web/web/$id" \
+        --start-from-head ${token:+--next-token "$token"} --output json 2>/dev/null)"; do
+      printf '%s' "$out" | python3 -c 'import json,sys; [print(e["message"]) for e in json.load(sys.stdin)["events"]]'
+      next="$(printf '%s' "$out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["nextForwardToken"])')"
+      [ "$next" != "$token" ] || break
+      token="$next"
+    done
+    [ "$state" != STOPPED ] || break
+    sleep 10
+  done
+  code="$(retry aws_ ecs describe-tasks --cluster "$NAME" --tasks "$task" --query 'tasks[0].containers[0].exitCode' --output text)"
+  aws_ s3 cp --only-show-errors "s3://$bucket/$prefix/cached.tsv" "${list%.tsv}.cached.tsv" &&
+    echo "The files QA has, for ./serena aws replay --cached: ${list%.tsv}.cached.tsv"
+  [ "$code" = 0 ] || die "The task ended with $code: $(retry aws_ ecs describe-tasks --cluster "$NAME" --tasks "$task" --query 'tasks[0].stoppedReason' --output text || true)"
 }
 
 retry() {  # retry COMMAND...: a read-only AWS call, tried up to 4 times, 5 seconds apart; its error shown on the last
@@ -2375,6 +2469,7 @@ case "$CMD" in
   list) list_servable "$@" ;;
   test) run_tests "$@" ;;
   replay) replay_logs "$@" ;;
+  fill-cache) fill_cache "$@" ;;
   cspace-secret) load_env; need_museum "${1:-}" cspace-secret; check_account; cspace_secret "$1" ;;
   etl-token) load_env; need_museum "${1:-}" etl-token; check_account
              case "${2:-}" in ""|--show) ;; *) die "./serena aws etl-token MUSEUM [--show]" ;; esac
