@@ -1097,12 +1097,15 @@ alerts, acknowledged or not (decided October 20, 2026, D207 to D218):
 
 An alert is logged, and is emailed by the worker through one Amazon SNS
 topic per environment (`SERENA_ALERT_TOPIC_ARN`, encrypted with Serena's key) to the environment's alert address (in
-QA and production, RTL Ops's mailing list; decided November 30, 2026, after Richard's own address from November 23), the same
+QA and production, RTL Ops's mailing list from November 30, 2026, after Richard's own address from November 23; since
+December 15, 2026, the CollectionSpace developers' list, after Operations unsubscribed, MON-76), the same
 topic the alarms use (see Infrastructure and operations). The address is a deploy setting kept out of the repository,
 and `./serena aws confirm-alerts` confirms the subscription (decided October 20, 2026, D201). Besides the watchdog's alerts, an admin's
 override of the delta threshold raises one, and so does an admin's change to the delta threshold or the audit retention
 ("An admin changed a setting"), so the team hears of each. The subscription requires authentication to
-unsubscribe. Without a topic (local development) alerts are recorded and logged, not emailed.
+unsubscribe. Each email's subject is `Serena <env>: <museum>: <alert>` and its body starts with the environment
+(`SERENA_ENV_NAME`, for example `ucb-prod`; decided December 17, 2026, D335, MON-76), since one address may get every
+environment's alerts. Without a topic (local development) alerts are recorded and logged, not emailed.
 
 Each alert is keyed by what it is about, `<refresh date>#<kind>#<subject>` (the subject is the refresh ID or the refresh date), so the
 watchdog raises it on every pass while it holds but it is recorded, logged and emailed once (decided October 9,
@@ -2305,8 +2308,8 @@ their hashed names, with no CDN (D296).
   - **Apache on the museums' webapps hosts,** which routes the legacy paths to Serena: outside Serena. Its access logs
     record the full request, with the email address after `linked_pdf:` and a signed link's `uid` and `sig`. The DevOps
     team is to keep them out of those logs (a sub-task of Glimmer's story).
-- **Alarms (decided October 20, 2026, D202 to D204).** CloudWatch alarms email the alert topic when they fire and
-  when they clear: no healthy app task for 5 minutes; the worker not running for 10 minutes (no CPU figure from ECS
+- **Alarms (decided October 20, 2026, D202 to D204).** CloudWatch alarms email the alert topic: no healthy app task
+  for 5 minutes; the worker not running for 10 minutes (no CPU figure from ECS
   for its service; the watchdog runs in the worker, so it can't report this itself); 5 or more 5xx answers from the
   app in 5 minutes; and, from metric filters on the app's `unserved` log lines, 5 or more `internal_error` in 15
   minutes, any `cspace_refused` (most often a changed service-account password), 20 or more `cspace_error` in 15
@@ -2316,8 +2319,12 @@ their hashed names, with no CDN (D296).
   is production's only (D317, decided December 10, 2026; `CSPACE_ERRORS_ALARM` in `ucb-prod.conf`): QA's
   CollectionSpace (PAHMA QA) lacks most of the production files QA's readers ask for, so in QA it fired again and again
   and emailed Operations about what is expected there. QA and the personal environments keep its metric. The
-  thresholds are starting values, to tune in QA. CloudFront's own metrics (only in us-east-1) aren't
-  alarmed for now. While an environment is paused, the alarms send nothing.
+  thresholds are starting values, to tune in QA. The two "down" alarms email when they fire and when they clear. The
+  alarms that count requests in a window (the 5xx one and the four `unserved` ones) fire only when 2 of 3 windows in a
+  row cross the threshold, and send no email when they clear (decided December 17, 2026, D335, MON-76): with one window
+  and both emails, a busy quarter-hour in QA sent two emails at a time, again and again, and Operations unsubscribed.
+  An alarm's email names its environment, since the alarm's name starts with `serena-<env>-`. CloudFront's own
+  metrics (only in us-east-1) aren't alarmed for now. While an environment is paused, the alarms send nothing.
 - **Dashboard (decided December 14, 2026, D328).** Each environment has a CloudWatch dashboard, `serena-<env>`, made
   by Terraform: the alarms' states at the top, then the app's healthy tasks, its answers (requests, 4xx, 5xx), the
   app's and the worker's CPU and memory, the app's disk, and the unserved requests by reason (all five, `cspace_error`

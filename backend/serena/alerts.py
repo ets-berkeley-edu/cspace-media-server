@@ -69,12 +69,13 @@ class Alert:
 
 class Alerts:
     def __init__(self, store: Store, sns: Any, topic_arn: str,
-                 clock: Callable[[], datetime] = lambda: datetime.now(UTC)):
+                 clock: Callable[[], datetime] = lambda: datetime.now(UTC), env_name: str = ""):
         self.client = store.client
         self.table = store.table(tables.ALERTS)
         self.sns = sns
         self.topic_arn = topic_arn
         self.clock = clock
+        self.env_name = env_name
 
     def raise_(self, alert: Alert) -> bool:
         """Record, log and email the alert, once. Returns True the first time."""
@@ -142,8 +143,11 @@ class Alerts:
     def _email(self, alert: Alert) -> bool:
         if not self.topic_arn:
             return False
-        subject = f"Serena: {alert.tenant}: {TITLES[alert.kind]}"
-        body = (f"Museum: {alert.tenant}\nRefresh date: {alert.refresh_date}\nAbout: {alert.subject}\n\n"
+        # The environment first (MON-76): the alert address may get every environment's alerts.
+        serena = f"Serena {self.env_name}" if self.env_name else "Serena"
+        subject = f"{serena}: {alert.tenant}: {TITLES[alert.kind]}"
+        environment = f"Environment: {self.env_name}\n" if self.env_name else ""
+        body = (f"{environment}Museum: {alert.tenant}\nRefresh date: {alert.refresh_date}\nAbout: {alert.subject}\n\n"
                 f"{alert.message}\n\nAcknowledge it in Serena's admin app.")
         try:
             self.sns.publish(TopicArn=self.topic_arn, Subject=subject[:100], Message=body)

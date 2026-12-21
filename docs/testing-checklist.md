@@ -5877,3 +5877,47 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   about 60%. Write down the highest figure, its minute and the refresh's rows.
 - [ ] **4. A week later.** Look at the same graph over seven days. Expected: every night's peak is close to step 3's. If
   one is back near 71%, note its date and time, and that refresh's rows.
+
+## 100. Alert emails name their environment, and the alarms stop flapping, on ucb-qa then ucb-prod (15 minutes on ucb-qa, 5 on ucb-prod; after each deploy of this pull request; MON-76)
+
+What it checks: MON-76's steps 3 and 4 (design: Watchdog and alerts, and Alarms; D335). Each alert email from the
+worker now starts its subject with the environment, `Serena <env>: <museum>: <alert>`, and its body with
+`Environment: <env>`, from the new `SERENA_ENV_NAME` setting that Terraform gives the worker. The five alarms that count
+requests in a window (`web-5xx` and the four `unserved` ones) fire only when 2 of 3 windows in a row cross the threshold,
+and send no email when they clear; `web-down` and `worker-down` are unchanged. The unit tests
+(`backend/tests/test_watchdog.py`) check the subject and body; the Terraform tests (`personal.tftest.hcl`) check the
+alarms' settings. Only a deployed environment shows the worker really gets the setting and the alarms really change.
+
+On ucb-qa, after its deploy, signed in to AWS as the deployer (`serena-qa-deploy`), from the repository's root:
+
+- [ ] **1. The worker has the setting.** Run:
+
+  ```
+  aws --profile serena-qa-deploy --region us-west-2 ecs describe-task-definition --task-definition serena-qa-worker \
+    --query "taskDefinition.containerDefinitions[0].environment[?name=='SERENA_ENV_NAME'].value" --output text
+  ```
+
+  Expect `ucb-qa`. (The web task doesn't get it: only the worker emails alerts.)
+- [ ] **2. The alarms changed.** Run:
+
+  ```
+  aws --profile serena-qa-deploy --region us-west-2 cloudwatch describe-alarms --alarm-name-prefix serena-qa- \
+    --query "MetricAlarms[].[AlarmName,DatapointsToAlarm,EvaluationPeriods,length(OKActions)]" --output text
+  ```
+
+  Expect `serena-qa-web-5xx`, `serena-qa-internal-errors`, `serena-qa-cspace-refused` and `serena-qa-cspace-unavailable`
+  each with `2  3  0` (2 of 3 windows, no email when it clears); `serena-qa-web-down` with `None  5  1` and
+  `serena-qa-worker-down` with `None  10  1` (unchanged: they still email when they clear). QA has no `cspace-errors`
+  alarm (D317).
+- [ ] **3. An alert email names QA.** Run the AWS tests (`./serena aws test --env ucb-qa`): T103 recalls a Media record and
+  T104 cancels the recall, and each raises an alert. Within a few minutes, expect two emails from AWS Notifications via
+  the alert list, with the subjects `Serena ucb-qa: pahma: An admin recalled Media records` and `Serena ucb-qa: pahma: An
+  admin cancelled a recall`, and each body's first line `Environment: ucb-qa`. Acknowledge both in the admin app.
+
+On ucb-prod, after its deploy, the same way (no tests run there):
+
+- [ ] **4. Production's worker and alarms.** Steps 1 and 2 with `serena-prod-worker` and `--alarm-name-prefix
+  serena-prod-`. Expect `ucb-prod`, and the same alarm settings, `serena-prod-cspace-errors` too with `2  3  0`.
+- [ ] **5. The next production alert names it.** Production raises no alert on demand. When the next one comes (for
+  example "The placeholder image isn't set" while no Media record is named for it), expect its subject to start with
+  `Serena ucb-prod:` and its body with `Environment: ucb-prod`. Note the date here.

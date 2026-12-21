@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from typing import Any
 
@@ -259,6 +260,31 @@ def test_an_email_that_failed_is_sent_again(watchdog: Watchdog, clock: Clock, st
     (item,) = alerts_of(store)
     assert "emailed_at" in item
     assert len(emailed(topic)) == 1
+
+
+def test_the_email_names_the_environment(store: Store, clock: Clock, topic: tuple[Any, str, Any]) -> None:
+    """MON-76: the alert address may get every environment's alerts, so the subject and body say which (in ASCII, as
+    SNS subjects must be); without a name, the subject is as before."""
+    sns, arn, _ = topic
+    museums = {"pahma": museum.load("pahma")}
+    dog = Watchdog(museums, MuseumSettings(store, 0), Refreshes(store, clock),
+                   Alerts(store, sns, arn, clock, env_name="ucb-prod"), clock)
+    at(clock, 8, 0)
+    dog.check()
+    (body,) = emailed(topic)
+    envelope = json.loads(body)
+    assert envelope["Subject"] == "Serena ucb-prod: pahma: Today's refresh isn't finished by the deadline"
+    assert envelope["Message"].startswith("Environment: ucb-prod\nMuseum: pahma\n")
+
+
+def test_without_an_environment_name_the_subject_is_unchanged(watchdog: Watchdog, clock: Clock,
+                                                              topic: tuple[Any, str, Any]) -> None:
+    at(clock, 8, 0)
+    watchdog.check()
+    (body,) = emailed(topic)
+    envelope = json.loads(body)
+    assert envelope["Subject"] == "Serena: pahma: Today's refresh isn't finished by the deadline"
+    assert envelope["Message"].startswith("Museum: pahma\n")
 
 
 def test_without_a_topic_alerts_are_recorded(store: Store, clock: Clock) -> None:

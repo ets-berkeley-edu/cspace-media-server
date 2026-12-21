@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     tenants: dict[str, str] = {}
     # Which environment this is (for example "QA"), shown in the admin app; empty: none.
     env_label: str = ""
+    # The environment's short name (for example "ucb-prod"), at the start of each alert email's subject, so whoever
+    # reads it knows which environment it's from (MON-76). ASCII, as SNS subjects must be; empty: not named.
+    env_name: str = ""
     # Which code this is, shown beside the environment in the admin app, so a tester sees at once what they're testing.
     # ./serena up sets it to the clone's branch and commit (for example "feature/x @ 1a2b3c4"); empty: not shown.
     build: str = ""
