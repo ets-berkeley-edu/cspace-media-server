@@ -5777,7 +5777,7 @@ real requests. It changes nothing in Serena.
 - [ ] **7. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 6 on its Past requests page for PAHMA. Expected:
   the same, with QA's own requests.
 
-## 98. Filling QA's cache with files production has served, and load-testing QA (about 15 minutes for the trial; D337, D338; steps 1 to 3 done on ucb-qa December 20, 2026)
+## 98. Filling QA's cache with files production has served, and load-testing QA (about 15 minutes for the trial; D337, D338; done on ucb-qa December 20, 2026)
 
 This copies real images into ucb-qa's cache from production's Serena, so that QA can be load-tested. It only reads from
 production, and asks only for files production's log shows it has already served. The list of those files is outside the
@@ -5804,17 +5804,32 @@ repository.
 - [x] **3. Production fetched nothing for it.** Look at production's log for the trial's minutes. Expected: the trial's
   requests are cache hits. A miss would mean production had to fetch that file from CollectionSpace: stop, and find out
   why before going on. (December 20, 2026: every one a cache hit.)
-- [ ] **4. More of the list.** Run step 1's command again with `--limit 20000` (about 16 GB, a little over an hour).
+- [x] **4. More of the list.** Run step 1's command again with `--limit 20000` (about 16 GB, a little over an hour).
   Expected: the first 976 are `already cached`, then the rest are stored, and the command ends by naming the list of
   files QA has, `<the list>.cached.tsv`. Ctrl-C stops only the display (and then that list isn't saved: run the command
-  again once the task has ended); the command prints how to stop the task.
-- [ ] **5. The load test, planned.** Sends nothing:
+  again once the task has ended); the command prints how to stop the task. (December 20, 2026: 18,839 stored, 976 already
+  cached, 185 not servable, no failures, 18.4 GB in 63 minutes. The task had started before the command saved the list of
+  files QA has, so the list was made from QA's cache index instead.)
+- [x] **5. The load test, planned.** Sends nothing:
 
   ```bash
   ./serena aws replay --env ucb-qa --events <production's log> --cached <the list>.cached.tsv --busiest hour --speed 20 --dry-run
   ```
 
   Expected: the slice, its number of requests, and how many a second they'd be.
-- [ ] **6. The load test.** The same command without `--dry-run`, first with `--speed 1` for a few minutes' slice
+- [x] **6. The load test.** The same command without `--dry-run`, first with `--speed 1` for a few minutes' slice
   (`--from … --minutes 5`), then with `--speed 20`. Expected: every answer `served`, few or none late, then the web
   tasks' CPU and memory. QA's alarms stay OK.
+
+  December 20, 2026, on two web tasks of 1 vCPU and 2 GB: every answer `served`, none late, no alarm. The busiest hour
+  was 2,994 requests. Response times are in seconds, measured from the Mac; the CPU is the web tasks' highest reading.
+
+  | Speed | Requests a second | Median | 95% within | Slowest | Web CPU, highest | Web memory, highest |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1 (5 minutes) | 0.7 | 0.14 | 0.22 | 0.49 | 48.5% | 5.5% |
+  | 20 | 17 | 0.06 | 0.15 | 0.68 | 18.8% | 6.8% |
+  | 50 | 42 | 0.06 | 0.25 | 0.65 | 25.6% | 7.3% |
+  | 100 | 83 | 0.08 | 0.45 | 1.47 | 62.2% | 7.4% |
+
+  QA's nightly refresh ran during the first (the worker at 100% CPU for its servable list check and servability update).
+  These are cache hits only, in runs of 36 seconds to 5 minutes: they say nothing about fetching or about hours of load.
