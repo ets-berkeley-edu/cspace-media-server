@@ -5693,14 +5693,14 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   as usual. Expected: the same results, on the dashboard `serena-prod`. The disk graph fills in once a portal sends its
   requests to production.
 
-## 97. Past requests: collapsible panes, locally, then on ucb-qa (5 minutes each; before merging the pull request, then after the next deploy; MON-113)
+## 97. Past requests: collapsible panes, locally, then on ucb-qa (5 minutes each; before merging the pull request, then after the next deploy; MON-113; steps 1 to 6 done locally December 20, 2026)
 
 What it checks: every pane on Past requests collapses to one line with a summary, the browser remembers each pane, and
 "Expand all" / "Collapse all" does them all. The unit tests and the Selenium test T158 (`./serena test`) check the same
 things against the simulator; this looks at the page with your own eyes, first on your local stack, then with a museum's
 real requests. It changes nothing in Serena.
 
-- [ ] **1. Open the page on your local stack.** From the repository's root, on the pull request's branch:
+- [x] **1. Open the page on your local stack.** From the repository's root, on the pull request's branch:
 
   ```bash
   cd /Users/remillet/dev/src/rtl/cspace-media-server
@@ -5713,17 +5713,20 @@ real requests. It changes nothing in Serena.
   Then, in a browser, open http://localhost:5373/admin/, sign in to PAHMA (the simulator's `admin`), and choose **Past
   requests**. If the page has no requests, open a few files first, for example with `./serena smoke`. Expected: every
   pane has a chevron before its name; all are open except **From the cache or CollectionSpace** and **Referring sites
-  and clients**; and the button beside the page's explanation reads **Expand all**.
-- [ ] **2. Collapse some panes.** Click **By day**, **Most requested** and **Requests**. Expected: each becomes one line,
+  and clients**; and the button beside the page's explanation reads **Expand all**. (December 20, 2026, steps 1 to 6 by
+  Claude in a browser, build `98abf2e`, with 600 made-up requests added to the local log: as expected.)
+- [x] **2. Collapse some panes.** Click **By day**, **Most requested** and **Requests**. Expected: each becomes one line,
   its name with a summary under it: By day, how many days, served and unserved, and the newest day; Most requested, the
   top file (still a link that opens it), its size and its count; Requests, how many are in the range and the newest. With
-  an Outcome or Reason chosen before collapsing it, Requests says how many match the filters.
-- [ ] **3. The summaries follow the page.** With those panes still collapsed, click **Last 7 days**, then **Refresh**.
-  Expected: the summaries change with the range, and the panes stay collapsed.
-- [ ] **4. Remembered.** Reload the page, then go to Overview and back. Expected: the same panes are collapsed.
-- [ ] **5. All at once.** Click **Expand all**. Expected: every pane opens, the two counts cards too, and the button
+  an Outcome or Reason chosen before collapsing it, Requests says how many match the filters. (December 20, 2026:
+  "5 requests match the filters" for cspace error, the count in Unserved; the top file opened from its line.)
+- [x] **3. The summaries follow the page.** With those panes still collapsed, click **Last 7 days**, then **Refresh**.
+  Expected: the summaries change with the range, and the panes stay collapsed. (December 20, 2026: 176 requests became
+  601, then 602 on Refresh after one new request.)
+- [x] **4. Remembered.** Reload the page, then go to Overview and back. Expected: the same panes are collapsed.
+- [x] **5. All at once.** Click **Expand all**. Expected: every pane opens, the two counts cards too, and the button
   reads **Collapse all**. Click it. Expected: every pane collapses, and the button reads **Expand all** again.
-- [ ] **6. By keyboard.** Press Tab to a pane's name and press Enter. Expected: it opens or collapses, and the focus
+- [x] **6. By keyboard.** Press Tab to a pane's name and press Enter. Expected: it opens or collapses, and the focus
   stays on it.
 - [ ] **7. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 6 on its Past requests page for PAHMA. Expected:
   the same, with QA's own requests.

@@ -50,7 +50,7 @@
       <p class="lead mb-0">
         What Serena served and couldn't serve for this museum, read from its log. Times are UTC. The counts cover every
         request in the range; the table below lists the newest requests. Click a column's name to sort by it; hover over
-        it for what it holds. ▸ collapses a pane to one line.
+        it for what it holds. Click a pane's name to collapse it to one line, or to open it again.
       </p>
       <!-- MON-113: every pane at once, the two counts cards too; "Collapse all" only while every pane is open. -->
       <v-btn id="requests-panes-all" variant="outlined" @click="setAll(!allOpen())">
