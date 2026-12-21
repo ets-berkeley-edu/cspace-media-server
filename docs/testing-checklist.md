@@ -5725,21 +5725,23 @@ Below, `<your clone>` is a clone of this repository on `main`, after this pull r
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+- [x] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
 
   ```bash
   cd <your clone> && ghwatch deploy.yml
   ```
 
   Expected: the apply succeeds, and `./serena aws status --env ucb-qa` shows the new image, web running 2 of 2 and no
-  alarm firing.
+  alarm firing. (December 20, 2026: run 50736274660, `3c6dea4`, started with `deploy-run`: "2 added, 2 changed, 2
+  destroyed", the web and worker task definitions and their services. Status: image `3c6dea4303d6`, web 2 of 2, worker
+  1 of 1, no alarm named as firing.)
 - [ ] **2. Deploy ucb-prod** the same way, approved by a reviewer. Expected: the same, with `--env ucb-prod`. Note the
   time.
 - [ ] **3. A week later, production's 502s.** In CloudWatch › Metrics › ApplicationELB › Per AppELB Metrics, choose
   `HTTPCode_ELB_502_Count` for `serena-prod`, with the statistic Sum, from the time of step 2. Expected: no data, or
   none outside a deploy. Before the fix, production had 6 in its first day and a half with PAHMA's traffic.
 
-## 97. Past requests: collapsible panes, locally, then on ucb-qa (5 minutes each; before merging the pull request, then after the next deploy; MON-113; steps 1 to 6 done locally December 20, 2026)
+## 97. Past requests: collapsible panes, locally, then on ucb-qa (5 minutes each; before merging the pull request, then after the next deploy; MON-113; done December 20, 2026)
 
 What it checks: every pane on Past requests collapses to one line with a summary, the browser remembers each pane, and
 "Expand all" / "Collapse all" does them all. The unit tests and the Selenium test T158 (`./serena test`) check the same
@@ -5774,10 +5776,109 @@ real requests. It changes nothing in Serena.
   reads **Collapse all**. Click it. Expected: every pane collapses, and the button reads **Expand all** again.
 - [x] **6. By keyboard.** Press Tab to a pane's name and press Enter. Expected: it opens or collapses, and the focus
   stays on it.
-- [ ] **7. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 6 on its Past requests page for PAHMA. Expected:
-  the same, with QA's own requests.
+- [x] **7. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 6 on its Past requests page for PAHMA. Expected:
+  the same, with QA's own requests. (December 20, 2026, by Claude in a browser, on `3c6dea4`: as expected. Last 7 days
+  changed 10 requests to 640, and "11 requests match the filters" for cspace error, the count in Unserved. One click on
+  **Collapse all** did nothing, and the panes stayed open; nobody else was using the page. It worked every time after:
+  10 clicks on QA, in the same conditions too, and 192 on the local stack. Not explained.)
 
-## 98. Alert emails name their environment, and the alarms stop flapping, on ucb-qa then ucb-prod (15 minutes on ucb-qa, 5 on ucb-prod; after each deploy of this pull request; MON-76)
+## 98. Filling QA's cache with files production has served, and load-testing QA (about 15 minutes for the trial; D337, D338; done on ucb-qa December 20, 2026)
+
+This copies real images into ucb-qa's cache from production's Serena, so that QA can be load-tested. It only reads from
+production, and asks only for files production's log shows it has already served. The list of those files is outside the
+repository.
+
+- [x] **1. The trial: the 1,000 most requested files.** Signed in to QA's AWS account:
+
+  ```bash
+  cd <your clone>
+  ```
+
+  ```bash
+  ./serena aws fill-cache pahma --env ucb-qa --list <the list> --source https://<production's Serena> --limit 1000
+  ```
+
+  It says what it will do and asks; answer `y`. Expected: a line of counts every 100 files, then `Done in … minutes`,
+  with nearly all of them `stored`, a few `not servable in QA` (the placeholder image is one) and no failures. Note the
+  minutes and the MB stored: they say how long and how large the whole list would be. (December 20, 2026: 976 stored,
+  24 not servable, no failures, 109.7 MB in 3.3 minutes. These were all `Medium`; an `OriginalJpeg` averages about 2 MB.)
+- [x] **2. QA serves them.** Take an image from the top of the list, and open its address on QA:
+  `https://<QA's Serena>/pahma/imageserver/blobs/<Blob CSID>/derivatives/<size>/content`. Expected: the image, and in the
+  admin app's **Past requests** a line saying it came from the cache. (December 20, 2026: 10 images, each with the
+  right bytes; Past requests not looked at.)
+- [x] **3. Production fetched nothing for it.** Look at production's log for the trial's minutes. Expected: the trial's
+  requests are cache hits. A miss would mean production had to fetch that file from CollectionSpace: stop, and find out
+  why before going on. (December 20, 2026: every one a cache hit.)
+- [x] **4. More of the list.** Run step 1's command again with `--limit 20000` (about 16 GB, a little over an hour).
+  Expected: the first 976 are `already cached`, then the rest are stored, and the command ends by naming the list of
+  files QA has, `<the list>.cached.tsv`. Ctrl-C stops only the display (and then that list isn't saved: run the command
+  again once the task has ended); the command prints how to stop the task. (December 20, 2026: 18,839 stored, 976 already
+  cached, 185 not servable, no failures, 18.4 GB in 63 minutes. The task had started before the command saved the list of
+  files QA has, so the list was made from QA's cache index instead.)
+- [x] **5. The load test, planned.** Sends nothing:
+
+  ```bash
+  ./serena aws replay --env ucb-qa --events <production's log> --cached <the list>.cached.tsv --busiest hour --speed 20 --dry-run
+  ```
+
+  Expected: the slice, its number of requests, and how many a second they'd be.
+- [x] **6. The load test.** The same command without `--dry-run`, first with `--speed 1` for a few minutes' slice
+  (`--from … --minutes 5`), then with `--speed 20`. Expected: every answer `served`, few or none late, then the web
+  tasks' CPU and memory. QA's alarms stay OK.
+
+  December 20, 2026, on two web tasks of 1 vCPU and 2 GB: every answer `served`, none late, no alarm. The busiest hour
+  was 2,994 requests. Response times are in seconds, measured from the Mac; the CPU is the web tasks' highest reading.
+
+  | Speed | Requests a second | Median | 95% within | Slowest | Web CPU, highest | Web memory, highest |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | 1 (5 minutes) | 0.7 | 0.14 | 0.22 | 0.49 | 48.5% | 5.5% |
+  | 20 | 17 | 0.06 | 0.15 | 0.68 | 18.8% | 6.8% |
+  | 50 | 42 | 0.06 | 0.25 | 0.65 | 25.6% | 7.3% |
+  | 100 | 83 | 0.08 | 0.45 | 1.47 | 62.2% | 7.4% |
+
+  QA's nightly refresh ran during the first (the worker at 100% CPU for its servable list check and servability update).
+  These are cache hits only, in runs of 36 seconds to 5 minutes: they say nothing about fetching or about hours of load.
+
+## 99. The worker's highest memory during PAHMA's nightly refresh, on ucb-qa (10 minutes, the day after a deploy; after merging the pull request)
+
+What it checks: the worker now lets the previous ETL list go before it applies the new one, so its memory no longer
+climbs through the update. Before, **Worker, highest** on QA's dashboard reached about 71% of the worker's 1 GB every
+night (December 14 to 20, 2026). By minute on December 20, 2026: 6% before the refresh, 51% during the check, 65% then
+71% during the update, and 17% after it. It changes nothing in Serena: the refresh runs by itself.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged, with your
+`deploy/environments/ucb-qa.local.conf`. Sign in first:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the apply succeeds, and `./serena aws status --env ucb-qa` shows the new image and the worker running. Note
+  the date and time.
+- [ ] **2. The next day, the refresh.** In QA's admin app, open PAHMA's **Past refreshes** and the newest refresh. PAHMA's
+  check ends at about 22:06 Pacific and its update about two minutes later. Expected: the refresh is **updated**, with
+  about 969,000 rows, and no alert was raised. If it wasn't updated, or it ran before the deploy, wait for the next one.
+- [ ] **3. The worker's memory.** Get the dashboard's link:
+
+  ```bash
+  cd <your clone> && ./serena aws status --env ucb-qa
+  ```
+
+  Open the `Dashboard:` link, signed in to QA's AWS account. On **Memory (%)**, choose a custom range from 21:55 to
+  22:20 Pacific on the night of step 2, and a period of 1 minute. Look at **Worker, highest**. Expected: the highest
+  point is clearly below 71%, and memory falls or stays level once the check is done, instead of climbing through the
+  update. The measurement on a Mac put the new peak at about 64%, in the check, down from 76% there, so expect QA's to be
+  about 60%. Write down the highest figure, its minute and the refresh's rows.
+- [ ] **4. A week later.** Look at the same graph over seven days. Expected: every night's peak is close to step 3's. If
+  one is back near 71%, note its date and time, and that refresh's rows.
+
+## 100. Alert emails name their environment, and the alarms stop flapping, on ucb-qa then ucb-prod (15 minutes on ucb-qa, 5 on ucb-prod; after each deploy of this pull request; MON-76)
 
 What it checks: MON-76's steps 3 and 4 (design: Watchdog and alerts, and Alarms; D335). Each alert email from the
 worker now starts its subject with the environment, `Serena <env>: <museum>: <alert>`, and its body with
