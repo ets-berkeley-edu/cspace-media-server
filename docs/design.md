@@ -882,6 +882,13 @@ table, so a restart never loses a step.
   for a million) and, besides them, only the Blob CSIDs to write. It compares the table's rows a page at a time
   without keeping them, and makes each batch's requests just before sending it. `tests/test_servability_update.py`
   fails if an update of 200,000 rows uses more than 20 MB beside them.
+  The check holds two ETL lists at once, the previous one and the new one. A passed check goes straight on to the
+  update, which loads the new list again, so the worker lets the previous list go first (December 21, 2026: until then
+  it stayed in memory through the update, which made the update the night's peak). Measured with two synthetic lists of
+  969,400 rows, 98 rows apart, in a Linux container of 1 GiB, the worker's whole memory: 658 MB at most in the check,
+  before and after the change; in the update, 777 MB before and 510 MB after. The check is now the peak, about 64% of
+  the worker's 1 GiB instead of 76%, and it grows with the list. `tests/test_worker.py` fails if the previous list is
+  still held when the update starts.
   **Progress** (November 5, 2026): once it knows what to write, the update counts its writes done and in all, and
   the worker sends them with each heartbeat; the refresh's page shows them while it applies (see Admin web app), and
   they're removed when the worker lets the refresh go. DynamoDB takes at most about 1,000 writes a second for one

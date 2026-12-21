@@ -5838,3 +5838,42 @@ repository.
 
   QA's nightly refresh ran during the first (the worker at 100% CPU for its servable list check and servability update).
   These are cache hits only, in runs of 36 seconds to 5 minutes: they say nothing about fetching or about hours of load.
+
+## 99. The worker's highest memory during PAHMA's nightly refresh, on ucb-qa (10 minutes, the day after a deploy; after merging the pull request)
+
+What it checks: the worker now lets the previous ETL list go before it applies the new one, so its memory no longer
+climbs through the update. Before, **Worker, highest** on QA's dashboard reached about 71% of the worker's 1 GB every
+night (December 14 to 20, 2026). By minute on December 20, 2026: 6% before the refresh, 51% during the check, 65% then
+71% during the update, and 17% after it. It changes nothing in Serena: the refresh runs by itself.
+
+Below, `<your clone>` is a clone of this repository on `main`, after this pull request is merged, with your
+`deploy/environments/ucb-qa.local.conf`. Sign in first:
+
+```bash
+cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
+```
+
+- [ ] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+
+  ```bash
+  cd <your clone> && ghwatch deploy.yml
+  ```
+
+  Expected: the apply succeeds, and `./serena aws status --env ucb-qa` shows the new image and the worker running. Note
+  the date and time.
+- [ ] **2. The next day, the refresh.** In QA's admin app, open PAHMA's **Past refreshes** and the newest refresh. PAHMA's
+  check ends at about 22:06 Pacific and its update about two minutes later. Expected: the refresh is **updated**, with
+  about 969,000 rows, and no alert was raised. If it wasn't updated, or it ran before the deploy, wait for the next one.
+- [ ] **3. The worker's memory.** Get the dashboard's link:
+
+  ```bash
+  cd <your clone> && ./serena aws status --env ucb-qa
+  ```
+
+  Open the `Dashboard:` link, signed in to QA's AWS account. On **Memory (%)**, choose a custom range from 21:55 to
+  22:20 Pacific on the night of step 2, and a period of 1 minute. Look at **Worker, highest**. Expected: the highest
+  point is clearly below 71%, and memory falls or stays level once the check is done, instead of climbing through the
+  update. The measurement on a Mac put the new peak at about 64%, in the check, down from 76% there, so expect QA's to be
+  about 60%. Write down the highest figure, its minute and the refresh's rows.
+- [ ] **4. A week later.** Look at the same graph over seven days. Expected: every night's peak is close to step 3's. If
+  one is back near 71%, note its date and time, and that refresh's rows.

@@ -282,6 +282,8 @@ class Worker:
             return
         # Passed: the servability update follows at once, under the same claim (D80).
         self.s.refreshes.transition(refresh, State.UPDATING, results={"check": result.summary()})
+        # The update loads the new list again: holding the previous one through it made the update the worker's peak.
+        del previous
         self._update(refresh, first=True)
 
     def _update(self, refresh: Refresh, first: bool = False) -> None:
