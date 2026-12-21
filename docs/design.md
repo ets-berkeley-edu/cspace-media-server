@@ -1917,6 +1917,21 @@ their hashed names, with no CDN (D296).
     `--first-row` maps onto new records for another cold one. It runs only against an environment with the simulator
     and closed image paths, so a miss never reaches a museum's CollectionSpace, and it ends with the web and worker
     services' CPU and memory from CloudWatch for the run.
+  - **Filling QA's cache (decided December 20, 2026, D337).** PAHMA QA's CollectionSpace has production's records but not
+    their files, so QA can't be tried with many real images by asking it for them. `./serena aws fill-cache`
+    (`serenade/load/cache_fill.py`) copies files into QA's cache from production's Serena instead, by asking it for them
+    as a visitor would. It asks only for files on a list made from that Serena's own log (`serenade/load/served_list.py`:
+    public files it served), which it therefore has in its cache already, so it fetches and stores nothing new. It
+    copies only what QA itself would serve the public, stores each file as a fetch does (`objects/<sha256>`, then the
+    cache index), and only if the bytes have the hash in the signed URL. It never calls CollectionSpace. It runs as one
+    task made from the web app's task definition, so nothing is deployed and it isn't part of Serena, and both the
+    command and the script refuse any environment but QA. It doesn't try Serena's own fetch path: the replay, with the
+    simulator, does. The list and the log stay out of the repository.
+  - **Load-testing QA with production's requests (decided December 20, 2026, D338).** `./serena aws replay --events`
+    (`serenade/load/replay_served.py`) sends QA the requests in production's log, in their order and spacing and at a
+    chosen speed, for the files QA has cached only (the list the fill saves). So none is a miss, and none reaches PAHMA
+    QA's CollectionSpace. It stops if more than 2 answers in 100 aren't a stored file, refuses any environment but QA,
+    and ends with the services' CPU and memory, as the other replay does.
 - **Front door in QA and production: the split (decided October 23 to 28, 2026, D289 to D301, D306, D307; WAF rules December 10, 2026, D316).**
   Operations chose this design on October 27, 2026 (D301), over sending browsers to S3 presigned URLs: CloudFront's
   URLs are the same for every web task within a window, so browsers reuse images; it serves HTTP/2 and HTTP/3; viewers'
