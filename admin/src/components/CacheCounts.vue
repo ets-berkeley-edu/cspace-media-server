@@ -83,6 +83,7 @@ import {computed, ref, watch} from 'vue'
 import {mdiChevronDown, mdiChevronRight} from '@mdi/js'
 import type {CountsPeriod, RequestCounts} from '@/api'
 import {api, problem} from '@/api'
+import {isOpen, setOpen} from '@/panes'
 import LoadError from '@/components/LoadError.vue'
 import SplitBar from '@/components/SplitBar.vue'
 import {useQueryValue} from '@/tableState'
@@ -96,30 +97,16 @@ const PERIODS: {value: CountsPeriod, title: string, column: string}[] = [
   {value: 'month', title: 'Month', column: 'Month (UTC)'},
   {value: 'year', title: 'Year', column: 'Year (UTC)'}
 ]
-// Whether the card is open is remembered in this browser, like a filter; storage may be unavailable (private mode).
-const OPEN_KEY = 'serena.cacheCountsOpen'
 
 const by = useQueryValue<CountsPeriod>('counts', 'day', ['day', 'week', 'month', 'year'])
-const open = ref(readOpen())
+// Open or collapsed, remembered in this browser with Past requests' other panes (MON-113).
+const open = computed(() => isOpen('cacheCounts'))
 const counts = ref<RequestCounts | null>(null)
 const error = ref('')
 const served = computed(() => (counts.value?.totals.hits || 0) + (counts.value?.totals.misses || 0))
 
-function readOpen(): boolean {
-  try {
-    return window.localStorage.getItem(OPEN_KEY) === 'true'
-  } catch {
-    return false
-  }
-}
-
 function toggle() {
-  open.value = !open.value
-  try {
-    window.localStorage.setItem(OPEN_KEY, String(open.value))
-  } catch {
-    // not remembered; the card still opens
-  }
+  setOpen('cacheCounts', !open.value)
 }
 
 const n = (value: number) => value.toLocaleString('en-US')

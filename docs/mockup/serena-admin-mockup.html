@@ -1513,7 +1513,7 @@
       </div>
       <div class="cards panes" style="grid-template-columns:repeat(auto-fit, minmax(540px, 1fr))">${sitesCard(lines)}${clientsCard(lines)}</div>
       <div class="cards" style="grid-template-columns:1fr">${countsCard()}${originCard()}</div>
-      ${pane("lines", "Requests", `${shown.length.toLocaleString("en-US")} request${shown.length === 1 ? "" : "s"}${S.outcome || S.reason || S.site || S.client ? " match the filters" : " in this range"}${shown.length ? ` · newest ${when(shown.reduce((a, l) => l.at > a ? l.at : a, ""))}` : ""}`, `
+      ${pane("lines", "Requests", `${shown.length.toLocaleString("en-US")} request${shown.length === 1 ? "" : "s"}${S.outcome || S.reason || S.site || S.client ? (shown.length === 1 ? " matches the filters" : " match the filters") : " in this range"}${shown.length ? ` · newest ${when(shown.reduce((a, l) => l.at > a ? l.at : a, ""))}` : ""}`, `
       <div class="toolbar"><label>Outcome <select id="reqOutcome"><option value="">All</option>${[["served", "Served"], ["unserved", "Unserved"]].map(([o, t]) => `<option value="${o}" ${S.outcome === o ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Reason <select id="reqReason" ${S.outcome === "served" ? "disabled" : ""}><option value="">Any</option>${reasons.map(([k]) => k).sort().map(k => `<option ${S.reason === k ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
         <label>Referring site <select id="reqSite"><option value="">Any</option>${keysOf("site").map(k => `<option value="${esc(k)}" ${S.site === k ? "selected" : ""}>${esc(siteWords(k))}</option>`).join("")}</select></label>

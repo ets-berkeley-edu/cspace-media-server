@@ -1853,6 +1853,13 @@ their hashed names, with no CDN (D296).
       requests under the table; each count with its share of the row's requests. Sites are text, never links. The
       admin API's `GET /admin/v1/museums/<museum>/requests/origins?by=day|week|month|year` serves it from the same
       days as `/requests/counts`, read once for both cards and kept a minute.
+  - **Collapsible panes** (D337, Richard, December 20, 2026, MON-113; mockup version 76). Every pane of the page
+    collapses to one line, its name and a summary: Served, Unserved, By day, Most requested, Top referring sites,
+    Requests by client, and Requests, which holds the filters, Export CSV and the table; the two counts cards above
+    already did. The new panes start open and the counts cards collapsed; each one's state is remembered in the browser
+    (local storage, a key per pane), not in the address. A collapsed pane's summary follows the range, the filters
+    and Refresh as its contents would. "Expand all" opens every pane, the counts cards too, and reads "Collapse all"
+    only while every pane is open. Nothing changes in the admin API.
 - **Browser tests.** `serenade/`, written as the team writes them for BOA, Damien and Diablo (pytest and page
   objects), run with `./serena ui` against the local stack and the simulator's synthetic accounts (decided October
   10, 2026). Not in CI yet. A second set, `serenade/aws/`, checks a deployed environment after a deploy or resume
