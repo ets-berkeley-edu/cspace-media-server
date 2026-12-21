@@ -46,77 +46,102 @@
       Read again less than 10 seconds ago, so Serena gave the same numbers. Try again in {{ tryAgainIn }}
       second{{ tryAgainIn === 1 ? '' : 's' }}.
     </p>
-    <p class="mb-4">
-      What Serena served and couldn't serve for this museum, read from its log. Times are UTC. The counts cover every
-      request in the range; the table below lists the newest requests. Click a column's name to sort by it; hover over it
-      for what it holds.
-    </p>
+    <div class="d-flex align-start flex-wrap ga-4 mb-4">
+      <p class="lead mb-0">
+        What Serena served and couldn't serve for this museum, read from its log. Times are UTC. The counts cover every
+        request in the range; the table below lists the newest requests. Click a column's name to sort by it; hover over
+        it for what it holds. Click a pane's name to collapse it to one line, or to open it again.
+      </p>
+      <!-- MON-113: every pane at once, the two counts cards too; "Collapse all" only while every pane is open. -->
+      <v-btn id="requests-panes-all" variant="outlined" @click="setAll(!allOpen())">
+        {{ allOpen() ? 'Collapse all' : 'Expand all' }}
+      </v-btn>
+    </div>
     <LoadError :message="error" />
     <div v-if="loading" id="requests-loading" class="d-flex align-center ga-3 my-6">
       <v-progress-circular indeterminate color="primary" size="28" />
       <span>Reading Serena's log…</span>
     </div>
     <template v-if="report && !loading">
-      <div class="d-flex flex-wrap ga-4 mb-4">
-        <v-card id="requests-served" variant="outlined" class="summary-card">
-          <v-card-title class="text-subtitle-1">Served</v-card-title>
-          <v-card-text>
-            <div class="text-h5">{{ servedTotal.toLocaleString('en-US') }}</div>
-            <!-- Every served request in the range, by size, smallest to largest (Richard, October 14, 2026). -->
-            <div v-if="report.served_by_size.length" id="requests-by-size" class="text-medium-emphasis">
-              by size: {{ bySize }}
-            </div>
-            <!-- From Serena's cache or fetched from CollectionSpace (issue #96). -->
-            <div v-if="servedTotal" id="requests-by-cache" class="text-medium-emphasis">
-              <span class="key hit" />from the cache {{ report.served_by_cache.hit.toLocaleString('en-US') }} ·
-              <span class="key miss" />from CollectionSpace {{ report.served_by_cache.miss.toLocaleString('en-US') }}
-            </div>
-          </v-card-text>
-        </v-card>
-        <v-card id="requests-unserved" variant="outlined" class="summary-card">
-          <v-card-title class="text-subtitle-1">Unserved</v-card-title>
-          <v-card-text>
-            <div class="text-h5">{{ unservedTotal.toLocaleString('en-US') }}</div>
-            <div class="text-medium-emphasis">{{ unservedReasons || 'none' }}</div>
-          </v-card-text>
-        </v-card>
+      <div class="d-flex flex-wrap align-start ga-4 mb-4">
+        <CollapsiblePane
+          id="requests-served"
+          pane="served"
+          title="Served"
+          class="summary-card"
+        >
+          <template #summary>{{ servedSummary }}</template>
+          <div class="text-h5">{{ servedTotal.toLocaleString('en-US') }}</div>
+          <!-- Every served request in the range, by size, smallest to largest (Richard, October 14, 2026). -->
+          <div v-if="report.served_by_size.length" id="requests-by-size" class="text-medium-emphasis">
+            by size: {{ bySize }}
+          </div>
+          <!-- From Serena's cache or fetched from CollectionSpace (issue #96). -->
+          <div v-if="servedTotal" id="requests-by-cache" class="text-medium-emphasis">
+            <span class="key hit" />from the cache {{ report.served_by_cache.hit.toLocaleString('en-US') }} ·
+            <span class="key miss" />from CollectionSpace {{ report.served_by_cache.miss.toLocaleString('en-US') }}
+          </div>
+        </CollapsiblePane>
+        <CollapsiblePane
+          id="requests-unserved"
+          pane="unserved"
+          title="Unserved"
+          class="summary-card"
+        >
+          <template #summary>{{ unservedSummary }}</template>
+          <div class="text-h5">{{ unservedTotal.toLocaleString('en-US') }}</div>
+          <div class="text-medium-emphasis">{{ unservedReasons || 'none' }}</div>
+        </CollapsiblePane>
       </div>
-      <div class="d-flex flex-wrap ga-4 mb-4">
-        <v-card variant="outlined" class="flex-grow-1">
-          <v-card-title class="text-subtitle-1">By day</v-card-title>
-          <v-card-text>
-            <v-table id="requests-by-day" density="compact">
-              <thead>
-                <tr><th>Day (UTC)</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="d in report.days" :key="d.day">
-                  <td class="text-no-wrap">{{ d.day }}</td>
-                  <td>{{ d.served }}</td>
-                  <td>{{ d.unserved_total }}</td>
-                  <td>{{ Object.entries(d.unserved).map(([r, n]) => `${reasonOf(r)} ${n}`).join(', ') }}</td>
-                </tr>
-                <tr v-if="!report.days.length"><td colspan="4">No requests in this range.</td></tr>
-              </tbody>
-            </v-table>
-          </v-card-text>
-        </v-card>
-        <v-card variant="outlined" class="flex-grow-1">
-          <v-card-title class="text-subtitle-1">Most requested</v-card-title>
-          <v-card-text>
-            <v-table id="requests-top-paths" density="compact">
-              <thead><tr><th>Blob CSID</th><th>Size</th><th>Requests</th></tr></thead>
-              <tbody>
-                <tr v-for="p in topPaths" :key="p.path">
-                  <td><RequestPath :path="p.path" @open="openPath(p.path)" /></td>
-                  <td><SizeName :size="sizeOf(p.path)" :sizes="report.sizes" /></td>
-                  <td>{{ p.requests }}</td>
-                </tr>
-                <tr v-if="!report.top_paths.length"><td colspan="3">No requests in this range.</td></tr>
-              </tbody>
-            </v-table>
-          </v-card-text>
-        </v-card>
+      <div class="d-flex flex-wrap align-start ga-4 mb-4">
+        <CollapsiblePane
+          id="requests-days"
+          pane="days"
+          title="By day"
+          class="flex-grow-1"
+        >
+          <template #summary>{{ daysSummary }}</template>
+          <v-table id="requests-by-day" density="compact">
+            <thead>
+              <tr><th>Day (UTC)</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="d in report.days" :key="d.day">
+                <td class="text-no-wrap">{{ d.day }}</td>
+                <td>{{ d.served }}</td>
+                <td>{{ d.unserved_total }}</td>
+                <td>{{ Object.entries(d.unserved).map(([r, n]) => `${reasonOf(r)} ${n}`).join(', ') }}</td>
+              </tr>
+              <tr v-if="!report.days.length"><td colspan="4">No requests in this range.</td></tr>
+            </tbody>
+          </v-table>
+        </CollapsiblePane>
+        <CollapsiblePane
+          id="requests-top"
+          pane="top"
+          title="Most requested"
+          class="flex-grow-1"
+        >
+          <template #summary>
+            <template v-if="topPaths.length">
+              top: <RequestPath :path="topPaths[0].path" @open="openPath(topPaths[0].path)" /> ·
+              <SizeName :size="sizeOf(topPaths[0].path)" :sizes="report.sizes" /> ·
+              {{ topPaths[0].requests.toLocaleString('en-US') }} request{{ topPaths[0].requests === 1 ? '' : 's' }}
+            </template>
+            <template v-else>No requests in this range.</template>
+          </template>
+          <v-table id="requests-top-paths" density="compact">
+            <thead><tr><th>Blob CSID</th><th>Size</th><th>Requests</th></tr></thead>
+            <tbody>
+              <tr v-for="p in topPaths" :key="p.path">
+                <td><RequestPath :path="p.path" @open="openPath(p.path)" /></td>
+                <td><SizeName :size="sizeOf(p.path)" :sizes="report.sizes" /></td>
+                <td>{{ p.requests }}</td>
+              </tr>
+              <tr v-if="!report.top_paths.length"><td colspan="3">No requests in this range.</td></tr>
+            </tbody>
+          </v-table>
+        </CollapsiblePane>
       </div>
       <RequestOrigins :sites="report.sites || []" :clients="report.clients || []" />
     </template>
@@ -124,7 +149,13 @@
     <CacheCounts v-show="report && !loading" ref="cacheCounts" :museum="museum" />
     <!-- Where requests came from over time (MON-73): the worker's daily counts too. -->
     <OriginCounts v-show="report && !loading" ref="originCounts" :museum="museum" />
-    <template v-if="report && !loading">
+    <CollapsiblePane
+      v-if="report && !loading"
+      id="requests-lines"
+      pane="lines"
+      title="Requests"
+    >
+      <template #summary>{{ linesSummary }}</template>
       <v-alert
         v-if="report.truncated"
         id="requests-truncated"
@@ -228,7 +259,7 @@
           </template>
         </template>
       </v-data-table>
-    </template>
+    </CollapsiblePane>
     <FileDialog :file="file" @close="file = null" />
     <CspaceErrorDialog
       :line="why"
@@ -251,6 +282,7 @@ import {api, problem} from '@/api'
 import FileDialog from '@/components/FileDialog.vue'
 import type {ShownFile} from '@/components/FileDialog.vue'
 import CacheCounts from '@/components/CacheCounts.vue'
+import CollapsiblePane from '@/components/CollapsiblePane.vue'
 import OriginCounts from '@/components/OriginCounts.vue'
 import CspaceErrorDialog from '@/components/CspaceErrorDialog.vue'
 import FileLink from '@/components/FileLink.vue'
@@ -265,6 +297,7 @@ import {
   siteText, sizeRank, when
 } from '@/words'
 import {useQueryValue, useTableState} from '@/tableState'
+import {allOpen, setAll} from '@/panes'
 
 const OUTCOMES = [{value: '', title: 'All'}, {value: 'served', title: 'Served'}, {value: 'unserved', title: 'Unserved'}]
 
@@ -355,6 +388,28 @@ const unservedReasons = computed(() => {
   }
   return Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([r, n]) => `${reasonOf(r)} ${n.toLocaleString('en-US')}`).join(' · ')
+})
+
+// Each pane's one line while it's collapsed (MON-113, mockup version 76).
+const thousands = (value: number) => value.toLocaleString('en-US')
+const servedSummary = computed(() => servedTotal.value
+  ? `${thousands(servedTotal.value)} · from the cache ${thousands(report.value!.served_by_cache.hit)} · from CollectionSpace ${thousands(report.value!.served_by_cache.miss)}`
+  : '0')
+const unservedSummary = computed(() => {
+  const most = unservedReasons.value.split(' · ')[0]
+  return unservedTotal.value ? `${thousands(unservedTotal.value)} · most: ${most}` : '0'
+})
+const daysSummary = computed(() => {
+  const days = report.value?.days || []
+  return days.length
+    ? `${days.length} day${days.length === 1 ? '' : 's'} · ${thousands(servedTotal.value)} served · ${thousands(unservedTotal.value)} unserved · newest ${days.reduce((at, d) => d.day > at ? d.day : at, '')}`
+    : 'No requests in this range.'
+})
+const linesSummary = computed(() => {
+  const filtered = outcome.value || reason.value || site.value || client.value
+  const newest = shown.value.reduce((at, line) => line.at > at ? line.at : at, '')
+  return `${thousands(shown.value.length)} request${shown.value.length === 1 ? '' : 's'} ${filtered ? (shown.value.length === 1 ? 'matches the filters' : 'match the filters') : report.value?.truncated ? 'listed, the newest' : 'in this range'}`
+    + (newest ? ` · newest ${when(newest)}` : '')
 })
 
 const reasons = computed(() => {
@@ -461,5 +516,8 @@ onActivated(() => {
 <style scoped>
 .summary-card {
   min-width: 240px;
+}
+.lead {
+  flex: 1 1 400px;
 }
 </style>

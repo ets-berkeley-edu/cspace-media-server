@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Serena admin app: UI mockup (sample data only). Hosted copy: https://claude.ai/artifact/38qD5sr8t3KFpxf9UiRbe1
+<!-- Serena admin app: UI mockup (sample data only). Hosted copy: https://claude.ai/artifact/CopiG9oR3PQDeCTP8zaeZs
      Keep the two in step: a change to a page's layout or functions in the admin app goes here too. -->
 <title>Serena admin mockup</title>
 <meta name="claude:search" content="A clickable UI mockup of an admin web app for a museum media server, with made-up sample data. Reviewers move through its pages (daily refreshes, past requests, media look up, recalls, alerts, settings and an audit log) and open its dialogs to try layouts and wording. It looks like a plain admin console: a dark top bar, a menu down the left, tables, cards and dialogs, with notes for reviewers below.">
@@ -207,6 +207,10 @@
   .disclose { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
   .disclose .chev { display: inline-block; width: 1em; transition: transform 0.15s; }
   .disclose[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  /* Past requests' collapsible panes (version 76): a collapsed pane is one line, so a grid row doesn't stretch it */
+  .cards.panes { align-items: start; }
+  .pane > .disclose { margin-bottom: 4px; }
+  .pane .pane-sum { margin-top: 2px; }
   .totals { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: 6px; }
   .totals .split { flex: 1 1 160px; max-width: 320px; }
   .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
@@ -407,6 +411,8 @@
   <div class="notes">
     <h2>Notes for reviewers</h2>
     <ul>
+      <li><strong>Version 76 (December 20, 2026; for review, mockup only):</strong> <strong>Every pane on Past requests collapses.</strong> Served, Unserved, By day, Most requested, Top referring sites, Requests by client and a new <strong>Requests</strong> pane (the filters, Export CSV and the table) each have ▸ before their name, like From the cache or CollectionSpace and Referring sites and clients. Collapsed, a pane is one line: its name and a summary of the range (Served: "17 · from the cache 13 · from CollectionSpace 4"; By day: how many days, served and unserved; Most requested: the top file and its count; Top referring sites: the site with the most requests and the share with no referring site; Requests by client: browsers, crawlers and scripts as shares; Requests: how many match the filters and the newest). The new panes start open; the two older cards still start collapsed. <strong>Expand all</strong> / <strong>Collapse all</strong>, beside the page's explanation, opens or collapses every pane, the two older cards included; it reads "Collapse all" only while every pane is open. The app would remember each pane's choice in this browser (local storage, as it does for From the cache or CollectionSpace); the mockup keeps it while the page is open. A collapsed pane's numbers still follow the range and Refresh. Try it: collapse By day and Most requested, change the range, then Expand all.</li>
+      <li><strong>Version 75 (December 18, 2026; in the app's pull request):</strong> <strong>The file dialog gives one reason for no picture.</strong> A type this page can't preview says so, and that it doesn't affect whether Serena serves the file: try the original of a file whose original is a TIFF. A file over the size limit, no file at this size, and an error from CollectionSpace each have their own sentence (the app's only: the sample data has none). On <strong>Past requests</strong>, a line break or other control character in a request's path now shows, percent-encoded (<code>…/content%0A</code>), with "(not a Blob path)"; before, a refused path with one looked like the Blob path without it.</li>
       <li><strong>Version 74 (December 17, 2026, MON-73; in the app's second pull request):</strong> <strong>Referring sites and clients</strong> is in the app as shown here, below From the cache or CollectionSpace: collapsed to its line of totals, opened (remembered in the browser) to <strong>Sites</strong> or <strong>Clients</strong> by day, week (to start), month or year, in the address as <code>origins_view=</code> and <code>origins=</code>. Each day's count keeps the day's 20 sites with the most requests, the rest as Other sites, and its requests by client; the worker adds them to the days it counted before, while the log still holds them, and a day it can't is <strong>Not recorded</strong>, as here with "Recorded since today's 15:12 deploy". With one row, the families under the Clients table read "In this month:" or "On this day:" (here too, since this version).</li>
       <li><strong>Version 73 (December 16, 2026, MON-73; in the app's pull request):</strong> version 72's range cards are in the app as shown here: <strong>Top referring sites</strong> and <strong>Requests by client</strong> below By day and Most requested, the table's <strong>From</strong> column, the <strong>Referring site</strong> and <strong>Client</strong> filters (in the app, in the address: <code>site=</code> and <code>client=</code>, each a site or client, <code>(none)</code> or <code>(not recorded)</code>) and the export's referring site, client and route columns. In the app, a line counts as recorded when it has a route, which every line since MON-74's build has, and the client types come from Serena (<code>request_origin.CLIENT_TYPES</code>), not the page. <strong>Referring sites and clients</strong>, the card that keeps them by day, week, month and year, comes in the next pull request, with the worker's daily counts.</li>
       <li><strong>Version 72 (December 16, 2026, MON-73; for review, mockup only):</strong> <strong>Where requests come from, in totals.</strong> Since MON-74 each request's log line holds its referring site (the <code>Referer</code> header's scheme and host only), its client (a short family from <code>User-Agent</code>) and its route (D318); until now only the cspace error dialog showed them, one request at a time. On <strong>Past requests</strong>: <strong>Top referring sites</strong>, beside Most requested, lists the range's 10 sites with the most requests, then Other sites, No referring site and Not recorded, each with served, unserved and the unserved by reason. <strong>Requests by client</strong> lists each client family with its type (browser, crawler, script, other, no User-Agent) and how many of its requests sent no referring site, so crawlers and scripts can be told from browsers. The table of lines has a <strong>From</strong> column (the site, and the client under it) and <strong>Referring site</strong> and <strong>Client</strong> filters beside Outcome and Reason; a new range or museum clears them. <strong>Export CSV</strong> adds the referrer, client and route columns. Below the counts card, <strong>Referring sites and clients</strong>, collapsed like it to one line of totals, keeps them past the log's 30 days: opened, it shows <strong>Sites</strong> (the 5 sites with the most requests over the rows shown, Other sites and No referring site) or <strong>Clients</strong> (by type, with the families under the table) by day, week, month or year. The worker would keep each day's 20 sites with the most requests, with the rest as Other sites, and the day's counts by client, beside the daily counts, so a site outside a day's 20 reads a little low over a month. Requests logged before MON-74's build have no origin: they're <strong>Not recorded</strong>, never "none"; choose <strong>Request origins: Recorded since today's 15:12 deploy</strong> in Mockup settings to see the page as QA and production are now (Last 24 hours then has a Not recorded row, and the card's earlier days are all not recorded). Hosts are shown as text, never links, since the sender sets them; the page still holds no personal data, so reading it stays unaudited (D111). The counts are of requests that reach Serena, not page views. Sample sites are made up. In the app: two more Logs Insights queries for the report (eight in all) and two more for the worker's daily counts; a cap on how many distinct sites and clients are counted and stored; and to check on QA, how often there's no referring site.</li>
@@ -485,7 +491,7 @@
 <script>
 (() => {
   const MUSEUMS = {pahma: "PAHMA", bampfa: "BAMPFA", botgarden: "Botanical Garden", cinefiles: "Cinefiles", ucjeps: "UCJEPS"};
-  const S = {retryMock: "works", retryErr: null, open: {}, layout: "C", pages: {}, signedIn: false, museum: "pahma", user: "admin", page: "lookup", lookup: null, blobIndex: 0, menu: false, alerts: true, alertsShow: "all", refreshesShow: "all", cspaceDown: false, sort: {}, range: "24h", outcome: "", reason: "", countsBy: "day", countsOpen: false, site: "", client: "", originOpen: false, originBy: "week", originView: "sites"};
+  const S = {retryMock: "works", retryErr: null, open: {}, layout: "C", pages: {}, signedIn: false, museum: "pahma", user: "admin", page: "lookup", lookup: null, blobIndex: 0, menu: false, alerts: true, alertsShow: "all", refreshesShow: "all", cspaceDown: false, sort: {}, range: "24h", outcome: "", reason: "", countsBy: "day", countsOpen: false, site: "", client: "", originOpen: false, originBy: "week", originView: "sites", panes: {}};
   // The Manual refresh page (version 49, issue #118): where the list comes from, the list picked, what's typed, and the
   // refresh it started. Mockup only: what the check finds, and whether the museum has an open refresh.
   S.mr = {source: null, pick: null, fileName: "", uploadDate: "", dry: null, applyReason: "", kind: "", live: false, applied: null, outcome: "passes", open: "none", pickerOpen: true, sim: "off", made: null};
@@ -1209,17 +1215,35 @@
       {key: "+", n: 0, served: 0, unserved: 0, why: {}}) : null;
     const rows = [...named.slice(0, TOP_SITES), other, all.find(r => r.key === "-"), all.find(r => r.key === "~")].filter(Boolean);
     const label = r => r.key === "+" ? `<span class="secondary">Other sites (${rest.length})</span>` : keyText(r.key, siteWords);
-    return `<div class="card" id="sitesCard"><div class="label">Top referring sites</div><div class="tw"><table><thead><tr><th>Referring site</th><th>Requests</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr></thead>
+    const n = lines.length, noSite = all.find(r => r.key === "-")?.n || 0, notRec = all.find(r => r.key === "~")?.n || 0;
+    const summary = !n ? "No requests in this range." : [named.length ? `most from ${keyText(named[0].key, siteWords)} (${pct(named[0].n, n)})` : "",
+      `${named.length} site${named.length === 1 ? "" : "s"}`, `no referring site ${pct(noSite, n)}`, notRec ? `not recorded ${pct(notRec, n)}` : ""].filter(Boolean).join(" · ");
+    return pane("sites", "Top referring sites", summary, `<div class="tw"><table><thead><tr><th>Referring site</th><th>Requests</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr></thead>
       <tbody>${rows.map(r => `<tr><td>${label(r)}</td><td class="num">${r.n.toLocaleString("en-US")}</td><td class="num">${r.served.toLocaleString("en-US")}</td><td class="num">${r.unserved.toLocaleString("en-US")}</td><td>${whyText(r.why)}</td></tr>`).join("") || '<tr><td colspan="5">No requests in this range.</td></tr>'}</tbody></table></div>
-      <p class="secondary" style="margin:8px 0 0">The page that linked to the file, as its scheme and host only (https:// left out), from the request's <code>Referer</code> header; the sender sets it, so it's shown as text, not a link. No referring site: typed or bookmarked, an app or a crawler, or a site that sends none. These are requests that reached Serena, not page views: a browser that already has the file doesn't ask again.</p></div>`;
+      <p class="secondary" style="margin:8px 0 0">The page that linked to the file, as its scheme and host only (https:// left out), from the request's <code>Referer</code> header; the sender sets it, so it's shown as text, not a link. No referring site: typed or bookmarked, an app or a crawler, or a site that sends none. These are requests that reached Serena, not page views: a browser that already has the file doesn't ask again.</p>`, "sitesCard");
   }
   // Requests by client (MON-73): each family, its type, and how many sent no Referer, so crawlers and scripts can be
   // told from browsers. One more query of the report (stats by client).
   function clientsCard(lines) {
     const rows = originRows(lines, "client").sort((x, y) => (x.key === "~") - (y.key === "~") || y.n - x.n || x.key.localeCompare(y.key));
-    return `<div class="card" id="clientsCard"><div class="label">Requests by client</div><div class="tw"><table><thead><tr><th>Client</th><th>Type</th><th>Requests</th><th>Served</th><th>Unserved</th><th>No referring site</th></tr></thead>
+    const n = lines.length, types = byType(Object.fromEntries(rows.map(r => [r.key, r.n])));
+    const summary = !n ? "No requests in this range." : [`${rows.filter(r => r.key !== "~").length} client${rows.filter(r => r.key !== "~").length === 1 ? "" : "s"}`,
+      TYPES.slice(0, 3).map(([, w], i) => `${w.toLowerCase()} ${pct(types[i], n)}`).join(" · ")].join(" · ");
+    return pane("clients", "Requests by client", summary, `<div class="tw"><table><thead><tr><th>Client</th><th>Type</th><th>Requests</th><th>Served</th><th>Unserved</th><th>No referring site</th></tr></thead>
       <tbody>${rows.map(r => `<tr><td>${keyText(r.key, clientWords)}</td><td>${typeOf(r.key)}</td><td class="num">${r.n.toLocaleString("en-US")}</td><td class="num">${r.served.toLocaleString("en-US")}</td><td class="num"${r.unserved ? ` title="${esc(whyText(r.why))}"` : ""}>${r.unserved.toLocaleString("en-US")}</td><td class="num">${r.key === "~" ? "" : r.noSite.toLocaleString("en-US")}</td></tr>`).join("") || '<tr><td colspan="6">No requests in this range.</td></tr>'}</tbody></table></div>
-      <p class="secondary" style="margin:8px 0 0">A short family from the request's <code>User-Agent</code> header, never the whole header. Any client can say it's another, so a crawler or script may be counted as a browser. Hover over an Unserved count for its reasons.</p></div>`;
+      <p class="secondary" style="margin:8px 0 0">A short family from the request's <code>User-Agent</code> header, never the whole header. Any client can say it's another, so a crawler or script may be counted as a browser. Hover over an Unserved count for its reasons.</p>`, "clientsCard");
+  }
+  // Version 76: every pane on Past requests collapses to one line, its name and a summary of the range; ▸ opens it
+  // again. New panes start open; From the cache or CollectionSpace and Referring sites and clients keep starting
+  // collapsed. The app remembers each pane's choice in this browser (the mockup, while the page is open). "Expand
+  // all" / "Collapse all" beside the page's lead does them all, the two older cards included.
+  const REQ_PANES = ["served", "unserved", "byDay", "top", "sites", "clients", "counts", "origin", "lines"];
+  const paneOpen = k => k === "counts" ? S.countsOpen : k === "origin" ? S.originOpen : S.panes[k] !== false;
+  const setPane = (k, v) => { if (k === "counts") S.countsOpen = v; else if (k === "origin") S.originOpen = v; else S.panes[k] = v; };
+  function pane(k, name, summary, body, id) {
+    const open = paneOpen(k);
+    return `<div class="card pane" id="${id || `pane-${k}`}"><button type="button" class="disclose label" data-pane="${k}" aria-expanded="${open}" aria-controls="paneBody-${k}"><span class="chev" aria-hidden="true">▸</span>${name}</button>
+      ${open ? `<div id="paneBody-${k}">${body}</div>` : `<div class="totals pane-sum">${summary}</div>`}</div>`;
   }
   // Each day's origins, as the worker keeps them beside the daily request counts (MON-73): the day's 20 sites with the
   // most requests, the rest as "+" (Other sites), and its requests by client; "-" and "~" as above. Days the sample
@@ -1475,14 +1499,21 @@
       return `<div class="toolbar">${title(`${esc(name())} Past requests`)}<span class="spacer"></span>
       <div role="group" aria-label="Range">${[["1h", "Last hour"], ["24h", "Last 24 hours"], ["7d", "Last 7 days"]].map(([k, v]) => `<button type="button" data-range="${k}" class="${S.range === k ? "primary" : ""}" aria-pressed="${S.range === k}">${v}</button>`).join(" ")}</div>${readLine()}</div>
       ${S.readNote ? `<p class="secondary" id="reqReadNote" role="status" style="margin:-4px 0 10px;text-align:right">${esc(S.readNote)}</p>` : ""}
-      <p class="lead">What Serena served and couldn't serve for this museum, read from its log. Times are UTC. The counts cover every request in the range; the table below lists the newest requests. Click a column's name to sort by it; hover over it for what it holds.</p>
-      <div class="cards"><div class="card"><div class="label">Served</div><div class="value num">${served}</div><div class="secondary">${bySizeHtml(lines.filter(l => l.outcome === "served"))}</div><div class="secondary"><span class="key hit"></span>from the cache ${lines.filter(l => l.cache === "hit").length} · <span class="key miss"></span>from CollectionSpace ${lines.filter(l => l.cache === "miss").length}</div></div><div class="card"><div class="label">Unserved</div><div class="value num">${lines.length - served}</div><div class="secondary">${reasons.map(([k, n]) => `${esc(k)} ${n}`).join(" · ") || "none"}</div></div></div>
-      <div class="cards" style="grid-template-columns:repeat(auto-fit, minmax(440px, 1fr))">
-      <div class="card"><div class="label">By day</div><div class="tw"><table><thead><tr><th>Day (UTC)</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr></thead><tbody>${days.map(d => `<tr><td class="nowrap">${d.day}</td><td>${d.served}</td><td>${d.unserved}</td><td>${Object.entries(d.why).sort().map(([k, n]) => `${esc(k)} ${n}`).join(", ")}</td></tr>`).join("") || '<tr><td colspan="4">No requests in this range.</td></tr>'}</tbody></table></div></div>
-      <div class="card"><div class="label">Most requested</div><div class="tw"><table><thead><tr><th>Blob CSID</th><th>Size</th><th>Requests</th></tr></thead><tbody>${top.map(r => `<tr><td>${pathCell(r)}</td><td>${sizeHtml(sizeOfPath(r.path))}</td><td class="num">${r.n.toLocaleString("en-US")}</td></tr>`).join("") || '<tr><td colspan="3">No requests in this range.</td></tr>'}</tbody></table></div></div>
+      <div class="toolbar" style="align-items:flex-start"><p class="lead" style="margin:0;flex:1 1 400px">What Serena served and couldn't serve for this museum, read from its log. Times are UTC. The counts cover every request in the range; the table below lists the newest requests. Click a column's name to sort by it; hover over it for what it holds. Click a pane's name to collapse it to one line, or to open it again.</p>
+        <button type="button" id="paneAll">${REQ_PANES.every(paneOpen) ? "Collapse all" : "Expand all"}</button></div>
+      <div class="cards panes">${pane("served", "Served", `${served} · from the cache ${lines.filter(l => l.cache === "hit").length} · from CollectionSpace ${lines.filter(l => l.cache === "miss").length}`,
+        `<div class="value num">${served}</div><div class="secondary">${bySizeHtml(lines.filter(l => l.outcome === "served"))}</div><div class="secondary"><span class="key hit"></span>from the cache ${lines.filter(l => l.cache === "hit").length} · <span class="key miss"></span>from CollectionSpace ${lines.filter(l => l.cache === "miss").length}</div>`)}
+      ${pane("unserved", "Unserved", `${lines.length - served}${reasons.length ? ` · most: ${esc(reasons[0][0])} ${reasons[0][1]}` : ""}`,
+        `<div class="value num">${lines.length - served}</div><div class="secondary">${reasons.map(([k, n]) => `${esc(k)} ${n}`).join(" · ") || "none"}</div>`)}</div>
+      <div class="cards panes" style="grid-template-columns:repeat(auto-fit, minmax(440px, 1fr))">
+      ${pane("byDay", "By day", days.length ? `${days.length} day${days.length === 1 ? "" : "s"} · ${served} served · ${lines.length - served} unserved · newest ${days[0].day}` : "No requests in this range.",
+        `<div class="tw"><table><thead><tr><th>Day (UTC)</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr></thead><tbody>${days.map(d => `<tr><td class="nowrap">${d.day}</td><td>${d.served}</td><td>${d.unserved}</td><td>${Object.entries(d.why).sort().map(([k, n]) => `${esc(k)} ${n}`).join(", ")}</td></tr>`).join("") || '<tr><td colspan="4">No requests in this range.</td></tr>'}</tbody></table></div>`)}
+      ${pane("top", "Most requested", top.length ? `top: ${pathCell(top[0])} · ${sizeHtml(sizeOfPath(top[0].path))} · ${top[0].n.toLocaleString("en-US")} request${top[0].n === 1 ? "" : "s"}` : "No requests in this range.",
+        `<div class="tw"><table><thead><tr><th>Blob CSID</th><th>Size</th><th>Requests</th></tr></thead><tbody>${top.map(r => `<tr><td>${pathCell(r)}</td><td>${sizeHtml(sizeOfPath(r.path))}</td><td class="num">${r.n.toLocaleString("en-US")}</td></tr>`).join("") || '<tr><td colspan="3">No requests in this range.</td></tr>'}</tbody></table></div>`)}
       </div>
-      <div class="cards" style="grid-template-columns:repeat(auto-fit, minmax(540px, 1fr))">${sitesCard(lines)}${clientsCard(lines)}</div>
+      <div class="cards panes" style="grid-template-columns:repeat(auto-fit, minmax(540px, 1fr))">${sitesCard(lines)}${clientsCard(lines)}</div>
       <div class="cards" style="grid-template-columns:1fr">${countsCard()}${originCard()}</div>
+      ${pane("lines", "Requests", `${shown.length.toLocaleString("en-US")} request${shown.length === 1 ? "" : "s"}${S.outcome || S.reason || S.site || S.client ? (shown.length === 1 ? " matches the filters" : " match the filters") : " in this range"}${shown.length ? ` · newest ${when(shown.reduce((a, l) => l.at > a ? l.at : a, ""))}` : ""}`, `
       <div class="toolbar"><label>Outcome <select id="reqOutcome"><option value="">All</option>${[["served", "Served"], ["unserved", "Unserved"]].map(([o, t]) => `<option value="${o}" ${S.outcome === o ? "selected" : ""}>${t}</option>`).join("")}</select></label>
         <label>Reason <select id="reqReason" ${S.outcome === "served" ? "disabled" : ""}><option value="">Any</option>${reasons.map(([k]) => k).sort().map(k => `<option ${S.reason === k ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></label>
         <label>Referring site <select id="reqSite"><option value="">Any</option>${keysOf("site").map(k => `<option value="${esc(k)}" ${S.site === k ? "selected" : ""}>${esc(siteWords(k))}</option>`).join("")}</select></label>
@@ -1498,7 +1529,7 @@
         {key: "from", title: "From", help: "The referring site (its scheme and host) and the client, as the request gave them. Not recorded: logged before Serena recorded where requests come from.",
           val: r => { const o = originOf(r); return `${o.site === "~" ? "~~" : o.site === "-" ? "~" : o.site} ${o.client}`; },
           html: r => { const o = originOf(r); return o.site === "~" ? '<span class="secondary">not recorded</span>' : `${keyText(o.site, k => k === "-" ? "no referring site" : k)}<div class="secondary">${esc(clientWords(o.client))}</div>`; }},
-        ...(signedCol ? [{key: "signed", title: "Signed link", help: "Yes: a restricted file served on a portal's signed link.", val: r => r.signed ? "1" : "0", html: r => r.signed ? "yes" : ""}] : [])], shown, {key: "at", dir: "desc"})}`;
+        ...(signedCol ? [{key: "signed", title: "Signed link", help: "Yes: a restricted file served on a portal's signed link.", val: r => r.signed ? "1" : "0", html: r => r.signed ? "yes" : ""}] : [])], shown, {key: "at", dir: "desc"})}`)}`;
     },
 
     lookup: lookupPage,
@@ -2129,6 +2160,9 @@
     document.querySelectorAll("[data-origin-by]").forEach(b => b.onclick = () => { S.originBy = clean(b.dataset.originBy); render(); });
     document.querySelectorAll("[data-origin-view]").forEach(b => b.onclick = () => { S.originView = clean(b.dataset.originView); render(); });
     const ot = $("#originToggle"); if (ot) ot.onclick = () => { S.originOpen = !S.originOpen; render(); $("#originToggle")?.focus(); };
+    // Version 76: Past requests' collapsible panes, and Expand all / Collapse all.
+    document.querySelectorAll("[data-pane]").forEach(b => b.onclick = () => { const k = clean(b.dataset.pane); setPane(k, !paneOpen(k)); render(); document.querySelector(`[data-pane="${k}"]`)?.focus(); });
+    const pa = $("#paneAll"); if (pa) pa.onclick = () => { const open = !REQ_PANES.every(paneOpen); REQ_PANES.forEach(k => setPane(k, open)); render(); $("#paneAll")?.focus(); };
     document.querySelectorAll("[data-example]").forEach(b => b.onclick = () => openLookup(EXAMPLES[+clean(b.dataset.example)].input));
     document.querySelectorAll("details[data-details]").forEach(d => d.ontoggle = () => { S.open[clean(d.dataset.details)] = d.open; });
     document.querySelectorAll("[data-blob]").forEach(b => b.onclick = () => { S.blobIndex = +clean(b.dataset.blob); render(); });
@@ -2419,6 +2453,7 @@
         : kind === "pdf" ? `<div class="cs-down">A PDF: this page doesn't show it. <button class="link">Open it in a new tab</button>.</div>`
         : kind === "3D" ? `<div class="cs-down">A 3D model: no preview.</div>`
         : kind === "audio" ? `<div class="cs-down">An audio file: no preview.</div>`
+        : size === "original" && COPY.original[0] === "TIFF" ? `<div class="cs-down">The file is a TIFF, which this page can't preview. That doesn't affect whether Serena serves it.</div>`
         : bigPicture(imageSeed(S.museum, csid, size), kind);
     dialog(esc(size === "original" ? `Original ${kindWord(kind)}` : size), `<p class="mono" style="margin-top:0;overflow-wrap:anywhere">${esc(path)}${copyBtn(path)}</p>
       ${picture}

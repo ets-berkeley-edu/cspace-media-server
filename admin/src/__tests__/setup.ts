@@ -7,6 +7,7 @@ import {afterEach, beforeEach, vi} from 'vitest'
 import vuetify from '@/plugins/vuetify'
 import {session, waiting} from '@/session'
 import {newVersion} from '@/version'
+import {forgetPanes} from '@/panes'
 
 config.global.plugins = [vuetify]
 
@@ -18,6 +19,7 @@ beforeEach(() => {
   waiting.museum = ''
   waiting.alerts = []
   newVersion.value = false
+  forgetPanes() // Past requests' panes: each test reads storage afresh (MON-113)
 })
 
 afterEach(() => {

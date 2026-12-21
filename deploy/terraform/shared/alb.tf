@@ -12,6 +12,7 @@ resource "aws_lb" "main" {
   security_groups    = [aws_security_group.alb.id]
   # Nothing in front of the app limits a first fetch's wait (D295): Apache's proxy timeout for Serena's paths is at
   # least as long.
+  # The app's --timeout-keep-alive (deploy/Dockerfile) must stay longer than this (MON-112).
   idle_timeout               = 300
   drop_invalid_header_fields = true
   # HTTP/1.1 only (D309, November 22, 2026): HTTP/2 had been turned off on ucb-stage2's load balancer outside

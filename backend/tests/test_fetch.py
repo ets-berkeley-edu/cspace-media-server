@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -579,6 +580,32 @@ def test_not_enough_local_disk(app: Any, client: TestClient, store: Store, recor
     assert content_calls() == []
     app.state.fetcher.disk_free = lambda path: 10_000 * fetch.MB
     assert client.get(path()).headers["location"].startswith("/local-cdn/")  # not remembered
+
+
+def test_the_disk_use_is_logged(app: Any, client: TestClient, store: Store, monkeypatch: pytest.MonkeyPatch,
+                                fetch_dir: Path, caplog: pytest.LogCaptureFixture) -> None:
+    """A metric filter reads disk_used_percent for the dashboard's Disk graph (D336), so it must be a number, under
+    that name, when a file is fetched and when one is refused for lack of disk."""
+    caplog.set_level(logging.INFO, logger="serena.fetch")
+    on_disk: list[int] = []
+
+    def usage(path: str) -> Any:
+        assert Path(path) == fetch_dir
+        on_disk.append(sum(f.stat().st_size for f in fetch_dir.iterdir()))
+        return SimpleNamespace(total=50_000 * fetch.MB, free=40_000 * fetch.MB)
+
+    monkeypatch.setattr("serena.fetch.shutil.disk_usage", usage)
+    add_blob(store, "pahma", BLOB, MEDIA)
+    add_blob(store, "pahma", OTHER_BLOB, OTHER_MEDIA)
+    fake.add(MEDIA)
+    fake.add(OTHER_MEDIA)
+    client.get(path())
+    assert on_disk[-1] > 0  # measured before the fetched file is removed
+    app.state.fetcher.disk_free = lambda path: 500 * fetch.MB
+    client.get(path(blob=OTHER_BLOB))
+    lines = [json.loads(logs.JsonFormatter().format(r)) for r in caplog.records]
+    assert {line["message"]: line["disk_used_percent"] for line in lines if "disk_used_percent" in line} == {
+        "fetched": 20.0, "not enough local disk to fetch": 99.0}
 
 
 def test_local_files_are_removed(client: TestClient, store: Store, fetch_dir: Path) -> None:

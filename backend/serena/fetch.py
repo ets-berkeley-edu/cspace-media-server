@@ -253,9 +253,17 @@ class Fetcher:
             entry = cache_index.Entry(sha256, content_type, size, datetime.now(UTC).strftime(cache_index.STAMP))
             if index:
                 cache_index.record(self.store, museum.key, record.blob_csid, derivative, entry)
+            # The disk's figure is taken with this file (and any other being fetched) still on it (D336).
             log.info("fetched", extra={**context, "kind": record.kind, "size": size,
-                                       "seconds": round(time.monotonic() - started, 3)})
+                                       "seconds": round(time.monotonic() - started, 3),
+                                       "disk_used_percent": self._disk_used_percent()})
             return entry
+
+    def _disk_used_percent(self) -> float:
+        """How full the disk that fetched files are written to is. In AWS a metric filter on this log field draws the
+        dashboard's Disk graph (deploy/terraform/modules/core/alerts.tf)."""
+        total = shutil.disk_usage(self.fetch_dir).total
+        return round(100 * (1 - self.disk_free(self.fetch_dir) / total), 1)
 
     @contextmanager
     def _local_file(self) -> Iterator[str]:
@@ -331,7 +339,8 @@ class Fetcher:
 
         limit = self.museum_settings.get(museum).size_limit_mb[kind] * MB  # type: ignore[index]
         if self.disk_free(self.fetch_dir) < limit + self.free_margin:
-            log.warning("not enough local disk to fetch", extra=context)
+            log.warning("not enough local disk to fetch",
+                        extra={**context, "disk_used_percent": self._disk_used_percent()})
             return Reason.FETCH_BUSY
 
         opening = client.fetch_blob(blob, derivative) if blob else client.fetch(record.media_csid or "", derivative)

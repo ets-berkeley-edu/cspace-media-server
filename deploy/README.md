@@ -697,8 +697,8 @@ and production by the shared root (D302); within a root, only the settings diffe
   often a changed password), or 20 or more fetches CollectionSpace didn't answer, each in 15 minutes. Paused, they
   send nothing.
 - **Dashboard (D328).** The CloudWatch dashboard `serena-<env>` (`dashboard.tf`): the alarms' states, then the app's
-  healthy tasks, its answers, the app's and the worker's CPU, and the unserved requests by reason. `./serena aws
-  status` prints its link.
+  healthy tasks, its answers, the app's and the worker's CPU and memory, the app's disk (from the figure it logs at each
+  fetch, D336), and the unserved requests by reason. `./serena aws status` prints its link.
 - **Logs.** `/serena/<env>/web`, `/worker` (and `/devtools`), kept 30 days, encrypted with the key. The load
   balancer's and CloudFront's access logs are off (design: Infrastructure and operations).
 - **IAM.** One role for the app and one for the worker, with only what each needs (`iam.tf` has the table), and one

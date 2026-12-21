@@ -1369,6 +1369,10 @@ Those decisions still hold, for all three sources:
   paths is at least 300 seconds too, so a first request for a very large original gets the image (D295). In personal
   environments and stage 1, CloudFront, in front of the load balancer, waits 60 seconds; a longer first fetch gets a
   504 there, and the next request is a hit (D184). No CloudFront timeout quota increase is needed.
+- **Idle connections.** The load balancer keeps its connections to the app open between requests, to reuse them. The app
+  keeps an idle one for 310 seconds, longer than the load balancer's 300, so the load balancer always closes it first
+  (decided December 19, 2026, MON-112). Until then the app closed it after 5 seconds, uvicorn's default, and a request
+  sent at that moment was lost: the load balancer answered `502` to 6 of production's first 82,000 or so requests.
 
 ## Storage
 
@@ -1569,8 +1573,11 @@ their hashed names, with no CDN (D296).
     "Media <shortened Media CSID>" in the Blob CSID column, with its size, and opens its file the same way (pull
     request 15, D179). Any other path (a bare `/blobs/<CSID>`) shows the path itself, shortened
     in the middle to its first 26 and last 14 characters, with "(not a Blob path)" and no size; ⧉ only when it's
-    shortened. The Size column sorts by size, smallest to largest: the
-    museum's derivatives in their configured order, then the original file, then anything else. A size that isn't
+    shortened. A line break or other control character in a path is logged percent-encoded (`…/content%0A`), so such a
+    path shows as one of these, not as the Blob path without it (December 18, 2026; lines logged before don't have
+    it). In a path with anything like the PDF link suffix, it's dropped instead, so it can't hide the suffix. The Size
+    column sorts by size, smallest to largest: the museum's derivatives in their configured order, then the
+    original file, then anything else. A size that isn't
     one of the museum's shows the name asked for and a muted "(invalid)" (a mistake, or a size only other museums
     serve), and sorts last. The "Signed link" column appears only for a museum with signed access (Cinefiles), which
     the report says (`signed_links`).
@@ -1600,9 +1607,10 @@ their hashed names, with no CDN (D296).
     (WCAG 1.4.13); a shortened CSID carries the whole CSID for a screen reader, and a path's link names the whole
     path.
   - **The file dialog** says the one reason there's no picture: a PDF (with "Open it in a new tab"), a 3D model, an
-    audio file, a
-    file this page can't show (a TIFF, say), or nothing to show because Serena has no cached copy and CollectionSpace
-    has no such file or can't be reached. The admin API's 404 for a preview carries that sentence.
+    audio file, a file of a type this page can't preview (a TIFF, say, which Serena may still serve), a file over the
+    size limit, or nothing to show because Serena has no cached copy and CollectionSpace has no such file, answered
+    with an error or can't be reached. The admin API's 404 for a preview carries that sentence (one reason each since
+    December 18, 2026).
 - **First-release features:**
   - alerts: the bell, the banner, the Alerts page and acknowledging there, one at a time or all at once (see Watchdog
     and alerts);
@@ -1852,6 +1860,13 @@ their hashed names, with no CDN (D296).
       requests under the table; each count with its share of the row's requests. Sites are text, never links. The
       admin API's `GET /admin/v1/museums/<museum>/requests/origins?by=day|week|month|year` serves it from the same
       days as `/requests/counts`, read once for both cards and kept a minute.
+  - **Collapsible panes** (D337, Richard, December 20, 2026, MON-113; mockup version 76). Every pane of the page
+    collapses to one line, its name and a summary: Served, Unserved, By day, Most requested, Top referring sites,
+    Requests by client, and Requests, which holds the filters, Export CSV and the table; the two counts cards above
+    already did. The new panes start open and the counts cards collapsed; each one's state is remembered in the browser
+    (local storage, a key per pane), not in the address. A collapsed pane's summary follows the range, the filters
+    and Refresh as its contents would. "Expand all" opens every pane, the counts cards too, and reads "Collapse all"
+    only while every pane is open. Nothing changes in the admin API.
 - **Browser tests.** `serenade/`, written as the team writes them for BOA, Damien and Diablo (pytest and page
   objects), run with `./serena ui` against the local stack and the simulator's synthetic accounts (decided October
   10, 2026). Not in CI yet. A second set, `serenade/aws/`, checks a deployed environment after a deploy or resume
@@ -2271,7 +2286,8 @@ their hashed names, with no CDN (D296).
   - **Apache on the museums' webapps hosts,** which routes the legacy paths to Serena: outside Serena. Its access logs
     record the full request, with the email address after `linked_pdf:` and a signed link's `uid` and `sig`. The DevOps
     team is to keep them out of those logs (a sub-task of Glimmer's story).
-- **Alarms (decided October 20, 2026, D202 to D204).** CloudWatch alarms email the alert topic: no healthy app task for 5 minutes; the worker not running for 10 minutes (no CPU figure from ECS
+- **Alarms (decided October 20, 2026, D202 to D204).** CloudWatch alarms email the alert topic: no healthy app task
+  for 5 minutes; the worker not running for 10 minutes (no CPU figure from ECS
   for its service; the watchdog runs in the worker, so it can't report this itself); 5 or more 5xx answers from the
   app in 5 minutes; and, from metric filters on the app's `unserved` log lines, 5 or more `internal_error` in 15
   minutes, any `cspace_refused` (most often a changed service-account password), 20 or more `cspace_error` in 15
@@ -2285,12 +2301,18 @@ their hashed names, with no CDN (D296).
   alarms that count requests in a window (the 5xx one and the four `unserved` ones) fire only when 2 of 3 windows in a
   row cross the threshold, and send no email when they clear (decided December 17, 2026, D335, MON-76): with one window
   and both emails, a busy quarter-hour in QA sent two emails at a time, again and again, and Operations unsubscribed.
-  An alarm's email names its environment, since the alarm's name starts with `serena-<env>-`. CloudFront's own metrics (only in us-east-1) aren't
-  alarmed for now. While an environment is paused, the alarms send nothing.
+  An alarm's email names its environment, since the alarm's name starts with `serena-<env>-`. CloudFront's own
+  metrics (only in us-east-1) aren't alarmed for now. While an environment is paused, the alarms send nothing.
 - **Dashboard (decided December 14, 2026, D328).** Each environment has a CloudWatch dashboard, `serena-<env>`, made
   by Terraform: the alarms' states at the top, then the app's healthy tasks, its answers (requests, 4xx, 5xx), the
-  app's and the worker's CPU, and the unserved requests by reason (all four, `cspace_error` too where it has no
-  alarm). It only shows the metrics the alarms already use, and sends nothing. `./serena aws status` prints its link.
+  app's and the worker's CPU and memory, the app's disk, and the unserved requests by reason (all five, `cspace_error`
+  too where it has no alarm). It sends nothing. `./serena aws status` prints its link.
+  Memory, disk and `fetch_busy` were added on December 18, 2026 (D336). Memory shows the average and the highest
+  figure, since a task that reaches its limit is stopped. Disk is the app tasks' own (see Local disk, then S3), not S3:
+  the app logs how full it is (`disk_used_percent`) with each fetch, while the file is still on it, and with each fetch
+  refused for lack of disk, and a metric filter makes the graph. With no fetches there are no points, and the worker's
+  disk isn't measured. ECS Container Insights would measure both, but was set aside: about $18 a month for each
+  environment, against under $1. None of the three has an alarm.
   The deployer may write only dashboards named `serena-*`.
 - **Configuration.** Settings come from environment variables prefixed `SERENA_` (never a secret: those are in Secrets
   Manager). Each museum has a YAML file in `backend/serena/museums/`: its derivatives, whether it serves the original

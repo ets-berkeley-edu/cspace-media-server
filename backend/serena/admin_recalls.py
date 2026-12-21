@@ -261,6 +261,12 @@ def placeholder_preview(cspace: CSpaceClients | None, s3: Any, buckets: dict[str
                                  settings.size_limit_mb["image"] * 1024 * 1024, by_blob=source.kind == "blob")
 
 
+def _not_previewable(content_type: str) -> str:
+    what = "The file is a TIFF" if content_type == "image/tiff" else (
+        f"The file's type is {content_type}" if content_type else "The file has no content type")
+    return f"{what}, which this page can't preview. That doesn't affect whether Serena serves it."
+
+
 def _from_collectionspace(cspace: CSpaceClients | None, tenant: str, csid: str, derivative: str | None,
                           limit: int, by_blob: bool = False) -> Response:
     """`csid`: a Media CSID, or with `by_blob` the Blob CSID chosen for the placeholder image (D330)."""
@@ -277,10 +283,18 @@ def _from_collectionspace(cspace: CSpaceClients | None, tenant: str, csid: str, 
         log.warning("no preview from CollectionSpace", extra={"museum": tenant, "error": type(error).__name__})
         raise HTTPException(404, NO_CACHE_CSPACE_DOWN) from error
     too_large = fetched.content_length is not None and limit and fetched.content_length > limit
-    if fetched.status != 200 or fetched.content_type not in PREVIEW_TYPES or too_large:
+    problem = None
+    if fetched.status == 404:
+        problem = "Nothing to show: CollectionSpace has no file at this size."
+    elif fetched.status != 200:
+        problem = f"Nothing to show: CollectionSpace didn't return the file (it answered {fetched.status})."
+    elif too_large:
+        problem = f"Nothing to show: the file is over the size limit ({limit // (1024 * 1024):,} MB)."
+    elif fetched.content_type not in PREVIEW_TYPES:
+        problem = _not_previewable(fetched.content_type)
+    if problem is not None:
         stack.close()
-        raise HTTPException(404, "Nothing to show: CollectionSpace's file at this size isn't one this page can show "
-                                 "(a TIFF, say), or it's over the size limit.")
+        raise HTTPException(404, problem)
 
     def chunks() -> Iterator[bytes]:
         sent = 0

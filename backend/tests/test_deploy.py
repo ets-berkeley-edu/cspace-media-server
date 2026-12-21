@@ -43,6 +43,20 @@ def test_every_setting_the_deployment_gives_is_one_serena_reads() -> None:
 ENVIRONMENTS = DEPLOY / "environments"
 
 
+def test_the_app_keeps_idle_connections_longer_than_the_load_balancer() -> None:
+    """If the app closes an idle connection first, a request the load balancer sends on it at that moment gets a 502
+    (MON-112)."""
+    command = re.search(r"^CMD (\[.*?\])$", (DEPLOY / "Dockerfile").read_text().replace("\\\n", ""), re.MULTILINE)
+    assert command, "no CMD found in deploy/Dockerfile"
+    arguments = json.loads(command[1])
+    keep_alive = int(arguments[arguments.index("--timeout-keep-alive") + 1])
+    for root in ("personal", "shared"):
+        idle_timeout = re.search(r"^\s*idle_timeout\s*=\s*(\d+)$", (DEPLOY / "terraform" / root / "alb.tf").read_text(),
+                                 re.MULTILINE)
+        assert idle_timeout, f"no idle_timeout found in {root}/alb.tf"
+        assert keep_alive > int(idle_timeout[1]), root
+
+
 def committed_settings_files() -> list[Path]:
     """deploy/environments/*.conf, but not a developer's uncommitted <env>.local.conf (git ignores those)."""
     return sorted(f for f in ENVIRONMENTS.glob("*.conf") if not f.name.endswith(".local.conf"))

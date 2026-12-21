@@ -510,3 +510,27 @@ def test_a_blobs_file_at_one_size(client: TestClient, store: Store, s3: Any) -> 
     assert unlisted.status_code == 200  # not listed: its Media record found in CollectionSpace
     assert client.get(f"/admin/v1/museums/pahma/blobs/{UNKNOWN}/preview").status_code == 404
 
+
+@pytest.mark.usefixtures("listed")
+def test_a_preview_gives_the_one_reason_it_has_nothing_to_show(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A TIFF was once said to be "a TIFF, say, or over the size limit" (Richard, December 18, 2026)."""
+    sign_in(client)
+    url = f"/admin/v1/museums/pahma/blobs/{BLOB}/preview?size=original"
+    files = fake.add(MEDIA, blob=BLOB).files
+
+    def detail() -> str:
+        answer = client.get(url)
+        assert answer.status_code == 404
+        return str(answer.json()["detail"])
+
+    files["content"] = (b"II*\0", "image/tiff")
+    assert detail() == ("The file is a TIFF, which this page can't preview. That doesn't affect whether Serena "
+                        "serves it.")
+    files["content"] = (b"BM", "image/bmp")
+    assert detail().startswith("The file's type is image/bmp, which this page can't preview.")
+    monkeypatch.setitem(client.app.state.museums["pahma"].settings.size_limit_mb, "image", 1)
+    files["content"] = (b"II*\0" + b"x" * 1024 * 1024, "image/tiff")  # over the limit, whatever its type
+    assert detail() == "Nothing to show: the file is over the size limit (1 MB)."
+    del files["content"]
+    assert detail() == "Nothing to show: CollectionSpace has no file at this size."
+
