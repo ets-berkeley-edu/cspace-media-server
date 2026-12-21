@@ -5581,7 +5581,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   name matched in lower case too. The `location:` carries `:443`, from the rule's port, as on QA: harmless. Without
   the header, Apache's `200 image/jpeg`; a BAMPFA image path with the header, Apache's `200`, not redirected. A
   browser sends no such header, so in a browser PAHMA's images still come from the legacy imageserver until step 10.)
-- [ ] **10. The rule, for everyone.** Ops removes the `X-Serena-Test` condition (MON-33, step 5). Note the time. Then:
+- [x] **10. The rule, for everyone.** Ops removes the `X-Serena-Test` condition (MON-33, step 5). Note the time. Then:
   - Step 9's command **without** the header gives step 9's three answers (`302`, `302`, `200`).
   - PAHMA's production portal: open a search with images, then an object's page. Expect the images as before. In the
     browser's developer tools (Network), an image's request gets a `302` to production's campus name.
@@ -5595,8 +5595,11 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   (December 18, 2026: Ops removed the condition between 17:08 and 17:18 UTC, about 09:15 Pacific; Ops has the exact
   time. Without the header, step 9's Blob gets the load balancer's `302` to Serena, then `200 image/jpeg` in the end
   (checked again December 19). Past requests showed PAHMA's portal among the referring sites within minutes. December
-  20: a BAMPFA image path is still answered by Apache, `200`, not redirected. Still to note: the portal's pages and
-  another museum's portal, seen in a browser.)
+  20: a BAMPFA image path is still answered by Apache, `200`, not redirected. The same
+  day, in a browser: on PAHMA's portal, a search for "basket" showed all 10 images and its first object's page all 4;
+  on BAMPFA's portal, a search showed all 10. The browser's tools didn't list the images' own requests, so `curl`
+  followed each one: PAHMA's 13 different images all got `302`, `302`, `200 image/jpeg` through Serena and CloudFront,
+  and BAMPFA's 10 a plain `200 image/jpeg`.)
 
 **The first day.**
 
