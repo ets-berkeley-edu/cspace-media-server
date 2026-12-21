@@ -1200,7 +1200,7 @@ records, and the admin chooses which.
   since the search is exact.
 - **What each entry is.** A path or URL, as before; a CSID in one of CollectionSpace's two forms, found in Serena's
   table, then CollectionSpace, as before; anything else, an identification number. This needs Serena's CSID rule to be
-  those two forms (proposed under Open questions and findings, CSID forms): today's rule, any 1 to 64 letters, digits
+  those two forms (decided December 21, 2026, under Open questions and findings, CSID forms; MON-116): today's rule, any 1 to 64 letters, digits
   and hyphens, would read many numbers (`SERENA-TEST-045`, `9-12345`) as CSIDs. A number in a CSID's form would be read
   as a CSID; no museum is known to have one.
 - **Refused without searching.** An entry with `@` in it ("Looks like an email address: not searched."), since an
@@ -2632,15 +2632,17 @@ The F numbers follow the team's list of follow-ups.
   and "Import Service RESTful API" says a CSID given in an import "must be a Type 4 UUID". The Import service doesn't
   check that in code, so only a malformed import could make any other. The decision of October 9, 2026 (a CSID is 1
   to 64 letters, digits and hyphens, under URLs) was made for CSIDs that "aren't UUIDs, such as PAHMA's placeholder
-  image", which is the first form. Proposed: a CSID is one of the two forms, lowercase hexadecimal, without requiring
-  the version 4 digits (an import's own example CSID doesn't have them). It would keep more malformed paths out, and
-  it lets the recall form tell an identification number from a CSID. To decide, and before changing the code (the
-  ETL list check, paths, Media look up, settings and museum configuration use the rule): check that every CSID in each
-  museum's latest ETL list has one of the two forms (PAHMA's, in production, checked December 21, 2026: all 975,064
+  image", which is the first form. Decided December 21, 2026 (Richard; MON-116, to build before recalling by
+  identification number): a CSID is one of the two forms, lowercase hexadecimal only, without requiring the version 4
+  digits (an import's own example CSID doesn't have them). Uppercase isn't accepted: CollectionSpace makes only
+  lowercase, and a name with uppercase is a different document. It keeps more malformed paths out, and it lets the
+  recall form tell an identification number from a CSID. It applies everywhere the rule is used (the ETL list check,
+  paths, Media look up, settings and museum configuration). Checked in PAHMA's production ETL list (December 21, 2026: all 975,064
   Blob CSIDs have the 23-character form; of its 975,063 Media CSIDs, 535,905 have the 23-character form and 439,158
   the 36-character one, so PAHMA's imports used the second; none has another form or uppercase, and all have version
-  4's digits), and whether to accept uppercase (CollectionSpace makes only
-  lowercase, and a name with uppercase is a different document).
+  4's digits). The other four museums' lists weren't checked: only PAHMA is on Serena, and Richard is confident they
+  use the same two forms; before a museum moves to Serena, its first ETL list check would fail on any other form, naming the
+  line ("isn't a CSID"), so it would be found before anything is served.
 - **Recalling by identification number** (Richard, December 21, 2026; mockup version 77; see Recalls, Recalling by
   identification number). Decided December 21, 2026, as proposed: the search by `identificationNumber`, beside the
   recall form's search by `blobCsid` (it only finds which records the admin means; what is served still comes from the
