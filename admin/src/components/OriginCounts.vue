@@ -128,6 +128,7 @@ import {computed, ref, watch} from 'vue'
 import {mdiChevronDown, mdiChevronRight} from '@mdi/js'
 import type {ClientType, CountsPeriod, OriginPeriod, RequestOrigins} from '@/api'
 import {api, problem} from '@/api'
+import {isOpen, setOpen} from '@/panes'
 import LoadError from '@/components/LoadError.vue'
 import {useQueryValue} from '@/tableState'
 import {CLIENT_TYPE_WORDS, longDay, periodName, shortDay, siteText} from '@/words'
@@ -144,29 +145,16 @@ const TYPES: {value: ClientType, title: string}[] = (['browser', 'crawler', 'scr
   .map(value => ({value, title: CLIENT_TYPE_WORDS[value]}))
 // The Sites table's columns: the sites with the most requests over the rows shown; the rest count as Other sites.
 const SITE_COLUMNS = 5
-const OPEN_KEY = 'serena.originCountsOpen' // remembered in this browser, as the counts card's
 
 const by = useQueryValue<CountsPeriod>('origins', 'week', ['day', 'week', 'month', 'year'])
 const view = useQueryValue<'sites' | 'clients'>('origins_view', 'sites', ['sites', 'clients'])
-const open = ref(readOpen())
+// Open or collapsed, remembered in this browser with Past requests' other panes (MON-113).
+const open = computed(() => isOpen('originCounts'))
 const origins = ref<RequestOrigins | null>(null)
 const error = ref('')
 
-function readOpen(): boolean {
-  try {
-    return window.localStorage.getItem(OPEN_KEY) === 'true'
-  } catch {
-    return false
-  }
-}
-
 function toggle() {
-  open.value = !open.value
-  try {
-    window.localStorage.setItem(OPEN_KEY, String(open.value))
-  } catch {
-    // not remembered; the card still opens
-  }
+  setOpen('originCounts', !open.value)
 }
 
 const n = (value: number) => value.toLocaleString('en-US')

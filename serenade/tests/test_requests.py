@@ -1,5 +1,5 @@
 """Past requests for PAHMA, checks T54 to T64 of the test inventory (serena-test-inventory.xlsx;
-docs/testing-checklist.md sections 16, 19 to 21 and 23), T106 (section 37) and T155 (section 86).
+docs/testing-checklist.md sections 16, 19 to 21 and 23), T106 (section 37), T155 (section 86) and T158 (section 97).
 
 They read the lines the serving tests' requests made (test_serving.py runs first: conftest.py's FILE_ORDER) and only
 look. They check that lines are there, never exact totals, so later requests don't upset them. T155 adds its own lines,
@@ -239,3 +239,27 @@ def test_t155_a_new_range_starts_on_the_first_page(driver: WebDriver, base_url: 
     assert "No requests match." not in page.text_of(page.TABLE)
     assert "page=" not in page.driver.current_url, "the address kept a page"
     assert not page.driver.find_elements(*page.line_for(older[0])), "a line older than the last hour"
+
+
+def test_t158_panes_collapse_and_are_remembered(driver: WebDriver, base_url: str) -> None:
+    """Checklist section 97 (MON-113): every pane collapses to one line and stays so after a reload; Expand all and
+    Collapse all do every pane, the two counts cards too."""
+    page = requests_page(driver, base_url)
+    assert [p for p in page.PANES if page.pane_open(p)] == [p for p in page.PANES if not p.endswith("-counts")], (
+        "the two counts cards start collapsed, every other pane open")
+    assert page.text_of(page.PANES_ALL) == "Expand all"
+    page.click(page.pane_toggle("requests-days"))
+    page.click(page.pane_toggle("requests-lines"))
+    assert "served" in page.text_of((By.ID, "requests-days-summary"))
+    assert "in this range" in page.text_of((By.ID, "requests-lines-summary"))
+    page.wait_until_gone(page.TABLE)
+    driver.refresh()
+    page.wait_for(page.pane_toggle("requests-served"), timeout=30)
+    assert not page.pane_open("requests-days") and not page.pane_open("requests-lines"), "not remembered"
+    page.click(page.PANES_ALL)
+    page.wait_for_text(page.PANES_ALL, "Collapse all")
+    assert all(page.pane_open(p) for p in page.PANES)
+    page.wait_for(page.TABLE)
+    page.click(page.PANES_ALL)
+    page.wait_for_text(page.PANES_ALL, "Expand all")
+    assert not any(page.pane_open(p) for p in page.PANES)

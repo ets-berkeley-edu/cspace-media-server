@@ -22,6 +22,10 @@ class RequestsPage(Page):
     EXPORT = by_id("export-requests")
     TABLE = by_id("requests-table")
     LINES = (By.XPATH, "//*[@id='requests-table']//tbody/tr")
+    # MON-113: the collapsible panes, by the id each pane's button, contents and one-line summary share.
+    PANES = ("requests-served", "requests-unserved", "requests-days", "requests-top", "requests-sites",
+             "requests-clients", "cache-counts", "origin-counts", "requests-lines")
+    PANES_ALL = by_id("requests-panes-all")  # "Expand all", or "Collapse all" while every pane is open
     # A file opened from a line (FileDialog.vue).
     FILE_DIALOG = by_id("file-dialog")
     FILE_DIALOG_PICTURE = (By.XPATH, "//*[@id='file-dialog']//div[contains(@class, 'file-dialog-picture')]//img")
@@ -43,6 +47,13 @@ class RequestsPage(Page):
         """A request's line by its path as requested (the Blob CSID column's hover text)."""
         titled = f"@title='{path}' or @title='View this file: {path}'"
         return (By.XPATH, f"//*[@id='requests-table']//tbody/tr[.//*[{titled}]]")
+
+    @staticmethod
+    def pane_toggle(pane: str) -> Locator:
+        return by_id(f"{pane}-toggle")
+
+    def pane_open(self, pane: str) -> bool:
+        return self.wait_for(self.pane_toggle(pane)).get_attribute("aria-expanded") == "true"
 
     @staticmethod
     def range_button(title: str) -> Locator:
