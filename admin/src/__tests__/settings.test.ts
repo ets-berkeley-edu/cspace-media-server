@@ -290,7 +290,7 @@ describe('the tables', () => {
     }))
     fakeApi({'GET /museums/pahma/refreshes': {body: {days: 30, refreshes}}})
     const wrapper = await at('/pahma/refreshes', Refreshes)
-    const ids = () => wrapper.findAll('#refreshes-table tbody tr').map(row => row.find('td').text())
+    const ids = () => wrapper.findAll('#refreshes-table tbody tr').map(row => row.findAll('td')[1].text()) // after Last change (MON-117)
     expect(ids()).toHaveLength(25) // a page
     expect(ids()[0]).toBe('pahma-2026-10-30-1') // newest first
     const rows = wrapper.findAll('#refreshes-table thead th').find(th => th.text().startsWith('Rows'))

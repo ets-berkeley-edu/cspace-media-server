@@ -17,10 +17,13 @@
       class="v-data-table-header__sort-icon"
       :icon="getSortIcon(column as never) as string"
     />
+    <TimeResize v-if="resize" :table="resize" :title="column.title || ''" />
   </div>
 </template>
 
 <script setup lang="ts">
+import TimeResize from '@/components/TimeResize.vue'
+
 // A column's name with its description on hover or keyboard focus (D164): a dotted underline says there's one.
 // Used through a v-data-table's header.<key> slot, so it draws the sort icon as Vuetify's own header does.
 interface Column {
@@ -28,7 +31,8 @@ interface Column {
   sortable?: boolean
 }
 
-defineProps<{column: Column, getSortIcon: (column: never) => unknown, help?: string}>()
+// `resize`: a time column's table, for its width handle (MON-117).
+defineProps<{column: Column, getSortIcon: (column: never) => unknown, help?: string, resize?: string}>()
 </script>
 
 <style scoped>

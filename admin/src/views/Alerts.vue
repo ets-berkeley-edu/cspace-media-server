@@ -53,7 +53,7 @@
       <!-- Vue 3 keys a template v-for on the template itself; BOA's rules also carry Vue 2's rule against it. -->
       <!-- eslint-disable-next-line vue/no-v-for-template-key -->
       <template v-for="h in headers" :key="h.key" #[`header.${h.key}`]="slot">
-        <ColumnHeader v-bind="slot" :help="h.help" />
+        <ColumnHeader v-bind="slot" :help="h.help" :resize="h.time ? 'alerts' : undefined" />
       </template>
       <template #[`item.title`]="{item}">
         <strong>{{ item.title }}</strong>
@@ -61,7 +61,7 @@
           <span v-for="(part, i) in withRefreshes(item.message)" :key="i"><RefreshLink v-if="part.refresh" :id="part.text" /><template v-else>{{ part.text }}</template></span>
         </div>
       </template>
-      <template #[`item.created_at`]="{item}"><WhenText :at="item.created_at" /></template>
+      <template #[`item.created_at`]="{item}"><TimeCell :at="item.created_at" table="alerts" /></template>
       <template #[`item.subject`]="{item}">
         <RefreshLink v-if="REFRESH_ID.test(item.subject)" :id="item.subject" />
         <span v-else-if="isCsid(item.subject)" class="text-no-wrap">
@@ -139,14 +139,16 @@ import ColumnHeader from '@/components/ColumnHeader.vue'
 import CopyButton from '@/components/CopyButton.vue'
 import LoadError from '@/components/LoadError.vue'
 import RefreshLink from '@/components/RefreshLink.vue'
+import TimeCell from '@/components/TimeCell.vue'
 import WhenText from '@/components/WhenText.vue'
 import {alertsChanged, museumName} from '@/session'
-import {PAGE_SIZES, REFRESH_ID, REFRESH_IN_TEXT, isCsid, short, when} from '@/words'
+import {PAGE_SIZES, REFRESH_ID, REFRESH_IN_TEXT, clockText, isCsid, short} from '@/words'
+import {timeParts} from '@/timeZone'
 import {useQueryValue, useTableState} from '@/tableState'
 
 // Sortable: when, refresh date, alert, about and acknowledged (D94); the alert sorts by its title.
 const headers = [
-  {title: 'Raised', key: 'created_at', help: 'When Serena raised it (UTC). Each alert is emailed to the team once.'},
+  {title: 'Raised', key: 'created_at', help: 'When Serena raised it. Each alert is emailed to the team once.', headerProps: {class: 'time-col'}, time: true},
   {title: 'Refresh date', key: 'refresh_date', help: 'The refresh date it belongs to: the day, in Pacific time, of the refresh it\'s about or that was due.'},
   {title: 'Alert', key: 'title', help: 'What happened, and what to do. A refresh ID in it opens that refresh.'},
   {title: 'About', key: 'subject', help: 'The refresh, Media record or date the alert is about. A refresh opens its page; a Media CSID opens Media look up, and ⧉ copies it; a recall\'s "<n> Media records" opens Recalls.'},
@@ -226,10 +228,11 @@ watch(confirming, open => {
 const askedTitle = computed(() => asked.value.length < waitingAlerts.value.length
   ? `Acknowledge the newest ${asked.value.length} of ${waitingAlerts.value.length} alerts?`
   : `Acknowledge ${asked.value.length} alerts?`)
-// When a listed alert was raised (D217): its time, and its date too unless it's today (UTC, as the table shows).
+// When a listed alert was raised (D217): its time, and its date too unless it's today (in UTC or local time, as the
+// table shows; MON-117).
 function raised(at: string): string {
-  const text = when(at).replace(/:\d\d UTC$/, ' UTC')
-  return text.startsWith(new Date().toISOString().slice(0, 10)) ? text.slice(11) : text
+  const date = timeParts(at)[0]
+  return date === timeParts(new Date().toISOString())[0] ? clockText(at) : `${date} ${clockText(at)}`
 }
 
 async function acknowledgeAll() {

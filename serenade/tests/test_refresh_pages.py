@@ -273,7 +273,7 @@ def test_t140_the_overridden_filter(driver: WebDriver, base_url: str) -> None:
     assert showing(page) == "All" and page.text_of(page.SHOW_OVERRIDDEN) == "Overridden (1)"
     every = page.first_column()
     assert sorted(every) == sorted([made["first"], made["within"], overridden]), every
-    assert [row.find_element(By.XPATH, "./td[1]").text for row in driver.find_elements(*page.OVERRIDE_ROWS)] == [
+    assert [row.find_element(By.XPATH, "./td[2]").text for row in driver.find_elements(*page.OVERRIDE_ROWS)] == [
         overridden]
     assert page.pill(page.pill_of(overridden))[0] == "Updated by override"
     # Overridden: only that one, in the address, through a reload.

@@ -182,7 +182,7 @@ import {useRoute, useRouter} from 'vue-router'
 import type {CspaceCheck, RequestLine, RequestRange} from '@/api'
 import {api, problem} from '@/api'
 import CopyButton from '@/components/CopyButton.vue'
-import {blobPathOf, mediaPathOf, reasonOf, when} from '@/words'
+import {blobPathOf, hms, mediaPathOf, reasonOf, when} from '@/words'
 
 /**
  * A cspace error on Past requests (MON-74; mockup version 66): what CollectionSpace answered, where the request came
@@ -259,8 +259,8 @@ const others = computed(() => {
   return [...seen].map(([z, l]) => ({
     size: z,
     text: l.outcome === 'served'
-      ? `${z}: served ${when(l.at).slice(11, 19)} (${l.cache === 'hit' ? 'from the cache' : 'fetched from CollectionSpace'})`
-      : `${z}: unserved ${when(l.at).slice(11, 19)} (${reasonOf(l.reason)})`
+      ? `${z}: served ${hms(l.at)} (${l.cache === 'hit' ? 'from the cache' : 'fetched from CollectionSpace'})`
+      : `${z}: unserved ${hms(l.at)} (${reasonOf(l.reason)})`
   }))
 })
 

@@ -46,6 +46,9 @@ describe('the Past requests page', () => {
     await flushPromises()
     expect(wrapper.find('#requests-loading').exists()).toBe(false)
     expect(wrapper.find('#page-title').text()).toBe('PAHMA Past requests')
+    for (const pane of ['served', 'days']) { // collapsed each time the page opens (MON-117)
+      await wrapper.find(`#requests-${pane}-toggle`).trigger('click')
+    }
     expect(wrapper.find('#requests-by-day').text()).toContain('not listed 1, too large 1')
     expect(wrapper.find('#requests-top-paths').text()).toContain('b1original') // its Blob CSID, then its size (October 14)
     // The Served card counts every served request in the range by size, smallest to largest (October 14, 2026).
@@ -275,7 +278,7 @@ describe('reading the log again', () => {
     await flushPromises()
     // While it reads: the numbers stay, and the time's place says so.
     expect(wrapper.find('#requests-read-at').text()).toBe('Reading the log…')
-    expect(wrapper.find('#requests-by-day').exists()).toBe(true)
+    expect(wrapper.find('#requests-days').exists()).toBe(true)
     expect(wrapper.find('#requests-refresh').attributes('aria-busy')).toBe('true')
     answer(new Response(JSON.stringify({...REPORT, read_at: '2026-10-12T18:00:30+00:00',
       days: [{...REPORT.days[0], served: 3}]}), {status: 200}))
@@ -306,6 +309,24 @@ describe('reading the log again', () => {
     await lastHour?.trigger('click')
     await flushPromises()
     expect(wrapper.find('#requests-refresh-note').exists()).toBe(false) // a new range: a new read
+    wrapper.unmount()
+  })
+
+  it('has a Refresh of its own in the Requests pane, with its note below the filters (MON-117)', async () => {
+    const calls = fakeApi({
+      'GET /museums/pahma/requests?range=24h': {body: REPORT},
+      'GET /museums/pahma/requests?range=24h&fresh=1': {body: {...REPORT, try_again_in: 4}},
+      'GET /museums/pahma/requests/counts?by=day': {body: COUNTS},
+      'GET /museums/pahma/requests/counts?by=day&fresh=1': {body: {...COUNTS, try_again_in: 4}}
+    })
+    const wrapper = await open()
+    await flushPromises()
+    await wrapper.find('#requests-lines-refresh').trigger('click')
+    await flushPromises()
+    expect(calls.map(c => c.path)).toContain('/museums/pahma/requests?range=24h&fresh=1')
+    expect(calls.map(c => c.path)).toContain('/museums/pahma/requests/counts?by=day&fresh=1') // the same read as the page's
+    expect(wrapper.find('#requests-lines-refresh-note').text()).toContain('Try again in 4 seconds.')
+    expect(wrapper.find('#requests-refresh-note').exists()).toBe(false) // only by the button pressed
     wrapper.unmount()
   })
 

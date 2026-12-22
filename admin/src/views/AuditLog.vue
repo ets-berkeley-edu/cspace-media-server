@@ -38,9 +38,9 @@
       <!-- Vue 3 keys a template v-for on the template itself; BOA's rules also carry Vue 2's rule against it. -->
       <!-- eslint-disable-next-line vue/no-v-for-template-key -->
       <template v-for="h in headers" :key="h.key" #[`header.${h.key}`]="slot">
-        <ColumnHeader v-bind="slot" :help="h.help" />
+        <ColumnHeader v-bind="slot" :help="h.help" :resize="h.time ? 'audit' : undefined" />
       </template>
-      <template #[`item.at`]="{item}"><WhenText :at="item.at" /></template>
+      <template #[`item.at`]="{item}"><TimeCell :at="item.at" table="audit" /></template>
       <template #[`item.action`]="{item}">{{ actionWords(item.action) }}</template>
       <template #[`item.target`]="{item}">
         <span class="audit-target">
@@ -78,13 +78,13 @@ import ColumnHeader from '@/components/ColumnHeader.vue'
 import CopyButton from '@/components/CopyButton.vue'
 import LoadError from '@/components/LoadError.vue'
 import RefreshLink from '@/components/RefreshLink.vue'
-import WhenText from '@/components/WhenText.vue'
+import TimeCell from '@/components/TimeCell.vue'
 import {PAGE_SIZES, REFRESH_ID, actionWords, detailLines, isCsid, short, targetOf} from '@/words'
 import {useTableState} from '@/tableState'
 
 // Sortable: time, by, action and target; the details aren't (D94). "By", not "Admin": the ETL and Serena act too.
 const headers = [
-  {title: 'When (UTC)', key: 'at', help: 'When it happened, in UTC.'},
+  {title: 'When', key: 'at', help: 'When it happened.', headerProps: {class: 'time-col'}, time: true},
   {title: 'By', key: 'by', help: 'Who did it: an admin (their CollectionSpace username), the ETL, or Serena (a refresh\'s outcome, or a recall a refresh ended).'},
   {title: 'Action', key: 'action', help: 'What was done.'},
   {title: 'Target', key: 'target', help: 'What it was done to: a Media CSID (opens Media look up; ⧉ copies it), a refresh (opens it), a setting, or an alert (opens Alerts while it\'s there, for 30 days).'},

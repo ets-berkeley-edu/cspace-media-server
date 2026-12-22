@@ -40,7 +40,7 @@ describe('from the cache or CollectionSpace', () => {
     wrapper.unmount()
   })
 
-  it('opens to the counts by day, week, month or year, and remembers it is open', async () => {
+  it('opens to the counts by day, week, month or year, and doesn\'t remember it is open (MON-117)', async () => {
     const calls = fakeApi({
       'GET /museums/pahma/requests/counts?by=day': {body: COUNTS},
       'GET /museums/pahma/requests/counts?by=week': {body: WEEKS}
@@ -49,7 +49,7 @@ describe('from the cache or CollectionSpace', () => {
     await flushPromises()
     await wrapper.find('#cache-counts-toggle').trigger('click')
     expect(wrapper.find('#cache-counts-toggle').attributes('aria-expanded')).toBe('true')
-    expect(window.localStorage.getItem('serena.cacheCountsOpen')).toBe('true')
+    expect(window.localStorage.getItem('serena.cacheCountsOpen')).toBeNull() // it starts collapsed each time
     const rows = () => wrapper.findAll('#cache-counts-table tbody tr').map(r => r.findAll('td').map(c => c.text()))
     expect(rows()[0].slice(0, 5)).toEqual(['2026-10-26 (today, so far)', '4', '3', '1', '75%'])
     expect(wrapper.find('#cache-counts-table [role="img"]').attributes('aria-label')).toBe('75% from the cache, 25% from CollectionSpace')

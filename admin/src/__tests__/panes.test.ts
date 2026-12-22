@@ -2,7 +2,7 @@ import {flushPromises, mount} from '@vue/test-utils'
 import {afterEach, describe, expect, it, vi} from 'vitest'
 import {createMemoryHistory, createRouter} from 'vue-router'
 import {fakeApi} from './fake'
-import {allOpen, forgetPanes, isOpen, setOpen} from '@/panes'
+import {allOpen, collapseOnOpen, forgetPanes, isOpen, setOpen} from '@/panes'
 import {routes} from '@/router'
 import Requests from '@/views/Requests.vue'
 
@@ -43,6 +43,8 @@ const ORIGINS = {
 }
 const PANE_IDS = ['requests-served', 'requests-unserved', 'requests-days', 'requests-top', 'requests-sites',
                   'requests-clients', 'requests-lines']
+// These start collapsed each time the page opens, and aren't remembered (MON-117, mockup version 77).
+const COLLAPSED = ['requests-served', 'requests-unserved', 'requests-days']
 
 async function open() {
   fakeApi({
@@ -62,8 +64,12 @@ const expanded = (wrapper: Awaited<ReturnType<typeof open>>, id: string) => wrap
 afterEach(() => window.localStorage.clear())
 
 describe('Past requests\' collapsible panes', () => {
-  it('start open, each collapsing to its name and one line of totals', async () => {
+  it('start open or collapsed, each collapsing to its name and one line of totals', async () => {
     const wrapper = await open()
+    for (const id of COLLAPSED) {
+      expect(expanded(wrapper, id)).toBe('false')
+      await wrapper.find(`#${id}-toggle`).trigger('click')
+    }
     for (const id of PANE_IDS) {
       expect(expanded(wrapper, id)).toBe('true')
       expect(wrapper.find(`#${id}-summary`).exists()).toBe(false)
@@ -93,15 +99,30 @@ describe('Past requests\' collapsible panes', () => {
     wrapper.unmount()
   })
 
-  it('remembers each pane in this browser', async () => {
+  it('remembers the other panes in this browser, but not Served, Unserved and By day', async () => {
     let wrapper = await open()
+    await wrapper.find('#requests-top-toggle').trigger('click')
     await wrapper.find('#requests-days-toggle').trigger('click')
-    expect(window.localStorage.getItem('serena.pane.days')).toBe('false')
+    expect(window.localStorage.getItem('serena.pane.top')).toBe('false')
+    expect(window.localStorage.getItem('serena.pane.days')).toBeNull()
     wrapper.unmount()
     forgetPanes() // as if the page were loaded again
     wrapper = await open()
+    expect(expanded(wrapper, 'requests-top')).toBe('false')
+    expect(expanded(wrapper, 'requests-days')).toBe('false') // collapsed again, as each time the page opens
+    expect(expanded(wrapper, 'requests-lines')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('collapses them again each time the page is shown, but a new range or Refresh leaves them', async () => {
+    const wrapper = await open()
+    await wrapper.find('#requests-days-toggle').trigger('click')
+    await wrapper.find('#requests-refresh').trigger('click')
+    await flushPromises()
+    expect(expanded(wrapper, 'requests-days')).toBe('true')
+    collapseOnOpen() // what the page does when it's shown again
+    await flushPromises()
     expect(expanded(wrapper, 'requests-days')).toBe('false')
-    expect(expanded(wrapper, 'requests-top')).toBe('true')
     wrapper.unmount()
   })
 
@@ -131,10 +152,10 @@ describe('the panes\' store', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('no storage')
     })
-    expect(isOpen('days')).toBe(true)
+    expect(isOpen('top')).toBe(true)
     expect(isOpen('cacheCounts')).toBe(false)
-    setOpen('days', false)
-    expect(isOpen('days')).toBe(false)
+    setOpen('top', false)
+    expect(isOpen('top')).toBe(false)
     expect(allOpen()).toBe(false)
   })
 })

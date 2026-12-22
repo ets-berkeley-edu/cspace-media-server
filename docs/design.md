@@ -1454,6 +1454,24 @@ their hashed names, with no CDN (D296).
   bell and the banner share one request, made on every page change and every minute while the tab is visible. The
   gear, labelled "<museum> settings", opens Settings. Page paths stay short (`/refreshes`, `/requests`, `/lookup`,
   `/recalls`).
+- **UTC or local time, and the time columns** (D340, Richard, December 21, 2026, MON-117; mockup version 77).
+  - **UTC | Local**, in the app bar on every page, left of the bell. Every time the app shows names its zone
+    ("2026-10-13 17:04:05 UTC"); with Local, it's in the time zone of the admin's computer, as it was on that date
+    ("2026-10-13 10:04:05 PDT"). It starts as UTC and is remembered in the browser (local storage), not in the
+    address. What it doesn't change: a day's counts are of UTC days, and their column still says "Day (UTC)"; refresh
+    dates and the watchdog's 08:00 deadline are Pacific; an alert's own text, which is also emailed, and Export CSV,
+    which Serena writes, stay in UTC. Nothing changes in the admin API, which sends every time in UTC.
+  - **The time column comes first** in Requests, Alerts (Raised), the Audit log (When), both Recalls tables
+    (Recalled, Ended) and Past refreshes (Last change), and its heading no longer says UTC, since each time names its
+    zone. Its width is the admin's: a double arrow at the right of its heading (a separator whose value is its width
+    in pixels) drags it, or, selected, ← and → move it 10 pixels and Home and End take it to its narrowest and widest.
+    At its narrowest it holds a whole date; at its widest, the longest time there can be in the zone shown, summer or
+    winter, measured in the table's own font. It starts at its narrowest, and each table's width is kept for the
+    browser session (session storage), through a reload, until the admin signs out of a museum or every session ends.
+    A time cut short ends in "…", with the whole time on hover. The page's other times (in sentences, dialogs and
+    Media look up) aren't in a column and show whole.
+  - **Active recalls' buttons** (Release, Cancel recall) stay at the table's right edge when the table is wider than
+    the window, with a shadow while columns pass beneath them.
 - **A new version** (decided December 16, 2026, D334, MON-92). A page loads the app's script once, so a tab open since
   before a deploy keeps the old one, even through a sign-in, and may misread what the new API answers (after MON-81's
   deploy, an old Settings page showed the placeholder image as "[object Object]"). Every answer the admin API writes
@@ -1730,13 +1748,16 @@ their hashed names, with no CDN (D296).
     whether it passes the `Referer` on is still to check. The page shows them in totals for the range and on each line
     (see Where requests come from, below), and keeps them past the log's 30 days with the daily request counts
     (MON-73).
-  - **Layout** (D105). At the top, the range's totals: "Served", with the served requests by size, smallest to largest
-    ("by size: Thumbnail 9 · Medium 4 · original 1"; Richard, October 14, 2026), and "Unserved", with its reasons;
-    then counts by day (served; unserved by reason) and the 10 most-requested paths; then Top referring sites and
-    Requests by client (MON-73); below, a table of lines, newest first, sorted by a column's name and paged like the
-    other tables, filtered by outcome, by reason, and by referring site and client; a new range, outcome, reason, site
-    or client starts the table on its first page, and a Refresh keeps the page (MON-75, December 11, 2026). Times are
-    UTC. A Blob CSID (in the table and the most-requested list) reads as text until hovered or focused, then as a link
+  - **Layout** (D105; its order since D340, MON-117, mockup version 77). At the top, the range's totals: "Served",
+    with the served requests by size, smallest to largest ("by size: Thumbnail 9 · Medium 4 · original 1"; Richard,
+    October 14, 2026), and "Unserved", with its reasons, side by side and the same height while both are open; then
+    "From the cache or CollectionSpace"; then counts by day (served; unserved by reason); then Requests, a table of
+    lines, newest first, sorted by a column's name and paged like the other tables, filtered by outcome, by reason, and
+    by referring site and client; then the 10 most-requested paths; then Top referring sites and Requests by client
+    (MON-73); then "Where requests come from". By day, Requests and Most requested are the page's full width. A new
+    range, outcome, reason, site or client starts the table on its first page, and a Refresh keeps the page (MON-75,
+    December 11, 2026). Times are UTC or local, as the app bar says (D340); export CSV stays at the right of the
+    filters, even when they wrap. A Blob CSID (in the table and the most-requested list) reads as text until hovered or focused, then as a link
     that opens that size of the file in a dialog, with the request's outcome, "Media look up" (on that path) and
     "Dismiss"; a path whose CSID isn't one CollectionSpace makes stays text (D145).
   - **The cspace error dialog** (decided December 10, 2026, D319, D320, MON-72 and MON-74; mockup versions 65 and
@@ -1808,7 +1829,10 @@ their hashed names, with no CDN (D296).
     a spinner takes the time's place. To keep repeated clicks from flooding Logs Insights (eight queries a report, two
     for the counts), each web task allows one fresh read per museum every 10 seconds; inside that, it returns the
     kept answer with `try_again_in` (whole seconds), and the page says "Read again less than 10 seconds ago, so Serena
-    gave the same numbers. Try again in <n> seconds." The limit, like the minute, is kept in each task's memory, so
+    gave the same numbers. Try again in <n> seconds." Requests has its own Refresh too (D340, MON-117), a circular
+    arrow before the Outcome filter that turns while Serena reads: it does what the page's Refresh does, so the counts
+    and the table always come from the same read, and its "Try again" line is below the filters rather than at the top.
+    The limit, like the minute, is kept in each task's memory, so
     with two web tasks a museum gets at most two fresh reads every 10 seconds. A request still needs up to about a
     minute to be searchable in Logs Insights, whatever Refresh does. The page doesn't poll.
   - **Locally** (D109). With `SERENA_LOG_FILE` (allowed only with a local DynamoDB endpoint), the app also writes its
@@ -1871,7 +1895,9 @@ their hashed names, with no CDN (D296).
     collapses to one line, its name and a summary: Served, Unserved, By day, Most requested, Top referring sites,
     Requests by client, and Requests, which holds the filters, Export CSV and the table; the two counts cards above
     already did. The new panes start open and the counts cards collapsed; each one's state is remembered in the browser
-    (local storage, a key per pane), not in the address. A collapsed pane's summary follows the range, the filters
+    (local storage, a key per pane), not in the address. Since D340 (MON-117, mockup version 77), Served, Unserved,
+    "From the cache or CollectionSpace" and By day start collapsed each time the page opens, and aren't remembered;
+    a new range or a Refresh leaves them as they are. A collapsed pane's summary follows the range, the filters
     and Refresh as its contents would. "Expand all" opens every pane, the counts cards too, and reads "Collapse all"
     only while every pane is open. Nothing changes in the admin API.
 - **Browser tests.** `serenade/`, written as the team writes them for BOA, Damien and Diablo (pytest and page

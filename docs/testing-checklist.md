@@ -5926,3 +5926,58 @@ On ucb-prod, after its deploy, the same way (no tests run there):
 - [ ] **5. The next production alert names it.** Production raises no alert on demand. When the next one comes (for
   example "The placeholder image isn't set" while no Media record is named for it), expect its subject to start with
   `Serena ucb-prod:` and its body with `Environment: ucb-prod`. Note the date here.
+
+## 102. UTC or local time, the time columns, and Past requests' new order, locally, then on ucb-qa (10 minutes each; before merging the pull request, then after the next deploy; D340, MON-117)
+
+What it checks: mockup version 77's changes to the admin app. The top bar's **UTC | Local** shows every time in UTC or
+in your computer's time zone; each table's time column comes first and its width can be changed; Past requests has its
+new order, its panes that start collapsed, and a Refresh in the Requests pane; and Active recalls' buttons stay in view.
+The unit tests check the same things against made-up data; this looks at the pages with your own eyes, first on your
+local stack, then with a museum's real data. It changes nothing in Serena, except the recall in step 8, made on your
+local stack only.
+
+- [ ] **1. Open the app on your local stack.** From the repository's root, on the pull request's branch:
+
+  ```bash
+  cd /Users/remillet/dev/src/rtl/cspace-media-server
+  ```
+
+  ```bash
+  ./serena up
+  ```
+
+  Then, in a browser, open http://localhost:5373/admin/, sign in to PAHMA (the simulator's `admin`), and choose **Past
+  requests**. If the page has no requests, open a few files first, for example with `./serena smoke`. Expected: the top
+  bar has **UTC | Local**, with **UTC** chosen; every time on the page ends in "UTC". (December 21, 2026, by Claude in a browser, on the branch's own dev
+  server against the local stack: step 1, step 2's order and collapsed panes, step 5 on Past requests, Alerts, Recalls
+  and Past refreshes, step 6's End key and the width kept through a reload, and step 7, as expected; the rest not yet.)
+- [ ] **2. Past requests' order.** Expected, from the top: **Served** and **Unserved** side by side, **From the cache or
+  CollectionSpace**, **By day**, **Requests**, **Most requested**, the referring sites and clients, and **Where
+  requests come from**. Served, Unserved, From the cache and By day are collapsed; the others are open. Open Served and
+  Unserved: they're the same height. Make the window narrow until the filters wrap: **Export CSV** stays at the right.
+- [ ] **3. Collapsed each time.** Open **By day**, click **Last 7 days**, then **Refresh**. Expected: By day stays open.
+  Go to Overview and back, or reload the page. Expected: By day (and Served, Unserved, From the cache) is collapsed
+  again, while a pane you collapsed among the others, for example **Most requested**, stays collapsed.
+- [ ] **4. The Requests pane's Refresh.** Click the circular arrow before **Outcome**. Expected: it turns while Serena
+  reads, the "Read …" time beside the range changes, and the counts change with the table. Click it again at once.
+  Expected: "Read again less than 10 seconds ago, so Serena gave the same numbers. Try again in … seconds." appears
+  under the filters, not at the top of the page.
+- [ ] **5. UTC | Local.** Click **Local**. Expected: every time on the page now ends in your zone's name (PST in winter),
+  hours moved by your offset from UTC; "Day (UTC)" and the day counts don't change; the lead says "Times are in your
+  local time, but days are UTC days". Hover **Local**: it names your zone. Reload the page. Expected: still Local.
+  Open **Alerts**, **Audit log**, **Recalls** and **Past refreshes**: their times are local too, each with its zone. Click
+  **UTC** to go back.
+- [ ] **6. The time columns.** On **Requests**, **Alerts**, **Audit log**, both **Recalls** tables and **Past
+  refreshes**, the time column comes first and its heading has no "UTC". Each starts narrow, a date and "…"; hover a
+  cut time to see it whole. Drag the double arrow at the right of its heading: the column widens up to a whole time, no
+  further, and narrows down to a whole date, no further. Press Tab to the double arrow and press **End**, then
+  **Home**, then → and ←. Expected: widest, narrowest, then 10 pixels wider and back. Reload the page: the width you
+  left stays. Sign out and sign in again: every time column is narrow again.
+- [ ] **7. In Local, the widest fits.** Choose **Local**, then press **End** on a time column's double arrow. Expected:
+  the whole local time shows, with its zone, and no "…".
+- [ ] **8. Active recalls' buttons.** On your local stack only, recall one of the simulator's Media records (**Recall…**
+  on Recalls, with a reason), then make the window narrow until the Active recalls table scrolls sideways. Expected:
+  **Release** or **Cancel recall** stays at the table's right edge, with a shadow on its left while other columns pass
+  beneath it; scrolled all the way right, the shadow goes. Cancel the recall afterwards.
+- [ ] **9. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 7 on its pages for PAHMA (not step 8: no recall on
+  QA for this). Expected: the same, with QA's own requests and alerts.

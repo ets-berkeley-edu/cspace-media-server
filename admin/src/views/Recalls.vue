@@ -24,6 +24,7 @@
     <h2 class="text-h6 mb-2">Active recalls</h2>
     <v-data-table
       id="active-recalls"
+      v-scroll-under
       :headers="activeHeaders"
       :items="page?.active || []"
       :sort-by="activeTable.sortBy"
@@ -46,7 +47,7 @@
       <!-- Vue 3 keys a template v-for on the template itself; BOA's rules also carry Vue 2's rule against it. -->
       <!-- eslint-disable-next-line vue/no-v-for-template-key -->
       <template v-for="h in activeHeaders" :key="h.key" #[`header.${h.key}`]="slot">
-        <ColumnHeader v-bind="slot" :help="h.help" />
+        <ColumnHeader v-bind="slot" :help="h.help" :resize="h.time ? 'recalls-active' : undefined" />
       </template>
       <template #[`item.data-table-expand`]="{item, internalItem, isExpanded, toggleExpand}">
         <button
@@ -78,7 +79,7 @@
         </tr>
       </template>
 
-      <template #[`item.at`]="{item}"><WhenText :at="item.at" /></template>
+      <template #[`item.at`]="{item}"><TimeCell :at="item.at" table="recalls-active" /></template>
       <template #[`item.kept_by`]="{item}">
         <template v-if="item.kept_by">
           <v-chip size="small" color="error" variant="tonal">Still public in CollectionSpace</v-chip>
@@ -138,9 +139,9 @@
       <!-- Vue 3 keys a template v-for on the template itself; BOA's rules also carry Vue 2's rule against it. -->
       <!-- eslint-disable-next-line vue/no-v-for-template-key -->
       <template v-for="h in endedHeaders" :key="h.key" #[`header.${h.key}`]="slot">
-        <ColumnHeader v-bind="slot" :help="h.help" />
+        <ColumnHeader v-bind="slot" :help="h.help" :resize="h.time ? 'recalls-ended' : undefined" />
       </template>
-      <template #[`item.at`]="{item}"><WhenText :at="item.at" /></template>
+      <template #[`item.at`]="{item}"><TimeCell :at="item.at" table="recalls-ended" /></template>
       <template #[`item.action`]="{item}">
         <template v-if="item.action === 'recall_release'">Released</template>
         <template v-else-if="item.action === 'recall_cancel'">Cancelled</template>
@@ -388,6 +389,7 @@
 
 <script setup lang="ts">
 import {computed, onActivated, reactive, ref, watch} from 'vue'
+import type {Directive} from 'vue'
 import {useRoute} from 'vue-router'
 import {museumName} from '@/session'
 import type {EndedRecall, Recall, RecallRecord, RecallSummary, RecallsPage} from '@/api'
@@ -402,7 +404,7 @@ import ReasonField from '@/components/ReasonField.vue'
 import RecordName from '@/components/RecordName.vue'
 import RefreshLink from '@/components/RefreshLink.vue'
 import ShortCsid from '@/components/ShortCsid.vue'
-import WhenText from '@/components/WhenText.vue'
+import TimeCell from '@/components/TimeCell.vue'
 import {PAGE_SIZES, actorOf, csidsOfText, isCsid, kindWord, shortPath} from '@/words'
 import {useTableState} from '@/tableState'
 
@@ -412,19 +414,20 @@ import {useTableState} from '@/tableState'
 const NUMBER_HELP = 'The Media record\'s identification number in CollectionSpace, read when it was recalled (its shortened Media CSID if it has none). ▸ shows its Media CSID and Blob CSID.'
 const activeHeaders = [
   {title: '', key: 'data-table-expand', sortable: false},
+  {title: 'Recalled', key: 'at', help: 'When the admin recalled it.', headerProps: {class: 'time-col'}, time: true},
   {title: 'Identification number', key: 'identification_number', help: NUMBER_HELP,
    value: (r: Recall) => r.identification_number || r.media_csid},
-  {title: 'Recalled (UTC)', key: 'at', help: 'When the admin recalled it.'},
   {title: 'By', key: 'by', help: 'The admin who recalled it.'},
   {title: 'Reason', key: 'reason', help: 'The reason the admin gave.'},
   {title: 'State', key: 'kept_by', help: 'Waiting for a later refresh: no refresh has decided it yet, so it can be cancelled. Still public in CollectionSpace: a refresh on a later day still listed the file as public, so the recall stays until it\'s released.'},
-  {title: '', key: 'actions', sortable: false, align: 'end' as const}
+  // Its buttons stay at the table's right edge, in view, when the table is wider than the window (MON-117).
+  {title: '', key: 'actions', sortable: false, align: 'end' as const, fixed: 'end' as const}
 ]
 const endedHeaders = [
   {title: '', key: 'data-table-expand', sortable: false},
+  {title: 'Ended', key: 'at', help: 'When the recall ended.', headerProps: {class: 'time-col'}, time: true},
   {title: 'Identification number', key: 'identification_number', help: NUMBER_HELP,
    value: (r: EndedRow) => r.identification_number || r.media_csid},
-  {title: 'Ended (UTC)', key: 'at', help: 'When the recall ended.'},
   {title: 'How', key: 'action', help: 'Ended by a refresh (its ETL list no longer had the file as public), released, or cancelled.'},
   {title: 'By', key: 'by', help: 'The admin who released or cancelled it, or Serena for a refresh.'},
   {title: 'Why', key: 'details', sortable: false, help: 'The admin\'s reason, or why the refresh ended it.'}
@@ -613,6 +616,28 @@ async function confirmEnd() {
 
 // Kept alive (App.vue): coming back shows it as it was, with any change since.
 let shown = false
+// Active recalls' buttons stay at the table's right edge (MON-117): while columns pass beneath them, a shadow says so.
+function markUnder(table: HTMLElement) {
+  const wrap = table.querySelector<HTMLElement>('.v-table__wrapper')
+  table.classList.toggle('scrolled-under', !!wrap && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1)
+}
+const vScrollUnder: Directive<HTMLElement> = {
+  mounted(table) {
+    const mark = () => markUnder(table)
+    table.querySelector('.v-table__wrapper')?.addEventListener('scroll', mark, {passive: true})
+    window.addEventListener('resize', mark)
+    ;(table as HTMLElement & {_under?: () => void})._under = mark
+    mark()
+  },
+  updated: table => markUnder(table),
+  unmounted(table) {
+    const mark = (table as HTMLElement & {_under?: () => void})._under
+    if (mark) {
+      window.removeEventListener('resize', mark)
+    }
+  }
+}
+
 onActivated(() => {
   if (shown) {
     void load()
@@ -622,6 +647,9 @@ onActivated(() => {
 </script>
 
 <style scoped>
+#active-recalls.scrolled-under :deep(.v-data-table-column--fixed-end) {
+  box-shadow: -6px 0 6px -4px rgba(0, 0, 0, 0.25);
+}
 .row-expand {
   width: 24px;
   height: 24px;

@@ -33,3 +33,17 @@
   color: rgb(var(--v-theme-error));
   font-weight: 600;
 }
+
+// A time column (MON-117, mockup version 77): its header holds the resize handle at its right; each cell one line,
+// cut short with "…" when the column is narrower, the whole time on hover.
+th.time-col {
+  padding-right: 28px !important;
+  position: relative;
+}
+.time-fit {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
