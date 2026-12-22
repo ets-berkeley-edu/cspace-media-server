@@ -23,7 +23,7 @@ required) lists what runs today on the hosts of the legacy webapps, Solr, the ET
 - Serve the images, 3D files, audio files and documents that the museums' public portals
   ([Glimmer](https://github.com/cspace-deployment/glimmer)) and other clients link to, at the same addresses the
   legacy imageserver uses, so they keep working unchanged.
-- Serve only what the daily Solr ETL ([cspace-solr-ucb](https://github.com/cspace-deployment/cspace-solr-ucb))
+- Serve only what the daily Solr ETL ([cspace-solr-ucb](https://github.com/ets-berkeley-edu/cspace-solr-ucb))
   lists as public, unless it has been recalled in Serena. Anything else gets the museum's unavailable image.
 - Take in each daily ETL list through its ETL API, in step with the public Solr core's refresh.
 - Fetch a file from CollectionSpace the first time it's asked for, keep it in Serena's own private storage, and

@@ -13,7 +13,7 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
 ## Rules that are not negotiable
 
 - **Serena never reads CollectionSpace's Postgres.** Only the daily Solr ETL
-  (`cspace-deployment/cspace-solr-ucb`) does. Serena uses the CollectionSpace API, with a read-only service account
+  (`ets-berkeley-edu/cspace-solr-ucb`) does. Serena uses the CollectionSpace API, with a read-only service account
   per museum: HTTP Basic, its password a secret in AWS Secrets Manager, never stored anywhere else and never logged.
   Every call to CollectionSpace goes through the Media service, by Media CSID. The one exception (D330, December 16,
   2026): a placeholder image an admin gives by its Blob CSID is read from the Blobs service.
