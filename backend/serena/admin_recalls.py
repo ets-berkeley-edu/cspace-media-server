@@ -17,7 +17,7 @@ from . import cache_index, recalls
 from .admin_api import SignedIn, changes, services
 from .alerts import Alerts
 from .audit import Action, Audit
-from .csid import is_csid
+from .csid import CSID_PATTERN, is_csid
 from .cspace.clients import CSpaceClients
 from .lookup import LookupProblem, explain
 from .museum import Museum, StartingSettings
@@ -57,7 +57,7 @@ def recall_services(request: Request) -> RecallServices:
 
 
 Recalls_ = Annotated[RecallServices, Depends(recall_services)]
-MediaCsid = Annotated[str, Path(pattern=r"^[A-Za-z0-9-]{1,64}$")]
+MediaCsid = Annotated[str, Path(pattern=rf"^{CSID_PATTERN.pattern}$")]
 
 
 class Csids(BaseModel):

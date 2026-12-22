@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 from conftest import TENANTS
+from csids import csid, name_of
 from etl_helpers import auth, is_problem, start
 from fastapi.testclient import TestClient
 
@@ -24,6 +25,11 @@ HEADER = "blob_csid\tmedia_csid\tkind\taccess\n"
 
 def file_of(blobs: dict[str, str]) -> bytes:
     return (HEADER + "".join(f"{b}\t{m}\timage\tpublic\n" for b, m in blobs.items())).encode()
+
+
+def named_file_of(blobs: dict[str, str]) -> bytes:
+    """An ETL list of short names ("b1": "m1"), each made a CSID (csids.py), so the tests can still use the names."""
+    return file_of({csid(b): csid(m) for b, m in blobs.items()})
 
 
 @pytest.fixture
@@ -50,14 +56,14 @@ def refresh_date(client: TestClient, worker: Worker, blobs: dict[str, str]) -> d
     """A whole refresh, as the ETL job drives it after its Solr refresh (design: The daily sequence; D80): start,
     upload, check, poll. A passed check goes straight on to the servability update, in the same worker pass."""
     refresh = start(client)
-    upload(client, refresh, file_of(blobs))
+    upload(client, refresh, named_file_of(blobs))
     assert client.post(refresh["links"]["check"], headers=auth()).status_code == 202
     assert worker.tick() == 1
     return poll(client, refresh)
 
 
 def served(store: Store) -> dict[str, str]:
-    return {blob: row.media_csid for blob, row in current_rows(store, "pahma").items()}
+    return {name_of(blob): name_of(row.media_csid) for blob, row in current_rows(store, "pahma").items()}
 
 
 def test_a_first_day(client: TestClient, worker: Worker, store: Store) -> None:
@@ -147,13 +153,13 @@ def test_calls_out_of_order(client: TestClient) -> None:
 
 def test_repeating_calls_is_safe(client: TestClient, worker: Worker) -> None:
     refresh = start(client)
-    upload(client, refresh, file_of({"b1": "m1"}))
+    upload(client, refresh, named_file_of({"b1": "m1"}))
     assert client.post(refresh["links"]["check"], headers=auth()).status_code == 202
     assert client.post(refresh["links"]["check"], headers=auth()).status_code == 202  # still queued
     worker.tick()
     assert poll(client, refresh)["state"] == "updated"
     assert client.post(refresh["links"]["check"], headers=auth()).status_code == 200  # done: returned as it is
-    body = file_of({"b1": "m1"})
+    body = named_file_of({"b1": "m1"})
     closed = client.put(refresh["links"]["servable_list"], content=body, headers={
         **auth(), "Content-Type": "text/tab-separated-values", "X-Row-Count": "1",
         "X-Content-SHA256": hashlib.sha256(body).hexdigest()})
@@ -166,7 +172,7 @@ def test_no_updated_refresh_yet(client: TestClient) -> None:
 
 def test_an_interrupted_step_is_claimed_again(client: TestClient, worker: Worker, store: Store, clock: Any) -> None:
     refresh = start(client)
-    upload(client, refresh, file_of({"b1": "m1"}))
+    upload(client, refresh, named_file_of({"b1": "m1"}))
     client.post(refresh["links"]["check"], headers=auth())
     refreshes = Refreshes(store, clock)
     stuck = refreshes.get("pahma", refresh["refresh_id"])
@@ -184,7 +190,7 @@ def test_an_updates_progress_goes_with_the_heartbeat(client: TestClient, worker:
     from serena.refreshes import State
     from serena.worker import _Heartbeat
     refresh = start(client)
-    upload(client, refresh, file_of({"b1": "m1"}))
+    upload(client, refresh, named_file_of({"b1": "m1"}))
     client.post(refresh["links"]["check"], headers=auth())
     refreshes = Refreshes(store, clock)
     checking = refreshes.get("pahma", refresh["refresh_id"])
@@ -206,7 +212,7 @@ def test_an_update_that_keeps_failing(client: TestClient, worker: Worker, store:
     from botocore.exceptions import ClientError
 
     refresh = start(client)
-    upload(client, refresh, file_of({"b1": "m1"}))
+    upload(client, refresh, named_file_of({"b1": "m1"}))
     client.post(refresh["links"]["check"], headers=auth())
 
     def throttled(**kwargs: object) -> None:
@@ -219,7 +225,7 @@ def test_an_update_that_keeps_failing(client: TestClient, worker: Worker, store:
     assert failed["check"]["result"] == "passed" and "after 3 attempts" in failed["reasons"][-1]
     # The ETL job rerun: a list may be uploaded again to an update_failed refresh, and checked again.
     monkeypatch.undo()
-    upload(client, refresh, file_of({"b1": "m1", "b2": "m2"}))
+    upload(client, refresh, named_file_of({"b1": "m1", "b2": "m2"}))
     assert poll(client, refresh)["state"] == "received"
     assert client.post(refresh["links"]["check"], headers=auth()).status_code == 202
     assert worker.tick() == 1 and poll(client, refresh)["state"] == "updated"

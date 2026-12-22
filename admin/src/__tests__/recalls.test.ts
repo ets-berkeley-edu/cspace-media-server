@@ -232,7 +232,7 @@ describe('Media look up', () => {
   })
 
   it('says once that an unknown CSID is nowhere, with no sizes, and that an identification number isn\'t a CSID', async () => {
-    const asked = 'SERENA-TEST-045'
+    const asked = 'ffffffff-ffff-4fff-8fff' // in CollectionSpace's form, but no record has it (MON-116: SERENA-TEST-045 isn't a CSID)
     const either = 'CollectionSpace has no Blob or Media record with this CSID either.'
     fakeApi({[`GET /museums/pahma/lookup?q=${asked}`]: {body: {...RESULT, input: asked, items: [{
       blob_csid: asked, media_csid: null, kind: null, access: null,
