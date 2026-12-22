@@ -1943,9 +1943,9 @@ their hashed names, with no CDN (D296).
     "From the cache or CollectionSpace"; then counts by day (served; unserved by reason); then Requests, a table of
     lines, newest first, sorted by a column's name and paged like the other tables, filtered by outcome, by reason, and
     by referring site and client; then the 10 most-requested paths; then Top referring sites and Requests by client
-    (MON-73); then "Where requests come from". By day, Requests and Most requested are the page's full width. A new
+    (MON-73); then "Referring sites and clients". By day, Requests and Most requested are the page's full width. A new
     range, outcome, reason, site or client starts the table on its first page, and a Refresh keeps the page (MON-75,
-    December 11, 2026). Times are UTC or local, as the app bar says (D340); export CSV stays at the right of the
+    December 11, 2026). Times are UTC or local, as the app bar says (D340); Export CSV stays at the right of the
     filters, even when they wrap. A Blob CSID (in the table and the most-requested list) reads as text until hovered or focused, then as a link
     that opens that size of the file in a dialog, with the request's outcome, "Media look up" (on that path) and
     "Dismiss"; a path whose CSID isn't one CollectionSpace makes stays text (D145).

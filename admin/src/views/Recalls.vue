@@ -621,21 +621,24 @@ function markUnder(table: HTMLElement) {
   const wrap = table.querySelector<HTMLElement>('.v-table__wrapper')
   table.classList.toggle('scrolled-under', !!wrap && wrap.scrollLeft + wrap.clientWidth < wrap.scrollWidth - 1)
 }
+// On scrolling, and whenever the window or a column (its time column, say) changes the table's width.
+const watching = new WeakMap<HTMLElement, ResizeObserver>()
 const vScrollUnder: Directive<HTMLElement> = {
   mounted(table) {
     const mark = () => markUnder(table)
-    table.querySelector('.v-table__wrapper')?.addEventListener('scroll', mark, {passive: true})
-    window.addEventListener('resize', mark)
-    ;(table as HTMLElement & {_under?: () => void})._under = mark
+    const wrap = table.querySelector<HTMLElement>('.v-table__wrapper')
+    const observer = new ResizeObserver(mark)
+    watching.set(table, observer)
+    for (const el of [wrap, wrap?.querySelector('table')]) {
+      if (el) {
+        observer.observe(el)
+      }
+    }
+    wrap?.addEventListener('scroll', mark, {passive: true})
     mark()
   },
   updated: table => markUnder(table),
-  unmounted(table) {
-    const mark = (table as HTMLElement & {_under?: () => void})._under
-    if (mark) {
-      window.removeEventListener('resize', mark)
-    }
-  }
+  unmounted: table => watching.get(table)?.disconnect()
 }
 
 onActivated(() => {

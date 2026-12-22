@@ -140,6 +140,30 @@ describe('the Recalls page', () => {
       {text: `${BLOB}\ntypo`, reason: 'A complaint from a community'})
     wrapper.unmount()
   })
+
+  it('shades the buttons at the right edge while columns pass beneath, also when a column widens (MON-117)', async () => {
+    const changed: ((entries: unknown[]) => void)[] = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: (entries: unknown[]) => void) { changed.push(callback) }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    fakeApi({'GET /museums/pahma/recalls': {body: PAGE}})
+    const wrapper = await at('/pahma/recalls', Recalls)
+    const table = wrapper.find('#active-recalls')
+    const wrap = table.find('.v-table__wrapper').element
+    const width = (name: string, value: number) => Object.defineProperty(wrap, name, {value, configurable: true})
+    expect(table.classes()).not.toContain('scrolled-under')
+    width('clientWidth', 500)
+    width('scrollWidth', 600)
+    changed.forEach(callback => callback([])) // no scrolling, no new window size: the table itself got wider
+    expect(table.classes()).toContain('scrolled-under')
+    wrap.scrollLeft = 100
+    await table.find('.v-table__wrapper').trigger('scroll')
+    expect(table.classes()).not.toContain('scrolled-under')
+    wrapper.unmount()
+  })
 })
 
 describe('Media look up', () => {
