@@ -29,7 +29,8 @@ Key decisions:
   carries on and an admin brings Serena up to date.
 - **Checked on every request.** Every request, cache hit or miss, goes through the servability check.
 - **Calls to CollectionSpace go through the Media service** (with one exception, a placeholder image an admin gives by
-  its Blob CSID, D330). On a cache miss Serena checks that the Media
+  its Blob CSID, D330). The recall form also searches the Media service, by Blob CSID and (decided December 21, 2026, not built
+  yet) by identification number (see Recalling); no search ever decides what is served. On a cache miss Serena checks that the Media
   record exists and isn't deleted (the light check), then fetches the Media record's current file. It never compares
   Blob CSIDs.
 - **Fill on demand, keep forever.** The first request for a file fetches it from CollectionSpace with a read-only
@@ -1145,9 +1146,11 @@ picture (decided October 14, 2026, D173, replacing D127).
 
 #### Recalling
 
-- **What the admin gives.** Up to 12 CSIDs in one box (separated by new lines, commas or spaces), or a plain-text file
-  of up to 1,000, one per line, blank lines ignored. Each may be a Media CSID or a Blob CSID; a Media record has one
-  Blob, so either names the same record. A Media CSID and its own Blob CSID listed together count once.
+- **What the admin gives.** Up to 12 entries in one box, or a plain-text file of up to 1,000, one per line, blank lines
+  ignored. Each may be a Media CSID or a Blob CSID; a Media record has one Blob, so either names the same record. A
+  Media CSID and its own Blob CSID listed together count once. Proposed in mockup version 77 (Richard, December 21,
+  2026): an entry may also be a Media record's identification number, which changes how a line is read (see Recalling
+  by identification number, below). Until then, a line may hold several CSIDs separated by commas or spaces.
 - **Paths and URLs** (Richard, October 14, 2026). A file's path or URL works too, with Media look up's forgiving rules
   (see Admin web app): a Blob path gives its Blob CSID, a `/media/` path its Media CSID. The browser cuts a pasted path
   down to its CSID at once, and again on "Preview recall" (for typed text and a file), so the Cinefiles PDF link
@@ -1178,6 +1181,136 @@ picture (decided October 14, 2026, D173, replacing D127).
   record, "An admin recalled Media record <identification number> (<shortened Media CSID>) for PAHMA", and is about
   its Media CSID, which opens Media look up; for several it names how many, and its About, "<n> Media records", opens
   Recalls (Richard, October 14, 2026).
+
+#### Recalling by identification number
+
+Decided December 21, 2026 (Richard; mockup version 77; he took every recommendation in the questions sheet,
+`serena-recall-by-number-questions.xlsx` in the team's notes), not built yet. It's built after MON-116 (Serena accepts
+only CollectionSpace's two CSID forms), since today's rule, 1 to 64 letters, digits and hyphens, would read most
+identification numbers (`1-55479`, `414498`) as CSIDs. The work is three pull requests: MON-116; version 77's other
+admin app changes; then this, with its backend, app, tests and a testing-checklist section. Staff know a Media record by its identification number, not its CSID, so the recall
+form takes numbers too. CollectionSpace doesn't keep a number to one record, so a number may name several Media
+records, and the admin chooses which.
+
+- **Reading the list: one entry per line.** A line that holds a CSID (in one of CollectionSpace's two forms, under
+  Open questions and findings, CSID forms) or a file's path or URL may hold several entries, separated by commas or
+  spaces, as before. Any other line is one entry, whole: an identification number can have commas, spaces and slashes in it
+  (`5-1234a,b`, and PAHMA QA has `4-8454, 4-9029`, one record naming two objects). A tab always separates entries (a row copied from a spreadsheet); no number has
+  one. An entry is kept as typed, with only the spaces at its ends removed: never collapsed or otherwise changed,
+  since the search is exact.
+- **What each entry is.** A path or URL, as before; a CSID in one of CollectionSpace's two forms, found in Serena's
+  table, then CollectionSpace, as before; anything else, an identification number. This needs Serena's CSID rule to be
+  those two forms (decided December 21, 2026, under Open questions and findings, CSID forms; MON-116): today's rule, any 1 to 64 letters, digits
+  and hyphens, would read many numbers (`SERENA-TEST-045`, `9-12345`) as CSIDs. A number in a CSID's form would be read
+  as a CSID; no museum is known to have one.
+- **Refused without searching.** An entry with `@` in it ("Looks like an email address: not searched."), since an
+  admin may paste something else by mistake and it mustn't reach CollectionSpace or a log; one over 100 characters;
+  one with control characters; and one with a double quotation mark or a backslash ("Give the Media CSID: Serena
+  can't search for this number."), since in PAHMA QA either one breaks the search or changes what it looks for
+  (checked December 21, 2026). An apostrophe is searched as typed: it did neither. Each is listed under
+  "Not recalled" with its reason.
+- **How Serena finds the records.** One search of the Media service per number, with the museum's read-only account:
+  `GET /cspace-services/media?as=media_common:identificationNumber="<number>"&pgSz=51` (encoded as the search by
+  `blobCsid` is). Serena reads the total and each record's CSID, Blob CSID, workflow state, title and last change
+  from the list, without a call per record, if the list has them (to confirm in QA; otherwise one `GET media/<csid>`
+  per match). The match is on the whole number, exactly as given. A soft-deleted record counts only while Serena's ETL
+  list still lists its Blob, since a cached copy may still be served until the next refresh; otherwise it's left out.
+  Serena's own tables have no identification numbers, so this needs CollectionSpace; a CSID found in Serena's table
+  still doesn't.
+- **What a number finds.**
+
+  | CollectionSpace has | The preview shows |
+  | --- | --- |
+  | no record with it | under "Not recalled": "Not found: no Media record has this identification number." With a comma or space in it: "It's matched whole: if this line is more than one number, put each on its own line." With a letter in it: "Letters must be in the same case as in CollectionSpace." (the search is case-sensitive). (Part of a number, `4-8454` for `4-8454, 4-9029`, isn't found, and nothing can say so without a broader search.) |
+  | one record | a row of the list to recall, as for a CSID, with the number under "You gave" |
+  | one record, without a file | under "Not recalled": "Its Media record has no file: nothing to recall." |
+  | 2 to 50 records | a box of them to choose from (below); none chosen at first |
+  | more than 50 | under "Not recalled": "<n> Media records have this identification number: too many to choose from here (at most 50). Find the ones you mean in CollectionSpace, and give their Media CSIDs." <n> is the search's `totalItems`, so the count is exact although only 51 are read. |
+
+- **Choosing.** Each box lists its records, those Serena serves today first, then the most recently changed, each with
+  a checkbox, a thumbnail, its Media CSID, its title (decided December 21, 2026: the CSID alone doesn't tell records apart; the search returns it,
+  so it costs nothing; PAHMA QA's titles are often a file name or "Media record"), its kind
+  and whether Serena serves it today. One already recalled, or already in the list by its CSID, is shown but can't be
+  chosen. The admin chooses all, some or none; with none, nothing is recalled for that number, and the rest of the list
+  can still be recalled. The layout is under Admin web app, Recalls.
+- **Confirming: found again, then checked against the preview.** As today, Serena reads the list again rather than
+  trusting the page (D118). The request also carries, for each number that found records, the Media CSIDs the preview
+  showed for it and those chosen (a number with one record: that record). Serena searches each number again, then:
+  - **the same records:** recalls those chosen, and the records the number found alone;
+  - **different records** (a record's number was changed, a record was added, deleted or soft-deleted, since the
+    preview): nothing at all is recalled; the reply is a new preview, and the app shows it with "CollectionSpace changed
+    since your preview: 3-23071 now has 3 Media records. Check your choices, then recall again.", keeping the
+    reason and the choices of records still listed. A recall is urgent, but one that recalls records the admin didn't
+    see, or not the ones they meant, is worse; the admin is one click from trying again;
+  - **a chosen record that isn't among the number's records**, or a number that isn't in the list: refused (422), nothing
+    recalled: the page is out of step or the request was changed;
+  - **CollectionSpace can't be reached** (it answered for the preview): decided December 21, 2026, Serena recalls the records the preview
+    found, by their Media CSIDs, as if the admin had given those, and the audit entry says the number wasn't checked
+    again. Serena serves only records in its ETL list, and finds those without CollectionSpace, so the files that
+    matter are recalled; a record recalled by mistake can be cancelled. Refusing would leave a file public that the
+    admin was trying to take down.
+- **Recalled meanwhile.** A record another admin recalled after the preview is skipped (recalls are stored only if
+  there isn't one, as now), and the reply says so (decided December 21, 2026). The app closes the dialog and Recalls
+  shows a note: "Recalled 4 Media records. 1 more you chose was recalled meanwhile by <admin>, so skipped (<Media
+  CSID>). 5 entries you gave weren't recalled.", with a link to the Audit log; the skipped record is also in the
+  `recall not recalled` audit entry ("recalled meanwhile by another admin"). A record cancelled or released meanwhile is simply recalled again: the
+  emailed alerts tell the team both.
+- **When CollectionSpace fails.** Each number on its own, the rest of the list going ahead:
+
+  | What happened | Under "Not recalled" |
+  | --- | --- |
+  | no answer, or a transient error after the retries | "CollectionSpace didn't answer, so this number wasn't looked up. Try again, or give the Media CSID." |
+  | CollectionSpace unreachable from the start | each number: "CollectionSpace can't be reached, and only it knows identification numbers. Give the Media or Blob CSID instead, or try again later." CSIDs Serena knows still work. |
+  | 401 or 403 | "CollectionSpace refused Serena's account, so numbers can't be looked up. Tell the team." Logged as a warning. |
+  | 400, or an answer that isn't the list | "CollectionSpace couldn't search for this number. Give the Media CSID." Logged with the status, never the number. |
+
+- **Staff changing CollectionSpace.** The preview is what CollectionSpace said when it was made; confirming checks
+  again (above). After the recall, the record's number is kept with the recall as it was then (as for a recall by
+  CSID), so a later change of number in CollectionSpace doesn't change the Recalls page. A replaced image is handled
+  as for a CSID: the recall stores the record's current Blob, found again when confirming.
+- **Limits and load.**
+  - At most 50 records listed for one number (decided December 21, 2026, after counting PAHMA QA's numbers: 99.75% of
+    shared numbers have 50 records or fewer; the 299 with more, up to 410 records, are refused as above).
+  - At most 100 identification numbers in one recall (an entry tried as a number counts), checked before any search:
+    "More than 100 identification numbers: give Media CSIDs for the rest, or recall them in parts." CSIDs keep the
+    limit of 1,000. Numbers are searched for the preview and again when confirming.
+  - The recall form's calls to CollectionSpace take at most 2 of the museum's 4 simultaneous calls per task (today
+    they share the 4 with public fetches): a big recall never holds back a visitor's image. To build: a second cap in
+    the client for admin calls.
+  - The limit of 100 numbers (decided December 21, 2026, as the starting value, to adjust after the search was timed in
+    QA) stays: in PAHMA QA, against its copy of production's records, one search took 0.22 to 0.51 seconds (December
+    21, 2026; once 1.2 seconds, the first search for the number with the most records), so 100 numbers at 2 at a time
+    take about 15 seconds: within the admin API's request time, with a spinner in the preview.
+  - A box's thumbnails load only as they're shown (a collapsed box loads its first three), through the admin API as
+    now; the app keeps them while the admin chooses, since they come with `no-store` and a redrawn image would be
+    fetched again.
+- **Records and logs.** An entry is never logged unless it found a record; the audit log records the others only as
+  below. Logs count the numbers searched,
+  found once, shared, not found and failed, and the search's time. For each record recalled by number, the audit
+  entry (`recall`) has its identification number, as now, and how it was given: `{"given_as": "identification
+  number", "records_with_number": 3, "chosen": 2}`, or `"not_checked_again": true` (above). The emailed alert names
+  the number, as now.
+- **What wasn't recalled, in the audit log** (Richard, December 21, 2026; mockup version 77). When the admin recalls
+  with entries under "Not recalled", the recall adds one more audit entry, `recall not recalled`, after the records'
+  own `recall` entries: by the admin, its target "<n> entries", and its details each entry with a short reason (`not
+  found`, `already recalled`, `too many records (368)`, `another museum's path`, `no file`, `the placeholder image`,
+  `CollectionSpace unreachable`), then "With the recall of <n> Media records" and the recall's reason. One entry
+  however many were not recalled, so a long list of mistakes doesn't flood the log; none when every entry was
+  recalled, and none when nothing is recalled (the recall doesn't happen). An entry refused before any search (one
+  that looks like an email address, has a control character, a quotation mark or a backslash, or is over 100
+  characters) is
+  recorded by its reason only, never as typed: "(not recorded): looks like an email address". A path is recorded up
+  to its Blob CSID (`/cinefiles/imageserver/blobs/<CSID>/…`), so nothing after it in a pasted URL is kept. The entries
+  come from the confirmed request, re-read by the server as the recall itself is (D118): the browser's list isn't
+  trusted. Before December 21, 2026 the design recorded nothing an entry didn't find; the refusals keep its reason,
+  that personal data typed by mistake is never recorded.
+- **The admin API.** `POST /recalls/summary` returns, beside `records` and `not_found`, `shared`: each number that
+  found 2 to 50 records, with its records (Media CSID, Blob CSIDs, kind, served today, recalled, already in the list,
+  title, last change). `not_found` gains its new reasons. `POST /recalls` takes `numbers`: for each number, the
+  `shown` and `chosen` Media CSIDs; it answers 409 with a new summary when CollectionSpace changed, 422 for a chosen
+  record not shown, and lists `recalled` and `recalled_meanwhile`.
+- **Unchanged.** Media look up still takes CSIDs, paths and URLs only. How a recall ends, Cancel and Release are the
+  same for a record recalled by number.
 
 #### How a recall ends
 
@@ -1310,7 +1443,9 @@ Those decisions still hold, for all three sources:
   `SERENA_CSPACE_SECRET_IDS`. Serena reads it through the same 5-minute secret cache as the ETL tokens, so a rotated
   password is picked up without a restart; it's held only in memory, never logged and never stored anywhere else.
 - **Calls.** All through the Media service, by the Media CSID from the servability record (decided October 9, 2026),
-  except for a placeholder image given by its Blob CSID (D330, see Placeholder image):
+  except for a placeholder image given by its Blob CSID (D330, see Placeholder image), and the recall form's searches
+  of the Media service (by `blobCsid`, and, decided December 21, 2026 but not built yet, by `identificationNumber`; see Recalling by
+  identification number), which only find which records an admin means:
   `GET /cspace-services/media/<media CSID>` (the light check: exists, not soft-deleted), then
   `GET /cspace-services/media/<media CSID>/blob/derivatives/<derivative>/content` or `…/media/<media CSID>/blob/content`.
   A 404 on the light check means the record is gone. A record is soft-deleted when any of its `workflowState` values
@@ -1571,8 +1706,60 @@ their hashed names, with no CDN (D296).
     records of a recall) when it's recalled and kept with the recall and its audit entries, so the page doesn't call
     CollectionSpace for every row; a record without one shows its shortened Media CSID. Each row opens (▸, a button
     with aria-expanded) to its Media CSID and Blob CSID, whole (one click selects each), each followed by "View
-    file", and "Media look up". The recall dialog's second step offers "Change CSIDs" (the form again, with the CSIDs
-    kept) beside "Cancel".
+    file", and "Media look up". The recall dialog's second step offers "Change the list" (the form again, with the
+    entries kept; "Change CSIDs" until mockup version 77) beside "Cancel".
+  - **The recall preview** (decided, Richard, December 21, 2026; mockup version 77; not built yet). The form asks for
+    "Identification numbers, CSIDs, paths or URLs", one record per line. The preview has three parts:
+    - **At the top, a container that scrolls** with "Not recalled" first, then a box for each number that more than
+      one record has. "Not recalled" (Richard chose it December 21, 2026, from three styles in the mockup) is a table,
+      "You gave" and "Why it isn't recalled", under a red heading, "! 5 entries won't be recalled", with a red border
+      and the reasons in red: each entry and why, a record already recalled included. Each box has its own All, None and count
+      ("1 of 8 chosen", or "None chosen: nothing is recalled for this number"). A box of more than three records has an
+      arrow (a button with aria-expanded) and starts collapsed to the first three, with "Show 5 more" (and "1 of them
+      chosen" when chosen records are hidden) under them; All and None act on all of its records. A box stays open or
+      closed while the admin chooses, views a file or changes the list; a new recall starts with every box collapsed.
+    - **Below it, fixed, the list of what will be recalled:** "<n> Media records to recall", with "! <n> not
+      recalled", a red pill that scrolls the container to that table, and the table ("You gave" first, beside the thumbnail). "You gave" is what
+      the admin typed for the record, as typed: an identification number, a CSID, or a path shortened in the middle.
+      When several entries name the same record (its number and its Blob CSID, say), the row shows each, one per line,
+      from the summary's `entered`; until version 77 the mockup showed only the first. Its width is the admin's: the time
+      columns' handle (the double arrow at its heading's right; a separator with its width as its value) drags it,
+      ← and → move it, Home and End go to the narrowest and widest. It's never narrower than 10 characters, nor wider
+      than its longest entry, and starts at its narrowest each time the dialog opens; left at its widest, it stays
+      widest as longer entries join. Each entry is one line, cut short with "…" when the column is narrower, the whole
+      on hover (and in ⧉ for a CSID or path); when no entry is longer than 10 characters it has no handle. Beside it,
+      "Identification number": the record's number from CollectionSpace (one click selects it), with " (n)" after it,
+      lighter, when n Media records in the museum have that number (counted by the number search, so not soft-deleted
+      ones), however the admin named the record; "none" when the record has no number. The summary carries each row's
+      `identificationNumber` and that count (`numberMatches`), from the same search when the admin gave the number and
+      from the Media record and one search otherwise. The table's columns are the thumbnail, "You gave", "Identification
+      number", "Media CSID", "Blob CSID" and "Kind" ("Served today" and "Found in" were taken out in version 77: whether
+      a record is served today is in its number's box, and everything in the list is recalled either way). Every
+      Media and Blob CSID in the dialog links to Media look up for it: in the numbers' boxes (the whole Media CSID; the
+      checkbox is named "Recall <Media CSID>" for screen readers, since the CSID is no longer its label), under "You
+      gave", in the list's Media CSID and Blob CSID columns, and an already recalled one under "Not recalled" (a CSID
+      not found, and a path, aren't links). The link opens Media look up in a new tab (`target="_blank"`, the CSID in
+      its address as `/lookup?q=<CSID>`, which Media look up already reads), so the recall in progress, its choices and reason, stays open in this one; ⧉ stays beside each. The
+      mockup, a single page, goes to Media look up instead, with "← Back to the recall" reopening the dialog as it was. Every heading but the
+      thumbnail's sorts the table (a button, with aria-sort on its heading): ascending, then descending, then back to
+      the order of the list as given, with the records chosen for a number after the rest. "You gave" sorts by its first
+      entry, and identification numbers and CSIDs sort as people read them (1-9 before 1-10); equal values
+      keep the list's order. The sort is the browser's alone (the summary isn't asked for again), and lasts until the
+      dialog is opened again; a record just chosen is scrolled into view wherever it sorts. It shows three and
+      a half records, scrolling when there are more, with its column headings in place; with numbers to choose for,
+      it's that height even when empty, so nothing moves as records are chosen. A handle above it (the double arrow of the time columns, turned upright; a separator with its height
+      as its value) drags it taller, to at most half the dialog, and never shorter than three and a half records; in a
+      short window, only as tall as keeps the reason and the buttons in sight. Arrow keys, Page Up and Page Down move
+      it, Home and End go to the shortest and tallest, and a double-click switches between them. The height lasts until
+      the dialog is opened again.
+    - **At the bottom, fixed:** the reason, and the buttons. With entries not recalled, "5 entries won't be recalled"
+      is beside the buttons, in red, with "; they'll be in the audit log" (decided December 21, 2026), so it's in sight
+      when confirming; it doesn't stop the recall, and each is in the
+      audit log (What wasn't recalled, under Recalling by identification number). While a number has nothing chosen, its name is beside the
+      buttons ("Nothing chosen for 2 numbers: 3-23071; 9-31207"); it doesn't stop the recall. With numbers to
+      choose for, "Recall 0 Media records" shows, disabled, until one is chosen.
+
+    Viewing a file from the preview returns to it with the choices, the reason and where each part was scrolled.
   - **Past requests' Blob CSID and Size columns** (Richard, October 14, 2026). A Blob path in a shape Serena serves,
     with a CSID in Serena's format, shows only what differs from row to row: its Blob CSID, shortened, in the "Blob
     CSID" column, and its size in its own "Size" column (both tables); the path is on hover, in ⧉, in the file dialog
@@ -2431,6 +2618,67 @@ The F numbers follow the team's list of follow-ups.
   links to it from the admin app's alerts.
 - **F3. "Fetch again now".** Whether the admin app could pick up a Media record's current image at once, and whether
   the rules deciding what is restricted could live in one place shared by Serena and the ETL. Possibly a dead end.
+- **CSID forms** (found December 21, 2026, from CollectionSpace's source and technical documents). A CSID is the
+  name of its Nuxeo document, and CollectionSpace makes it in one of two forms:
+  1. **23 characters, `xxxxxxxx-xxxx-xxxx-xxxx`** (lowercase hexadecimal, groups of 8, 4, 4 and 4): every record and
+     Blob created through the services API. `NuxeoRepositoryClientImpl.create` names the document
+     `IdUtils.generateId(UUID.randomUUID().toString(), "-", true, 24)`, and Nuxeo's `generateId` keeps whole groups
+     while they fit in 24 characters, so the last group of 12 is dropped. PAHMA's placeholder image
+     (`59a733dd-d641-4e1a-8552`) and every real CSID in this repository's documents have this form.
+  2. **36 characters, a version 4 UUID, `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`**: a record loaded through the Import
+     service without a CSID of its own, which names it `UUID.randomUUID().toString()`.
+
+  CollectionSpace's technical documents say the same: the page "CollectionSpace ID (CSID)" names these two formats,
+  and "Import Service RESTful API" says a CSID given in an import "must be a Type 4 UUID". The Import service doesn't
+  check that in code, so only a malformed import could make any other. The decision of October 9, 2026 (a CSID is 1
+  to 64 letters, digits and hyphens, under URLs) was made for CSIDs that "aren't UUIDs, such as PAHMA's placeholder
+  image", which is the first form. Decided December 21, 2026 (Richard; MON-116, to build before recalling by
+  identification number): a CSID is one of the two forms, lowercase hexadecimal only, without requiring the version 4
+  digits (an import's own example CSID doesn't have them). Uppercase isn't accepted: CollectionSpace makes only
+  lowercase, and a name with uppercase is a different document. It keeps more malformed paths out, and it lets the
+  recall form tell an identification number from a CSID. It applies everywhere the rule is used (the ETL list check,
+  paths, Media look up, settings and museum configuration). Checked in PAHMA's production ETL list (December 21, 2026: all 975,064
+  Blob CSIDs have the 23-character form; of its 975,063 Media CSIDs, 535,905 have the 23-character form and 439,158
+  the 36-character one, so PAHMA's imports used the second; none has another form or uppercase, and all have version
+  4's digits). The other four museums' lists weren't checked: only PAHMA is on Serena, and Richard is confident they
+  use the same two forms; before a museum moves to Serena, its first ETL list check would fail on any other form, naming the
+  line ("isn't a CSID"), so it would be found before anything is served.
+- **Recalling by identification number** (Richard, December 21, 2026; mockup version 77; see Recalls, Recalling by
+  identification number). Decided December 21, 2026, as proposed: the search by `identificationNumber`, beside the
+  recall form's search by `blobCsid` (it only finds which records the admin means; what is served still comes from the
+  ETL list); with CollectionSpace unreachable when confirming, the preview's records are recalled by Media CSID; a
+  change in CollectionSpace since the preview stops the whole recall; 100 numbers in one recall to start, 50 records
+  for one number; each record's title in the boxes; the note after a recall naming records recalled meanwhile. Timed in
+  PAHMA QA, the limit of 100 stays. Later, perhaps: identification numbers in the ETL list, so a number could be found without CollectionSpace (but
+     only among published records, which could hide that a number is shared); and Media look up by number.
+
+  PAHMA QA's numbers, sampled December 21, 2026 (1,893 of its 1,133,493 Media records not deleted, from 10 pages of 200
+  spread across the list; read only): all but one have a number. 60% are digits, hyphen, digits (`1-55479`), 32% digits
+  only, 4% letters and digits with hyphens (`MH-CSC-380-2026-1218-0001`); the rest have `.`, `_`, spaces or
+  parentheses. One real number has a comma (`4-8454, 4-9029`); the spaces are nearly all in test records. None has a
+  quote, a backslash, a non-ASCII character or spaces at its ends; the longest is 69 characters (the limit is 100). A
+  quarter of the records read shared their number with another in the sample (166 numbers, 458 records), and one
+  number appeared 48 times in one page of 200. The mockup's sample numbers have these shapes, made up.
+
+  Every PAHMA QA number counted, December 21, 2026 (Richard, one read-only SQL query on PAHMA QA's database, which
+  gave the same 1,133,493 Media records not deleted as the API; a one-time count for this decision, not something
+  Serena does): 807,765 numbers on 1,130,205 records (3,288 have none). 688,190 numbers have one record; 119,575 are
+  shared, by 442,015 records (39%): 104,539 numbers have 2 to 5 records, 13,799 have 6 to 20, 938 have 21 to 50, 214
+  have 51 to 100, 85 have 101 to 500, and none more than 500. So the limit of 50 refuses 299 numbers (0.04% of
+  numbers, but 28,048 records, 2.5%), and the most any number has is 410 (`2-12921`; then `2-7263`, 383, and many
+  `9-29xx` and `9-30xx` numbers, 165 to 368 each). So 50 was kept (decided December 21, 2026): the 299 are refused with
+  their count and a suggestion to give Media CSIDs found in CollectionSpace.
+
+  Already seen in PAHMA QA (December 21, 2026): each list item carries the CSID, identification number, Blob CSID,
+  workflow state and title; `wf_deleted=false` leaves soft-deleted records out (its total, 1,133,493, is the same as
+  the database's count of records not deleted). Checked in PAHMA QA (December 21, 2026, a read-only script of 21
+  searches, each asking for at most 51 records): the search matches the whole number exactly. A prefix (`2-1292`), a
+  `%`, a space before or after, part of a number with a comma (`4-8454` of `4-8454, 4-9029`) and a lowercase
+  `mh-csc-…` for a number stored in capitals all found nothing, so Serena trims what's typed and leaves the case as
+  typed. `totalItems` is the full count when the page is smaller (56 and 410 for two numbers), which is all the
+  more-than-50 message needs. A double quotation mark or a backslash makes the search fail or changes what it looks
+  for, so both are refused (above); an apostrophe is harmless. One search took about a third of a second (see Limits
+  and load).
 - **F6. API documentation.** Whether the admin API is documented the same way as the ETL API.
 - **F7. Review with DevOps.** Failed refreshes, the ETL list rules and the refresh rules, to be documented and reviewed by the
   DevOps team.
