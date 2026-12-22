@@ -20,9 +20,9 @@ anyio==4.15.1 \
     #   httpx
     #   starlette
     #   watchfiles
-boto3==1.45.3 \
-    --hash=sha256:44ce64993ebd67427820b4aa902a80e4f7edd46ea53e4748d1847f606eeb9163 \
-    --hash=sha256:814c585630223140830d721bfcf989db9fa508392c72bf13238f9bf370131d26
+boto3==1.45.5 \
+    --hash=sha256:2c409a88c1da3402fbd6d0db87dc4bd77d0815b4ae95f9dc8a79cd7164900b82 \
+    --hash=sha256:f1f254d8a83fcc177244188361172ebfc33a6de4b033523b9a233f8f73a722b8
     # via -r requirements.in
 botocore==1.45.5 \
     --hash=sha256:61c8dfd2c779b772305c3abb41f070424215eec602fb6ef2449ae5843982c3e4 \
