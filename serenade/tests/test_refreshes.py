@@ -151,9 +151,10 @@ def test_t21_sorting_and_paging_past_refreshes(driver: WebDriver, base_url: str)
     page.open_list(UCJEPS)
     assert page.count(page.ROWS) == 25, "25 rows a page to start"
     page.click(page.header("Last change"))  # newest first to start: one click, oldest first
-    page.wait_for_text((By.XPATH, "//*[@id='refreshes-table']//tbody/tr[1]/td[1]"), by_change[0])
+    # The refresh ID is the second column, after Last change (D340).
+    page.wait_for_text((By.XPATH, "//*[@id='refreshes-table']//tbody/tr[1]/td[2]"), by_change[0])
     page.click(page.header("Last change"))
-    page.wait_for_text((By.XPATH, "//*[@id='refreshes-table']//tbody/tr[1]/td[1]"), by_change[-1])
+    page.wait_for_text((By.XPATH, "//*[@id='refreshes-table']//tbody/tr[1]/td[2]"), by_change[-1])
     page.click(page.PER_PAGE)
     page.click((By.XPATH, "//div[contains(@class, 'v-overlay--active')]//div[contains(@class, 'v-list-item-title')"
                           " and normalize-space()='100']"))

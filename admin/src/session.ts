@@ -4,6 +4,7 @@
 import {reactive, ref} from 'vue'
 import type {AlertItem, SignedIn} from '@/api'
 import {api} from '@/api'
+import {forgetTimeWidths} from '@/timeColumns'
 
 export const session = reactive({
   environment: '',
@@ -18,6 +19,10 @@ export async function refresh(): Promise<void> {
   session.environment = me.environment
   session.build = me.build || ''
   session.simulated = !!me.simulated_cspace
+  // Signed out of every museum, or timed out (MON-117): the time columns go back to their narrowest.
+  if (session.loaded && session.signedIn.length && !me.sessions.length) {
+    forgetTimeWidths()
+  }
   session.signedIn = me.sessions
   session.loaded = true
 }

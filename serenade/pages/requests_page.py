@@ -25,6 +25,8 @@ class RequestsPage(Page):
     # MON-113: the collapsible panes, by the id each pane's button, contents and one-line summary share.
     PANES = ("requests-served", "requests-unserved", "requests-days", "requests-top", "requests-sites",
              "requests-clients", "cache-counts", "origin-counts", "requests-lines")
+    # Collapsed each time the page opens, and not remembered (D340, MON-117).
+    COLLAPSED = ("requests-served", "requests-unserved", "requests-days", "cache-counts")
     PANES_ALL = by_id("requests-panes-all")  # "Expand all", or "Collapse all" while every pane is open
     # A file opened from a line (FileDialog.vue).
     FILE_DIALOG = by_id("file-dialog")

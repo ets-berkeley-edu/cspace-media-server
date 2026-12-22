@@ -32,13 +32,13 @@
         :prepend-icon="mdiRefresh"
         :aria-busy="refreshing"
         title="Read the log again now, skipping Serena's one-minute cache"
-        @click="refreshNow"
+        @click="refreshNow('page')"
       >
         Refresh
       </v-btn>
     </div>
     <p
-      v-if="tryAgainIn"
+      v-if="tryAgainIn && refreshedFrom === 'page'"
       id="requests-refresh-note"
       role="status"
       class="mb-2 text-medium-emphasis"
@@ -48,7 +48,7 @@
     </p>
     <div class="d-flex align-start flex-wrap ga-4 mb-4">
       <p class="lead mb-0">
-        What Serena served and couldn't serve for this museum, read from its log. Times are UTC. The counts cover every
+        What Serena served and couldn't serve for this museum, read from its log. Times are in {{ times.local ? 'your local time, but days are UTC days' : 'UTC' }}. The counts cover every
         request in the range; the table below lists the newest requests. Click a column's name to sort by it; hover over
         it for what it holds. Click a pane's name to collapse it to one line, or to open it again.
       </p>
@@ -62,8 +62,11 @@
       <v-progress-circular indeterminate color="primary" size="28" />
       <span>Reading Serena's log…</span>
     </div>
+    <!-- MON-117 (mockup version 77): Served and Unserved; From the cache or CollectionSpace; By day; Requests, nearer
+         the top; Most requested; the range's sites and clients; Referring sites and clients, at the bottom. -->
     <template v-if="report && !loading">
-      <div class="d-flex flex-wrap align-start ga-4 mb-4">
+      <!-- MON-117: the same height while both are open, side by side (align-stretch). -->
+      <div class="d-flex flex-wrap ga-4 mb-4" :class="isOpen('served') && isOpen('unserved') ? 'align-stretch' : 'align-start'">
         <CollapsiblePane
           id="requests-served"
           pane="served"
@@ -93,173 +96,201 @@
           <div class="text-medium-emphasis">{{ unservedReasons || 'none' }}</div>
         </CollapsiblePane>
       </div>
-      <div class="d-flex flex-wrap align-start ga-4 mb-4">
-        <CollapsiblePane
-          id="requests-days"
-          pane="days"
-          title="By day"
-          class="flex-grow-1"
-        >
-          <template #summary>{{ daysSummary }}</template>
-          <v-table id="requests-by-day" density="compact">
-            <thead>
-              <tr><th>Day (UTC)</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr>
-            </thead>
-            <tbody>
-              <tr v-for="d in report.days" :key="d.day">
-                <td class="text-no-wrap">{{ d.day }}</td>
-                <td>{{ d.served }}</td>
-                <td>{{ d.unserved_total }}</td>
-                <td>{{ Object.entries(d.unserved).map(([r, n]) => `${reasonOf(r)} ${n}`).join(', ') }}</td>
-              </tr>
-              <tr v-if="!report.days.length"><td colspan="4">No requests in this range.</td></tr>
-            </tbody>
-          </v-table>
-        </CollapsiblePane>
-        <CollapsiblePane
-          id="requests-top"
-          pane="top"
-          title="Most requested"
-          class="flex-grow-1"
-        >
-          <template #summary>
-            <template v-if="topPaths.length">
-              top: <RequestPath :path="topPaths[0].path" @open="openPath(topPaths[0].path)" /> ·
-              <SizeName :size="sizeOf(topPaths[0].path)" :sizes="report.sizes" /> ·
-              {{ topPaths[0].requests.toLocaleString('en-US') }} request{{ topPaths[0].requests === 1 ? '' : 's' }}
-            </template>
-            <template v-else>No requests in this range.</template>
-          </template>
-          <v-table id="requests-top-paths" density="compact">
-            <thead><tr><th>Blob CSID</th><th>Size</th><th>Requests</th></tr></thead>
-            <tbody>
-              <tr v-for="p in topPaths" :key="p.path">
-                <td><RequestPath :path="p.path" @open="openPath(p.path)" /></td>
-                <td><SizeName :size="sizeOf(p.path)" :sizes="report.sizes" /></td>
-                <td>{{ p.requests }}</td>
-              </tr>
-              <tr v-if="!report.top_paths.length"><td colspan="3">No requests in this range.</td></tr>
-            </tbody>
-          </v-table>
-        </CollapsiblePane>
-      </div>
-      <RequestOrigins :sites="report.sites || []" :clients="report.clients || []" />
     </template>
     <!-- Kept mounted across ranges: it reads the daily counts, not the range (issue #96). -->
-    <CacheCounts v-show="report && !loading" ref="cacheCounts" :museum="museum" />
-    <!-- Where requests came from over time (MON-73): the worker's daily counts too. -->
-    <OriginCounts v-show="report && !loading" ref="originCounts" :museum="museum" />
-    <CollapsiblePane
-      v-if="report && !loading"
-      id="requests-lines"
-      pane="lines"
-      title="Requests"
-    >
-      <template #summary>{{ linesSummary }}</template>
-      <v-alert
-        v-if="report.truncated"
-        id="requests-truncated"
-        type="info"
-        variant="tonal"
+    <CacheCounts
+      v-show="report && !loading"
+      ref="cacheCounts"
+      :museum="museum"
+      class="mb-4"
+    />
+    <template v-if="report && !loading">
+      <CollapsiblePane
+        id="requests-days"
+        pane="days"
+        title="By day"
         class="mb-4"
       >
-        More than {{ report.max_lines.toLocaleString('en-US') }} requests in this range: the table lists the newest
-        {{ report.max_lines.toLocaleString('en-US') }}. The counts above cover them all.
-      </v-alert>
-      <div class="d-flex align-center flex-wrap ga-4 mb-2">
-        <v-select
-          id="request-outcome"
-          v-model="outcome"
-          :items="OUTCOMES"
-          label="Outcome"
-          hide-details
-          style="max-width: 180px"
-        />
-        <v-select
-          id="request-reason"
-          v-model="reason"
-          :items="reasons"
-          label="Reason"
-          hide-details
-          :disabled="outcome === 'served'"
-          style="max-width: 260px"
-        />
-        <!-- MON-73: the range's referring sites and clients, most requests first, then none and not recorded. -->
-        <v-select
-          id="request-site"
-          v-model="site"
-          :items="sitesShown"
-          label="Referring site"
-          hide-details
-          style="max-width: 300px"
-        />
-        <v-select
-          id="request-client"
-          v-model="client"
-          :items="clientsShown"
-          label="Client"
-          hide-details
-          style="max-width: 240px"
-        />
-        <v-spacer />
-        <v-btn
-          id="export-requests"
-          variant="outlined"
-          :href="api.requestsExportUrl(museum, range, outcome, reason, site, client)"
-          download
-        >
-          Export CSV
-        </v-btn>
-      </div>
-      <v-data-table
-        id="requests-table"
-        :headers="headers"
-        :items="shown"
-        :sort-by="table.sortBy"
-        must-sort
-        :items-per-page="table.itemsPerPage"
-        :page="table.page"
-        :items-per-page-options="PAGE_SIZES"
-        density="compact"
-        no-data-text="No requests match."
-        @update:sort-by="(v: {key: string, order: 'asc' | 'desc'}[]) => table.sortBy = v"
-        @update:page="(v: number) => table.page = v"
-        @update:items-per-page="(v: number) => table.itemsPerPage = v"
+        <template #summary>{{ daysSummary }}</template>
+        <v-table id="requests-by-day" density="compact">
+          <thead>
+            <tr><th>Day (UTC)</th><th>Served</th><th>Unserved</th><th>Unserved, by reason</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="d in report.days" :key="d.day">
+              <td class="text-no-wrap">{{ d.day }}</td>
+              <td>{{ d.served }}</td>
+              <td>{{ d.unserved_total }}</td>
+              <td>{{ Object.entries(d.unserved).map(([r, n]) => `${reasonOf(r)} ${n}`).join(', ') }}</td>
+            </tr>
+            <tr v-if="!report.days.length"><td colspan="4">No requests in this range.</td></tr>
+          </tbody>
+        </v-table>
+      </CollapsiblePane>
+      <CollapsiblePane
+        id="requests-lines"
+        pane="lines"
+        title="Requests"
+        class="mb-4"
       >
-        <!-- Vue 3 keys a template v-for on the template itself; BOA's rules also carry Vue 2's rule against it. -->
-        <!-- eslint-disable-next-line vue/no-v-for-template-key -->
-        <template v-for="h in headers" :key="h.key" #[`header.${h.key}`]="slot">
-          <ColumnHeader v-bind="slot" :help="h.help" />
-        </template>
-        <template #[`item.at`]="{item}"><WhenText :at="item.at" /></template>
-        <!-- A cspace error opens what CollectionSpace answered (MON-74): a link on hover or focus, like the Blob CSID. -->
-        <template #[`item.reason`]="{item}">
-          <FileLink
-            v-if="item.reason === 'cspace_error' && item.details"
-            class="cspace-error-link"
-            title="What CollectionSpace answered"
-            aria-label="cspace error: what CollectionSpace answered"
-            @open="why = item"
+        <template #summary>{{ linesSummary }}</template>
+        <v-alert
+          v-if="report.truncated"
+          id="requests-truncated"
+          type="info"
+          variant="tonal"
+          class="mb-4"
+        >
+          More than {{ report.max_lines.toLocaleString('en-US') }} requests in this range: the table lists the newest
+          {{ report.max_lines.toLocaleString('en-US') }}. The counts above cover them all.
+        </v-alert>
+        <div class="d-flex align-center flex-wrap ga-4 mb-2">
+          <!-- MON-117: the pane's own Refresh, which does what the page's does, so the counts and the table always come
+               from the same read; it turns while Serena reads. -->
+          <v-btn
+            id="requests-lines-refresh"
+            variant="outlined"
+            :icon="mdiRefresh"
+            size="small"
+            :class="{turning: refreshing}"
+            :aria-busy="refreshing"
+            aria-label="Refresh the requests"
+            title="Read the log again now, as the page's Refresh does"
+            @click="refreshNow('lines')"
+          />
+          <v-select
+            id="request-outcome"
+            v-model="outcome"
+            :items="OUTCOMES"
+            label="Outcome"
+            hide-details
+            style="max-width: 180px"
+          />
+          <v-select
+            id="request-reason"
+            v-model="reason"
+            :items="reasons"
+            label="Reason"
+            hide-details
+            :disabled="outcome === 'served'"
+            style="max-width: 260px"
+          />
+          <!-- MON-73: the range's referring sites and clients, most requests first, then none and not recorded. -->
+          <v-select
+            id="request-site"
+            v-model="site"
+            :items="sitesShown"
+            label="Referring site"
+            hide-details
+            style="max-width: 300px"
+          />
+          <v-select
+            id="request-client"
+            v-model="client"
+            :items="clientsShown"
+            label="Client"
+            hide-details
+            style="max-width: 240px"
+          />
+          <!-- At the right, even when the filters wrap (MON-117). -->
+          <v-btn
+            id="export-requests"
+            class="ml-auto"
+            variant="outlined"
+            :href="api.requestsExportUrl(museum, range, outcome, reason, site, client)"
+            download
           >
-            {{ reasonOf(item.reason) }}
-          </FileLink>
-          <template v-else>{{ reasonOf(item.reason) }}</template>
-        </template>
-        <template #[`item.path`]="{item}"><RequestPath :path="item.path" @open="openPath(item.path, item)" /></template>
-        <template #[`item.size`]="{item}"><SizeName :size="sizeOf(item.path)" :sizes="report.sizes" /></template>
-        <template #[`item.kind`]="{item}">{{ item.kind ? kindWord(item.kind) : '' }}</template>
-        <template #[`item.signed`]="{item}">{{ item.signed ? 'yes' : '' }}</template>
-        <!-- Where the request came from (MON-73): the referring site, as text, and the client under it. -->
-        <template #[`item.from`]="{item}">
-          <span v-if="!item.origin" class="text-medium-emphasis">not recorded</span>
-          <template v-else>
-            <span v-if="item.origin.referrer" :title="item.origin.referrer">{{ siteText(item.origin.referrer) }}</span>
-            <span v-else class="text-medium-emphasis">no referring site</span>
-            <div class="text-medium-emphasis">{{ item.origin.client || 'no User-Agent' }}</div>
+            Export CSV
+          </v-btn>
+        </div>
+        <p
+          v-if="tryAgainIn && refreshedFrom === 'lines'"
+          id="requests-lines-refresh-note"
+          role="status"
+          class="mb-2 text-medium-emphasis"
+        >
+          Read again less than 10 seconds ago, so Serena gave the same numbers. Try again in {{ tryAgainIn }}
+          second{{ tryAgainIn === 1 ? '' : 's' }}.
+        </p>
+        <v-data-table
+          id="requests-table"
+          :headers="headers"
+          :items="shown"
+          :sort-by="table.sortBy"
+          must-sort
+          :items-per-page="table.itemsPerPage"
+          :page="table.page"
+          :items-per-page-options="PAGE_SIZES"
+          density="compact"
+          no-data-text="No requests match."
+          @update:sort-by="(v: {key: string, order: 'asc' | 'desc'}[]) => table.sortBy = v"
+          @update:page="(v: number) => table.page = v"
+          @update:items-per-page="(v: number) => table.itemsPerPage = v"
+        >
+          <!-- Vue 3 keys a template v-for on the template itself; BOA's rules also carry Vue 2's rule against it. -->
+          <!-- eslint-disable-next-line vue/no-v-for-template-key -->
+          <template v-for="h in headers" :key="h.key" #[`header.${h.key}`]="slot">
+            <ColumnHeader v-bind="slot" :help="h.help" :resize="h.time ? 'requests' : undefined" />
           </template>
+          <template #[`item.at`]="{item}"><TimeCell :at="item.at" table="requests" /></template>
+          <!-- A cspace error opens what CollectionSpace answered (MON-74): a link on hover or focus, like the Blob CSID. -->
+          <template #[`item.reason`]="{item}">
+            <FileLink
+              v-if="item.reason === 'cspace_error' && item.details"
+              class="cspace-error-link"
+              title="What CollectionSpace answered"
+              aria-label="cspace error: what CollectionSpace answered"
+              @open="why = item"
+            >
+              {{ reasonOf(item.reason) }}
+            </FileLink>
+            <template v-else>{{ reasonOf(item.reason) }}</template>
+          </template>
+          <template #[`item.path`]="{item}"><RequestPath :path="item.path" @open="openPath(item.path, item)" /></template>
+          <template #[`item.size`]="{item}"><SizeName :size="sizeOf(item.path)" :sizes="report.sizes" /></template>
+          <template #[`item.kind`]="{item}">{{ item.kind ? kindWord(item.kind) : '' }}</template>
+          <template #[`item.signed`]="{item}">{{ item.signed ? 'yes' : '' }}</template>
+          <!-- Where the request came from (MON-73): the referring site, as text, and the client under it. -->
+          <template #[`item.from`]="{item}">
+            <span v-if="!item.origin" class="text-medium-emphasis">not recorded</span>
+            <template v-else>
+              <span v-if="item.origin.referrer" :title="item.origin.referrer">{{ siteText(item.origin.referrer) }}</span>
+              <span v-else class="text-medium-emphasis">no referring site</span>
+              <div class="text-medium-emphasis">{{ item.origin.client || 'no User-Agent' }}</div>
+            </template>
+          </template>
+        </v-data-table>
+      </CollapsiblePane>
+      <CollapsiblePane
+        id="requests-top"
+        pane="top"
+        title="Most requested"
+        class="mb-4"
+      >
+        <template #summary>
+          <template v-if="topPaths.length">
+            top: <RequestPath :path="topPaths[0].path" @open="openPath(topPaths[0].path)" /> ·
+            <SizeName :size="sizeOf(topPaths[0].path)" :sizes="report.sizes" /> ·
+            {{ topPaths[0].requests.toLocaleString('en-US') }} request{{ topPaths[0].requests === 1 ? '' : 's' }}
+          </template>
+          <template v-else>No requests in this range.</template>
         </template>
-      </v-data-table>
-    </CollapsiblePane>
+        <v-table id="requests-top-paths" density="compact">
+          <thead><tr><th>Blob CSID</th><th>Size</th><th>Requests</th></tr></thead>
+          <tbody>
+            <tr v-for="p in topPaths" :key="p.path">
+              <td><RequestPath :path="p.path" @open="openPath(p.path)" /></td>
+              <td><SizeName :size="sizeOf(p.path)" :sizes="report.sizes" /></td>
+              <td>{{ p.requests }}</td>
+            </tr>
+            <tr v-if="!report.top_paths.length"><td colspan="3">No requests in this range.</td></tr>
+          </tbody>
+        </v-table>
+      </CollapsiblePane>
+      <RequestOrigins :sites="report.sites || []" :clients="report.clients || []" />
+    </template>
+    <!-- Where requests came from over time (MON-73): the worker's daily counts too. -->
+    <OriginCounts v-show="report && !loading" ref="originCounts" :museum="museum" />
     <FileDialog :file="file" @close="file = null" />
     <CspaceErrorDialog
       :line="why"
@@ -291,20 +322,21 @@ import LoadError from '@/components/LoadError.vue'
 import RequestOrigins from '@/components/RequestOrigins.vue'
 import RequestPath from '@/components/RequestPath.vue'
 import SizeName from '@/components/SizeName.vue'
-import WhenText from '@/components/WhenText.vue'
+import TimeCell from '@/components/TimeCell.vue'
 import {
   NONE, NOT_RECORDED, PAGE_SIZES, REQUEST_RANGES, blobOfPath, blobPathOf, kindWord, mediaPathOf, originValue, reasonOf,
   siteText, sizeRank, when
 } from '@/words'
 import {useQueryValue, useTableState} from '@/tableState'
-import {allOpen, setAll} from '@/panes'
+import {allOpen, collapseOnOpen, isOpen, setAll} from '@/panes'
+import {times} from '@/timeZone'
 
 const OUTCOMES = [{value: '', title: 'All'}, {value: 'served', title: 'Served'}, {value: 'unserved', title: 'Unserved'}]
 
 const SIZE_HELP = 'The size asked for: a derivative (Thumbnail, Medium, …) or the original file; sorts smallest to largest. (invalid): not one of this museum\'s sizes, either a mistake or a size only other museums serve.'
 
 const HEADERS = [
-  {title: 'Time', key: 'at', help: 'When the request reached Serena (UTC).'},
+  {title: 'Time', key: 'at', help: 'When the request reached Serena.', headerProps: {class: 'time-col'}, time: true},
   {title: 'Outcome', key: 'outcome', help: 'Served: Serena sent the file. Unserved: it sent the unavailable image instead, for the reason beside it.'},
   {title: 'Reason', key: 'reason', help: 'Why an unserved request wasn\'t served. Media look up says more for any one file. Click "cspace error" for what CollectionSpace answered.'},
   {title: 'Blob CSID', key: 'path', help: 'The file asked for, by its Blob CSID, shortened. Hover for the request\'s path; click it to see the file; ⧉ copies the path. A path that isn\'t a Blob path Serena serves shows the path itself, with "(not a Blob path)".'},
@@ -498,14 +530,24 @@ async function readAgain(fresh: boolean) {
   }
 }
 
-function refreshNow() {
+// Which Refresh was pressed (MON-117): the page's, or the Requests pane's; its "less than 10 seconds" note is by it.
+const refreshedFrom = ref<'page' | 'lines'>('page')
+
+function refreshNow(from: 'page' | 'lines') {
+  refreshedFrom.value = from
   void readAgain(true)
 }
 
 // Kept alive (App.vue): coming back reads again once the numbers shown are over a minute old, through Serena's
 // minute, so a quick look elsewhere starts no queries (issue #100).
+// Served, Unserved, From the cache or CollectionSpace and By day start collapsed each time the page opens (MON-117):
+// now, and each time it's shown again.
+collapseOnOpen()
 let seen = false
 onActivated(() => {
+  if (seen) {
+    collapseOnOpen()
+  }
   if (seen && report.value && Date.now() - Date.parse(report.value.read_at) > KEPT_MS) {
     void readAgain(false)
   }
@@ -519,5 +561,17 @@ onActivated(() => {
 }
 .lead {
   flex: 1 1 400px;
+}
+.turning :deep(.v-icon) {
+  animation: turn 0.8s linear infinite;
+}
+@keyframes turn {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turning :deep(.v-icon) {
+    animation: none;
+    opacity: 0.4;
+  }
 }
 </style>

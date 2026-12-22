@@ -34,7 +34,7 @@ TITLES = {
 }
 # Past requests' column descriptions (Requests.vue), for the columns the help test uses.
 HELP = {
-    "Time": "When the request reached Serena (UTC).",
+    "Time": "When the request reached Serena.",
     "Reason": "Why an unserved request wasn't served. Media look up says more for any one file. Click \"cspace error\" "
               "for what CollectionSpace answered.",
 }

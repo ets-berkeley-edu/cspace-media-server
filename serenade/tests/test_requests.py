@@ -67,7 +67,10 @@ def test_t54_the_page_opens_on_the_last_24_hours(driver: WebDriver, base_url: st
 def test_t55_by_day_most_requested_and_served_by_size(driver: WebDriver, base_url: str) -> None:
     """Checklist section 16, step 3; section 21, step 2."""
     page = requests_page(driver, base_url)
+    page.click(page.pane_toggle("requests-served"))  # collapsed each time the page opens (D340)
+    page.click(page.pane_toggle("requests-days"))
     today = datetime.now(UTC).date().isoformat()
+    page.wait_for(page.BY_DAY_ROWS)
     days = [row.find_elements(By.TAG_NAME, "td") for row in page.driver.find_elements(*page.BY_DAY_ROWS)]
     day = next(cells for cells in days if cells[0].text == today)
     assert int(day[1].text) > 0 and int(day[2].text) > 0, f"today's counts: {day[1].text}, {day[2].text}"
@@ -242,20 +245,23 @@ def test_t155_a_new_range_starts_on_the_first_page(driver: WebDriver, base_url: 
 
 
 def test_t158_panes_collapse_and_are_remembered(driver: WebDriver, base_url: str) -> None:
-    """Checklist section 97 (MON-113): every pane collapses to one line and stays so after a reload; Expand all and
-    Collapse all do every pane, the two counts cards too."""
+    """Checklist sections 97 (MON-113) and 102 (D340, MON-117): every pane collapses to one line; Served, Unserved, By
+    day and From the cache start collapsed each time, the others stay as they were left; Expand all and Collapse all
+    do every pane, the two counts cards too."""
     page = requests_page(driver, base_url)
-    assert [p for p in page.PANES if page.pane_open(p)] == [p for p in page.PANES if not p.endswith("-counts")], (
-        "the two counts cards start collapsed, every other pane open")
+    starts_open = [p for p in page.PANES if p not in page.COLLAPSED and p != "origin-counts"]
+    assert [p for p in page.PANES if page.pane_open(p)] == starts_open, (
+        "Served, Unserved, By day and the counts cards start collapsed")
     assert page.text_of(page.PANES_ALL) == "Expand all"
+    assert "served" in page.text_of((By.ID, "requests-days-summary"))
     page.click(page.pane_toggle("requests-days"))
     page.click(page.pane_toggle("requests-lines"))
-    assert "served" in page.text_of((By.ID, "requests-days-summary"))
     assert "in this range" in page.text_of((By.ID, "requests-lines-summary"))
     page.wait_until_gone(page.TABLE)
     driver.refresh()
     page.wait_for(page.pane_toggle("requests-served"), timeout=30)
-    assert not page.pane_open("requests-days") and not page.pane_open("requests-lines"), "not remembered"
+    assert not page.pane_open("requests-lines"), "Requests isn't remembered as collapsed"
+    assert not page.pane_open("requests-days"), "By day isn't collapsed again"
     page.click(page.PANES_ALL)
     page.wait_for_text(page.PANES_ALL, "Collapse all")
     assert all(page.pane_open(p) for p in page.PANES)

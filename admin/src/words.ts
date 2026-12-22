@@ -1,4 +1,6 @@
 /** How the app names refresh states and timestamps (one place, so every page says the same). */
+import {timeParts} from '@/timeZone'
+
 // Mockup version 55 (decided October 28, 2026): a refresh under way says whether Serena is waiting for the ETL job's
 // next call (started, received) or working (checking, updating), in the ETL list's words.
 export const STATES: Record<string, string> = {
@@ -58,7 +60,7 @@ export function retryText(refresh: {retry_until?: string | null}, now: Date = ne
     return ''
   }
   return now.getTime() < new Date(refresh.retry_until).getTime()
-    ? `Serena tries the update again every 10 minutes, until ${when(refresh.retry_until).slice(11, 16)} UTC.`
+    ? `Serena tries the update again every 10 minutes, until ${clockText(refresh.retry_until)}.`
     : 'Serena has stopped retrying it.'
 }
 
@@ -88,7 +90,7 @@ export function stateSince(refresh: StateSinceRefresh, now: Date = new Date()): 
   if (!WAITING_STATES.has(state) && !WORKING_STATES.has(state)) {
     return {text: '', late: ''}
   }
-  const since = `since ${when(at).slice(11, 16)} UTC (${took(at, now)})`
+  const since = `since ${clockText(at)} (${took(at, now)})`
   const text = state === 'started' ? `Waiting ${since}: the ETL job uploads it.`
     : state === 'received' ? `Received ${since}: the ETL job asks Serena to check it next.`
     : state === 'updating' && progress
@@ -209,9 +211,11 @@ export function actorOf(by: string): string {
 
 /** A time split into its date and its clock time, so a narrow column breaks only between them (D160). */
 export function whenParts(iso: string | null | undefined): [string, string] {
-  const text = when(iso)
-  const space = text.indexOf(' ')
-  return space < 0 ? [text, ''] : [text.slice(0, space), text.slice(space + 1)]
+  if (!iso) {
+    return ['', '']
+  }
+  const [date, clock, zone] = timeParts(iso)
+  return [date, `${clock} ${zone}`]
 }
 
 /**
@@ -357,8 +361,23 @@ export function refreshStateOf(refresh: {state: string, override?: unknown}): st
   return byOverride(refresh) ? 'Updated by override' : stateOf(refresh.state)
 }
 
+/**
+ * A time, always with its zone: "2026-10-13 17:00:00 UTC", or with the top bar's Local (MON-117), "2026-10-13 10:00:00
+ * PDT" in the computer's own zone (timeZone.ts).
+ */
 export function when(iso: string | null | undefined): string {
-  return iso ? iso.replace('T', ' ').replace(/(\.\d+)?(Z|\+00:00)$/, '').slice(0, 19) + ' UTC' : ''
+  return iso ? timeParts(iso).join(' ') : ''
+}
+
+/** A time's hour and minute and its zone, for a sentence about today: "16:57 UTC" (MON-117: or local). */
+export function clockText(iso: string): string {
+  const [, clock, zone] = timeParts(iso)
+  return `${clock.slice(0, 5)} ${zone}`
+}
+
+/** A time's clock time to the second, no zone: "16:57:03" (MON-117: or local). */
+export function hms(iso: string): string {
+  return timeParts(iso)[1]
 }
 
 /** A date in Pacific time, as YYYY-MM-DD: the museums' refresh dates are Pacific dates (design: The ETL API). */

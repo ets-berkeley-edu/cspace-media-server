@@ -14,6 +14,36 @@
         </v-chip>
       </v-app-bar-title>
       <template v-if="current">
+        <!-- MON-117 (mockup version 77): every time in UTC or in this computer's time zone; remembered in this browser. -->
+        <v-btn-toggle
+          id="time-zone"
+          :model-value="times.local ? 'local' : 'utc'"
+          mandatory
+          density="compact"
+          divided
+          class="time-zone mr-2"
+          aria-label="Show times in"
+          @update:model-value="(v: string) => setLocal(v === 'local')"
+        >
+          <v-btn
+            id="time-zone-utc"
+            value="utc"
+            color="white"
+            :variant="times.local ? 'outlined' : 'flat'"
+            title="Show times in UTC"
+          >
+            UTC
+          </v-btn>
+          <v-btn
+            id="time-zone-local"
+            value="local"
+            color="white"
+            :variant="times.local ? 'flat' : 'outlined'"
+            :title="`Show times in your computer's time zone (${localZone()})`"
+          >
+            Local
+          </v-btn>
+        </v-btn-toggle>
         <v-btn
           id="alerts-bell"
           icon
@@ -101,6 +131,8 @@ import AlertBanner from '@/components/AlertBanner.vue'
 import NewVersionBanner from '@/components/NewVersionBanner.vue'
 import {backTo, goBack, markMenuNavigation} from '@/navigation'
 import {refresh, session, signedInTo, waiting} from '@/session'
+import {localZone, setLocal, times} from '@/timeZone'
+import {forgetTimeWidths} from '@/timeColumns'
 
 // The left-hand menu's groups (the UI review, October 13, 2026). Alerts and Settings are in the app bar: the bell and
 // the gear (D137, D138).
@@ -127,6 +159,7 @@ async function signOut() {
   if (!current.value) {
     return
   }
+  forgetTimeWidths() // signing out forgets the time columns' widths (MON-117)
   try {
     await api.signOut(current.value.museum)
   } catch {

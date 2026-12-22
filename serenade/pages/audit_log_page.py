@@ -18,7 +18,7 @@ class AuditLogPage(Page):
     ALERT_TARGET = (By.XPATH, "//*[@id='audit-table']//tbody/tr[td[3][normalize-space()='alert acknowledge']]"
                               "//span[contains(@class, 'audit-target')]//a")
 
-    COLUMNS = ("When (UTC)", "By", "Action", "Target", "Details")
+    COLUMNS = ("When", "By", "Action", "Target", "Details")
 
     @staticmethod
     def entry(action: str, text: str) -> Locator:

@@ -95,11 +95,11 @@ class RefreshesPage(Page):
     SIMULATOR_MAKE = by_id("simulator-make")
     SIMULATOR_MADE = by_id("simulator-made")
 
-    COLUMNS = ("Refresh", "Refresh date", "State", "Rows", "Last change")
+    COLUMNS = ("Last change", "Refresh", "Refresh date", "State", "Rows")  # the time first (D340)
 
     @staticmethod
     def row_of(refresh_id: str) -> Locator:
-        return (By.XPATH, f"//*[@id='refreshes-table']//tbody/tr[td[1][normalize-space()='{refresh_id}']]")
+        return (By.XPATH, f"//*[@id='refreshes-table']//tbody/tr[td[2][normalize-space()='{refresh_id}']]")
 
     @staticmethod
     def header(title: str) -> Locator:
@@ -108,7 +108,7 @@ class RefreshesPage(Page):
     @staticmethod
     def pill_of(refresh_id: str) -> Locator:
         """A refresh's state pill in its row on Past refreshes."""
-        return (By.XPATH, f"//*[@id='refreshes-table']//tbody/tr[td[1][normalize-space()='{refresh_id}']]"
+        return (By.XPATH, f"//*[@id='refreshes-table']//tbody/tr[td[2][normalize-space()='{refresh_id}']]"
                           "//*[contains(concat(' ', @class, ' '), ' refresh-state ')]")
 
     @staticmethod
@@ -146,7 +146,7 @@ class RefreshesPage(Page):
         return {name: td.text for name, td in zip(self.COLUMNS, tds, strict=False)}
 
     def first_column(self) -> list[str]:
-        return [td.text for td in self.driver.find_elements(By.XPATH, "//*[@id='refreshes-table']//tbody/tr/td[1]")]
+        return [td.text for td in self.driver.find_elements(By.XPATH, "//*[@id='refreshes-table']//tbody/tr/td[2]")]
 
     def open_list(self, museum: str) -> None:
         self.open(f"{museum}/refreshes")

@@ -231,7 +231,7 @@ import RefreshState from '@/components/RefreshState.vue'
 import RefreshSteps from '@/components/RefreshSteps.vue'
 import StateSince from '@/components/StateSince.vue'
 import {alertsChanged, museumName} from '@/session'
-import {fixText, isOpen, overrideBy, overrideReason, overrideWords, retryText, stateSince, timesOver, when} from '@/words'
+import {clockText, fixText, isOpen, overrideBy, overrideReason, overrideWords, retryText, stateSince, timesOver, when} from '@/words'
 
 // The actions, each with a dialog and a reason.
 type Dialogued = RefreshAction
@@ -239,13 +239,13 @@ const titles: Record<Dialogued, string> = {
   retry_update: 'Retry the ETL list update',
   override_threshold: 'Override the delta threshold'
 }
-// While Serena still retries a failed update by itself, until when (HH:MM, UTC); empty once it has stopped.
+// While Serena still retries a failed update by itself, until when (HH:MM and its zone); empty once it has stopped.
 const retryUntil = computed(() => retryText(refresh.value || {}).startsWith('Serena tries')
-  ? when(refresh.value?.retry_until).slice(11, 16) : '')
+  ? clockText(refresh.value!.retry_until!) : '')
 const explanations = computed<Record<Dialogued, string>>(() => ({
   // Mockup version 56: what a retry does, and that Serena retries by itself until when.
   retry_update: 'Serena runs the ETL list update again now, doing only what\'s left. Do this once whatever stopped it is ' +
-    (retryUntil.value ? `fixed; Serena also tries again by itself every 10 minutes until ${retryUntil.value} UTC.` : 'fixed.'),
+    (retryUntil.value ? `fixed; Serena also tries again by itself every 10 minutes until ${retryUntil.value}.` : 'fixed.'),
   override_threshold: (refresh.value?.check && timesOver(refresh.value.check) ? ''
     : 'The ETL list check failed only because more rows change than the delta threshold allows. ') +
     'Do this once you know the change is expected. Serena checks the same ETL list again without the delta ' +

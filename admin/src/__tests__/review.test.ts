@@ -149,7 +149,7 @@ describe('links and copy buttons', () => {
     expect(table.findAll('a[href="/admin/pahma/alerts"]')).toHaveLength(1) // only the alert still listed
     expect(table.find('.copy-button[aria-label="Copy SHA-256"]').exists()).toBe(true)
     const header = table.findAll('th').map(th => th.text())
-    expect(header.slice(0, 2)).toEqual(['When (UTC)', 'By'])
+    expect(header.slice(0, 2)).toEqual(['When', 'By']) // each time names its zone (MON-117)
     wrapper.unmount()
   })
 

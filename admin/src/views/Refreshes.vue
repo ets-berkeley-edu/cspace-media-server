@@ -42,7 +42,7 @@
       <!-- Vue 3 keys a template v-for on the template itself; BOA's rules also carry Vue 2's rule against it. -->
       <!-- eslint-disable-next-line vue/no-v-for-template-key -->
       <template v-for="h in headers" :key="h.key" #[`header.${h.key}`]="slot">
-        <ColumnHeader v-bind="slot" :help="h.help" />
+        <ColumnHeader v-bind="slot" :help="h.help" :resize="h.time ? 'refreshes' : undefined" />
       </template>
       <template #[`item.refresh_id`]="{item}">
         <router-link :to="{name: 'refresh', params: {museum, refreshId: item.refresh_id}}">{{ item.refresh_id }}</router-link>
@@ -61,7 +61,7 @@
         </v-chip>
       </template>
       <template #[`item.state`]="{item}"><RefreshState :state="item.state" :override="item.override" /><OverrideMark v-if="!byOverride(item)" :override="item.override" /></template>
-      <template #[`item.updated_at`]="{item}"><WhenText :at="item.updated_at" /></template>
+      <template #[`item.updated_at`]="{item}"><TimeCell :at="item.updated_at" table="refreshes" /></template>
     </v-data-table>
   </v-container>
 </template>
@@ -77,17 +77,17 @@ import ColumnHeader from '@/components/ColumnHeader.vue'
 import LoadError from '@/components/LoadError.vue'
 import OverrideMark from '@/components/OverrideMark.vue'
 import RefreshState from '@/components/RefreshState.vue'
-import WhenText from '@/components/WhenText.vue'
+import TimeCell from '@/components/TimeCell.vue'
 import {PAGE_SIZES, byOverride, refreshStateOf} from '@/words'
 import {useQueryValue, useTableState} from '@/tableState'
 
 // Every column has a meaningful order (D94); the state sorts by its label, as shown.
 const headers = [
+  {title: 'Last change', key: 'updated_at', help: 'When its state last changed.', headerProps: {class: 'time-col'}, time: true},
   {title: 'Refresh', key: 'refresh_id', help: 'The refresh\'s ID: <museum>-<refresh date>-<number>. Opens its page.'},
   {title: 'Refresh date', key: 'refresh_date', help: 'The day, in Pacific time, whose ETL list it brings in. An admin refresh says which day\'s list it used.'},
   {title: 'State', key: 'state', value: (item: RefreshSummary) => refreshStateOf(item), help: 'How far it got: Updated is done; a failed check or update says so, and its page says what an admin can do. Updated by override, or a shield: a check failed and an admin overrode the delta threshold.'},
   {title: 'Rows', key: 'rows', help: 'Rows in its ETL list: one per Blob the ETL lists.'},
-  {title: 'Last change', key: 'updated_at', help: 'When its state last changed (UTC).'}
 ]
 
 function manual(item: RefreshSummary): string {
