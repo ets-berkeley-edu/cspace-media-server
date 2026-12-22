@@ -180,7 +180,8 @@ def test_t98_the_bucket_only_through_cloudfront(target: Target, served_sample: s
 def test_t99_the_unavailable_images(target: Target, sample: str) -> None:
     """Checklist section 25, step 9: a Blob CSID Serena doesn't list gets the museum's unavailable image, which (with
     the generic placeholder) needs no signature."""
-    blob = re.search(r"/blobs/([A-Za-z0-9-]{1,64})/", sample)  # a CSID (design: URLs): PAHMA's are shorter than UUIDs
+    # A CSID in one of CollectionSpace's two forms (design: Open questions and findings, CSID forms; MON-116).
+    blob = re.search(r"/blobs/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}(?:-[0-9a-f]{12})?)/", sample)
     assert blob
     csid = blob.group(1)
     unknown = csid[:-1] + ("0" if csid[-1] != "0" else "1")

@@ -478,9 +478,9 @@ this file), open http://localhost:5373/admin/ and sign in to PAHMA as `admin` (p
   - `1a2b3c4d-0000-4000-8000-000000000001`, kind "not known", served today "no", found in "CollectionSpace (not served
     today)";
 
-  each with a thumbnail. Below them, "Not recalled: not-a-csid!: Not a CSID." (The "!" makes it one. Any 1 to 64
-  letters, digits and hyphens have a CSID's shape and are looked up, so a word such as `cow` is "Not found" instead;
-  anything with a slash is read as a path, section 21.)
+  each with a thumbnail. Below them, "Not recalled: not-a-csid!: Not a CSID." (Since MON-116, a CSID is
+  one of CollectionSpace's two forms, so a word such as `cow` is "Not a CSID" too; anything with a slash is read as a
+  path, section 21.)
 - [x] Click your record's thumbnail: expect the full-size image in a window. Close it.
 - [x] Click "Recall 2 Media records" without a reason: expect nothing recalled and "Give a reason first." under the
   Reason field (section 21). Type a reason and click it again. Expect both in
@@ -5926,6 +5926,41 @@ On ucb-prod, after its deploy, the same way (no tests run there):
 - [ ] **5. The next production alert names it.** Production raises no alert on demand. When the next one comes (for
   example "The placeholder image isn't set" while no Media record is named for it), expect its subject to start with
   `Serena ucb-prod:` and its body with `Environment: ucb-prod`. Note the date here.
+
+## 101. CSIDs in CollectionSpace's two forms only, locally, then on ucb-qa and ucb-prod (5 minutes locally; then the morning after each deploy; MON-116)
+
+What it checks: Serena now accepts a CSID only in one of CollectionSpace's two forms, lowercase: 23 characters
+(8-4-4-4), as the services API makes them, or a whole UUID (8-4-4-4-12), as an import makes them. It used to accept any
+1 to 64 letters, digits and hyphens. The ETL list check, paths, Media look up, the recall form, settings and each
+museum's configuration all use the rule (`backend/serena/csid.py`), and the admin app uses the same one
+(`admin/src/words.ts`). The unit tests check the rule itself. Only a real ETL list shows that every CSID a museum lists
+still passes: PAHMA's production list did on December 21, 2026 (975,064 Blob CSIDs, all 23 characters; 975,063 Media
+CSIDs, of both forms). If any row failed, the whole check would fail, the refresh would stop as "Check failed" and the
+team would get an alert, so steps 3 and 4 matter.
+
+Locally, from the repository's root:
+
+- [x] **1. A daily refresh still passes.** Run `./serena up`, then `./serena smoke`. Expect it to end as it always
+  does, with the image served. (The fake ETL lists the simulator's CSIDs, which have the 23-character form.) (December 21, 2026, by Claude, build
+  `a225ab1`: "Smoke test passed", the refresh updated and the image fetched, stored and served.)
+- [x] **2. An identification number isn't read as a CSID.** In the admin app at http://localhost:5373/admin/, signed
+  in to PAHMA, open Media look up and look up `SERENA-TEST-045`. Expect "That isn't a CSID, a URL or a path." (before, it was
+  looked up as a CSID and said "Not served: not in the ETL list"). Then open Recalls, click "Recall…", type `cow` on
+  its own line and click "Preview recall". Expect "Not recalled: cow: Not a CSID." Click Cancel. (December 21, 2026, by
+  Claude in a browser, the same build: both as expected, and a real 23-character Blob CSID still looked up as "Served".)
+
+On ucb-qa, the morning after the deploy:
+
+- [ ] **3. QA's nightly refresh passed its check.** In QA's admin app, signed in to PAHMA, open Refreshes. Expect the
+  newest refresh, from the night after the deploy, to be "Updated", with its check passed and no "isn't a CSID" among
+  its problems. Open it and note its row count here. Then look up any Blob CSID from its ETL list in Media look up:
+  expect the usual answer, not "That isn't a CSID".
+
+On ucb-prod, the morning after the deploy:
+
+- [ ] **4. Production's nightly refresh passed its check.** The same as step 3, in production's admin app. If it
+  failed with "isn't a CSID", the previous day's list stays in use (nothing more is unserved), and the fix is to
+  deploy the previous version until the rule is corrected.
 
 ## 102. UTC or local time, the time columns, and Past requests' new order, locally, then on ucb-qa (10 minutes each; before merging the pull request, then after the next deploy; D340, MON-117)
 

@@ -16,7 +16,7 @@ const REPORT = {
   range: '24h', start: '2026-10-11T18:00:00+00:00', end: '2026-10-12T18:00:00+00:00', max_lines: 10000,
   truncated: false,
   days: [{day: '2026-10-12', served: 2, unserved: {not_listed: 1, too_large: 1}, unserved_total: 2}],
-  top_paths: [{path: '/pahma/imageserver/blobs/b1/content', requests: 3}],
+  top_paths: [{path: '/pahma/imageserver/blobs/b1b1b1b1-0000-4000-8000/content', requests: 3}],
   sizes: ['Thumbnail', 'Small', 'Medium', 'FullHD', 'OriginalJpeg', 'original'],
   served_by_size: [{size: 'Medium', requests: 2}, {size: 'original', requests: 1}],
   served_by_cache: {hit: 1, miss: 1},
@@ -50,11 +50,11 @@ describe('the Past requests page', () => {
       await wrapper.find(`#requests-${pane}-toggle`).trigger('click')
     }
     expect(wrapper.find('#requests-by-day').text()).toContain('not listed 1, too large 1')
-    expect(wrapper.find('#requests-top-paths').text()).toContain('b1original') // its Blob CSID, then its size (October 14)
+    expect(wrapper.find('#requests-top-paths').text()).toContain('b1b1b1b1…0-8000original') // its Blob CSID, then its size (October 14)
     // The Served card counts every served request in the range by size, smallest to largest (October 14, 2026).
     expect(wrapper.find('#requests-by-size').text()).toBe('by size: Medium\u00a02 · original\u00a01')
     expect(wrapper.find('#requests-by-cache').text()).toBe('from the cache 1 · from CollectionSpace 1') // issue #96
-    expect(wrapper.find('#requests-top-paths [title="/pahma/imageserver/blobs/b1/content"]').exists()).toBe(true)
+    expect(wrapper.find('#requests-top-paths [title$="/pahma/imageserver/blobs/b1b1b1b1-0000-4000-8000/content"]').exists()).toBe(true)
     const times = () => wrapper.findAll('#requests-table tbody tr').map(row => row.find('td').text())
     expect(times()[0]).toBe('2026-10-12 17:03:00 UTC') // newest first
     expect(wrapper.find('#export-requests').attributes('href')).toBe('/admin/v1/museums/pahma/requests/export.csv?range=24h')

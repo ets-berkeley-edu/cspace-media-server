@@ -220,21 +220,28 @@ export function whenParts(iso: string | null | undefined): [string, string] {
 
 /**
  * A logged path's Blob CSID and size, for Past requests' Blob CSID and Size columns (Richard, October 14, 2026): only a
- * Blob path in a shape Serena serves, with a CSID in Serena's format (1 to 64 letters, digits and hyphens). Any other
+ * Blob path in a shape Serena serves, with a CSID in one of CollectionSpace's two forms (isCsid). Any other
  * path (a /media/ URL, a bare /blobs/<CSID>) is null: the page shows it whole, shortened in the middle, with "(not a
  * Blob path)". The size is the name asked for: sizeOf() says whether it's one of the museum's.
  */
+/**
+ * A CSID in one of CollectionSpace's two forms (design: Open questions and findings, CSID forms; MON-116): 23
+ * characters, 8-4-4-4, as the services API makes them, or a whole UUID, 8-4-4-4-12, as an import makes them; lowercase
+ * hexadecimal only, as serena/csid.py accepts them.
+ */
+const CSID_FORM = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}(?:-[0-9a-f]{12})?'
+
 /**
  * A Media URL's Media CSID and size (pull request 15, D179): …/media/<Media CSID>/blob/content or
  * …/blob/derivatives/<size>/content. Past requests shows it as "Media <CSID…>" with its size.
  */
 export function mediaPathOf(path: string): {media: string, size: string} | null {
-  const m = /^\/[^/]+\/imageserver\/media\/([A-Za-z0-9-]{1,64})\/blob\/(?:derivatives\/([^/]+)\/)?content$/.exec(path)
+  const m = new RegExp(`^/[^/]+/imageserver/media/(${CSID_FORM})/blob/(?:derivatives/([^/]+)/)?content$`).exec(path)
   return m ? {media: m[1], size: m[2] || 'original'} : null
 }
 
 export function blobPathOf(path: string): {blob: string, size: string} | null {
-  const m = /^\/[^/]+\/imageserver\/blobs\/([A-Za-z0-9-]{1,64})\/(?:derivatives\/([^/]+)\/)?content$/.exec(path)
+  const m = new RegExp(`^/[^/]+/imageserver/blobs/(${CSID_FORM})/(?:derivatives/([^/]+)/)?content$`).exec(path)
   return m ? {blob: m[1], size: m[2] || 'original'} : null
 }
 
@@ -427,10 +434,13 @@ export function targetOf(action: string, target: string): string {
     .filter(Boolean).join(' · ')
 }
 
-const PATH = /^\/([a-z]+)\/imageserver\/blobs\/([A-Za-z0-9-]{1,64})\/(?:derivatives\/([A-Za-z]+)\/)?content$/
-const CSID = /^[0-9a-f]{8}(-[0-9a-f]{4}){2,3}(-[0-9a-f]{12})?$/i
+const PATH = new RegExp(`^/([a-z]+)/imageserver/blobs/(${CSID_FORM})/(?:derivatives/([A-Za-z]+)/)?content$`)
+const CSID = new RegExp(`^${CSID_FORM}$`)
 
-/** Whether a value is a CSID, as CollectionSpace makes them. */
+/**
+ * Whether a value is a CSID, in one of the two forms CollectionSpace makes, lowercase only, as Serena's backend
+ * (serena/csid.py) accepts them (design: Open questions and findings, CSID forms; MON-116).
+ */
 export function isCsid(value: string): boolean {
   return CSID.test(value)
 }
@@ -440,8 +450,6 @@ export function blobOfPath(path: string): {blob: string, size: string} | null {
   const found = PATH.exec(path)
   return found && CSID.test(found[2]) ? {blob: found[2], size: found[3] || 'original'} : null
 }
-
-const SERENA_CSID = /^[A-Za-z0-9-]{1,64}$/ // a CSID in Serena's format (design: URLs)
 
 /**
  * A path or URL as the recall form reads it (Richard, October 14, 2026), with Media look up's forgiving rules: no host,
@@ -467,7 +475,7 @@ export function csidOfPath(token: string, museum: string): {csid: string | null,
   }
   const cleaned = `/${parts.join('/')}`
   const own = parts[0] === museum && parts[1] === 'imageserver' && (parts[2] === 'blobs' || parts[2] === 'media')
-  return {csid: own && SERENA_CSID.test(parts[3] || '') ? parts[3] : null, path: cleaned}
+  return {csid: own && CSID.test(parts[3] || '') ? parts[3] : null, path: cleaned}
 }
 
 /**
