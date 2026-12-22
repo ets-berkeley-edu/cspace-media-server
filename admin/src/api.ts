@@ -6,10 +6,12 @@ import {noteVersion} from '@/version'
 
 export class ApiError extends Error {
   status: number
+  data: unknown // the whole answer: a recall's 409 carries a new summary
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, data: unknown = null) {
     super(message)
     this.status = status
+    this.data = data
   }
 }
 
@@ -245,7 +247,7 @@ async function call<T>(method: string, path: string, body?: unknown, raw?: {file
   }
   if (!response.ok) {
     const detail = data && typeof data.detail === 'string' ? data.detail : unexplained(response.status)
-    throw new ApiError(response.status, detail)
+    throw new ApiError(response.status, detail, data)
   }
   return data as T
 }
@@ -423,12 +425,47 @@ export interface RecallRecord {
   recalled: boolean
   source: 'serena' | 'collectionspace'
   entered: string[]
+  identification_number: string | null
+  number_matches: number | null // how many of the museum's Media records have that number; null: not counted
+  number_read: boolean // false: CollectionSpace wasn't asked or didn't answer
+  given_number: string | null // the identification number the admin gave for it, if any
+}
+
+/** One of the Media records that share an identification number the admin gave (MON-118). */
+export interface SharedRecord {
+  media_csid: string
+  blob_csids: string[]
+  title: string | null
+  updated_at: string | null
+  kind: string | null
+  served_today: boolean
+  recalled: boolean
+  in_list: boolean // already in the list to recall, by its CSID
+}
+
+export interface SharedNumber {
+  number: string
+  matches: number
+  records: SharedRecord[]
 }
 
 export interface RecallSummary {
   records: RecallRecord[]
   not_found: {csid: string, why: string, message: string}[]
-  recalled?: string[]
+  shared: SharedNumber[]
+}
+
+export interface RecallDone extends RecallSummary {
+  recalled: string[]
+  recalled_meanwhile: {media_csid: string, by: string}[]
+}
+
+/** What confirming sends beside the list: for each number that found records, those shown and those chosen. */
+export interface RecallConfirm {
+  text: string
+  reason: string
+  numbers: {number: string, shown: string[], chosen: string[]}[]
+  to_recall: string[]
 }
 
 export interface Recall {
@@ -522,8 +559,8 @@ export const api = {
   recalls: (museum: string) => call<RecallsPage>('GET', `/museums/${museum}/recalls`),
   recallSummary: (museum: string, text: string) =>
     call<RecallSummary>('POST', `/museums/${museum}/recalls/summary`, {text}),
-  recall: (museum: string, text: string, reason: string) =>
-    call<RecallSummary>('POST', `/museums/${museum}/recalls`, {text, reason}),
+  /** 409, with a new summary in the error's data, when CollectionSpace changed since the preview (MON-118). */
+  recall: (museum: string, body: RecallConfirm) => call<RecallDone>('POST', `/museums/${museum}/recalls`, body),
   release: (museum: string, mediaCsid: string, reason: string) =>
     call<{released: string}>('POST', `/museums/${museum}/recalls/${encodeURIComponent(mediaCsid)}/release`, {reason}),
   /** Undoes a recall no refresh has decided yet (D148). */

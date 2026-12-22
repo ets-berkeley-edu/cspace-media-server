@@ -1,6 +1,17 @@
 <template>
   <v-container fluid>
     <h1 id="page-title" class="text-h5 mb-4">{{ museumName(museum) }} Recalls</h1>
+    <v-alert
+      v-if="note"
+      id="recall-note"
+      type="info"
+      variant="tonal"
+      density="compact"
+      role="status"
+      class="mb-3"
+    >
+      {{ note }} <router-link :to="{name: 'audit', params: {museum}}">Audit log</router-link>
+    </v-alert>
     <p class="mb-3">
       A recall stops Serena serving a Media record's file at once, until CollectionSpace and a later refresh catch up.
       Change the record in CollectionSpace too: a refresh, on a later day, ends the recall once its ETL list
@@ -182,171 +193,12 @@
     </v-data-table>
     <FileDialog :file="shownFile" @close="shownFile = null" />
 
-    <v-dialog v-model="form" max-width="1100" scrollable>
-      <v-card>
-        <v-card-title>Recall Media records</v-card-title>
-        <v-card-text>
-          <template v-if="!summary">
-            <p class="mb-3">
-              Give up to {{ page?.max_in_box || 12 }} Media or Blob CSIDs, separated by new lines, commas or spaces, or a
-              text file of up to {{ (page?.max_in_file || 1000).toLocaleString('en-US') }}, one per line. A file's path
-              or URL works too: it's cut down to its CSID as you paste it. Nothing is recalled until you confirm.
-            </p>
-            <v-textarea
-              id="recall-csids"
-              v-model="box"
-              label="Media or Blob CSIDs, paths or URLs"
-              rows="4"
-              :disabled="!!file"
-              @paste="pasted"
-            />
-            <v-file-input
-              id="recall-file"
-              v-model="file"
-              label="Or a text file of CSIDs, paths or URLs"
-              accept=".txt,text/plain"
-              show-size
-            />
-            <v-alert
-              v-if="formError"
-              type="error"
-              density="compact"
-              class="mb-2"
-            >
-              {{ formError }}
-            </v-alert>
-          </template>
-          <template v-else>
-            <p class="mb-3">
-              {{ toRecall.length }} Media record{{ toRecall.length === 1 ? '' : 's' }} to recall. Click a
-              thumbnail to see the full size.
-            </p>
-            <v-table id="recall-summary" density="compact" class="mb-4">
-              <thead>
-                <tr><th /><th>Media CSID</th><th>Blob CSID</th><th>Kind</th><th>Served today</th><th>Found in</th><th>You gave</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="r in summary.records" :key="r.media_csid" :class="{'text-disabled': r.recalled}">
-                  <td>
-                    <span v-if="r.kind === '3D'" class="preview-placeholder">3D</span>
-                    <button
-                      v-else
-                      type="button"
-                      class="preview-button"
-                      :aria-label="`Full size of ${r.media_csid}`"
-                      @click="openFull(r)"
-                    >
-                      <img
-                        v-if="!broken[r.media_csid]"
-                        class="thumbnail"
-                        :src="api.previewUrl(museum, r.media_csid)"
-                        alt=""
-                        @error="broken[r.media_csid] = true"
-                      >
-                      <span v-else class="preview-placeholder">{{ r.kind === 'pdf' ? 'PDF' : 'No preview' }}</span>
-                    </button>
-                  </td>
-                  <td><ShortCsid :csid="r.media_csid" label="Media CSID" /></td>
-                  <td>
-                    <div v-for="blob in r.blob_csids" :key="blob"><ShortCsid :csid="blob" label="Blob CSID" /></div>
-                  </td>
-                  <td>{{ r.kind ? kindWord(r.kind) : 'not known' }}</td>
-                  <td>{{ r.recalled ? 'already recalled' : r.served_today ? 'yes' : 'no' }}</td>
-                  <td>{{ r.source === 'serena' ? 'Serena' : 'CollectionSpace (not served today)' }}</td>
-                  <td>
-                    <!-- The path a CSID came from, shortened, when the admin gave one (Richard, October 14, 2026). -->
-                    <div v-for="given in r.entered" :key="given">
-                      <span v-if="cameFrom[given] || given.includes('/')" class="text-no-wrap">
-                        <span class="mono" :title="cameFrom[given] || given">{{ shortPath(cameFrom[given] || given) }}</span>
-                        <CopyButton v-if="shortPath(cameFrom[given] || given) !== (cameFrom[given] || given)" :value="cameFrom[given] || given" label="path" />
-                      </span>
-                      <ShortCsid v-else-if="isCsid(given)" :csid="given" label="CSID" />
-                      <template v-else>{{ given }}</template>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </v-table>
-            <template v-if="summary.not_found.length">
-              <p class="mb-1">Not recalled:</p>
-              <ul id="recall-not-found" class="mb-4 ml-6">
-                <li v-for="n in summary.not_found" :key="n.csid"><span :title="n.csid">{{ shortPath(n.csid) }}</span>: {{ n.message }}</li>
-              </ul>
-            </template>
-            <ReasonField
-              v-if="toRecall.length"
-              id="recall-reason"
-              ref="recallReason"
-              v-model="reason"
-              recorded="the audit log and the alert emailed to the team"
-            />
-            <v-alert
-              v-if="formError"
-              type="error"
-              density="compact"
-              class="mb-2"
-            >
-              {{ formError }}
-            </v-alert>
-          </template>
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="outlined" @click="form = false">Cancel</v-btn>
-          <v-btn
-            v-if="summary"
-            id="recall-change"
-            variant="outlined"
-            @click="summary = null"
-          >
-            Change CSIDs
-          </v-btn>
-          <v-btn
-            v-if="!summary"
-            id="recall-summarize"
-            color="primary"
-            variant="flat"
-            :loading="busy"
-            @click="summarize"
-          >
-            Preview recall
-          </v-btn>
-          <v-btn
-            v-else-if="toRecall.length"
-            id="recall-confirm"
-            color="error"
-            variant="flat"
-            :loading="busy"
-            @click="confirm"
-          >
-            Recall {{ toRecall.length }} Media record{{ toRecall.length === 1 ? '' : 's' }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-dialog v-model="full" max-width="1200">
-      <v-card v-if="fullRecord">
-        <v-card-title>{{ fullRecord.media_csid }}</v-card-title>
-        <v-card-text>
-          <a
-            v-if="fullRecord.kind === 'pdf'"
-            id="full-pdf"
-            :href="api.previewUrl(museum, fullRecord.media_csid, 'full')"
-            target="_blank"
-            rel="noopener"
-          >Open the document</a>
-          <img
-            v-else
-            id="full-image"
-            class="full-image"
-            :src="api.previewUrl(museum, fullRecord.media_csid, 'full')"
-            alt=""
-          >
-        </v-card-text>
-        <v-card-actions><v-spacer /><v-btn variant="outlined" @click="full = false">Close</v-btn></v-card-actions>
-      </v-card>
-    </v-dialog>
+    <RecallDialog
+      v-model="form"
+      :museum="museum"
+      :page="page"
+      @recalled="recalled"
+    />
 
     <!-- Release (a recall a refresh kept, D119) and Cancel recall (one no refresh has decided yet, D148) share it. -->
     <v-dialog v-model="ending" max-width="560">
@@ -388,24 +240,23 @@
 </template>
 
 <script setup lang="ts">
-import {computed, onActivated, reactive, ref, watch} from 'vue'
+import {computed, onActivated, onDeactivated, ref, watch} from 'vue'
 import type {Directive} from 'vue'
 import {useRoute} from 'vue-router'
 import {museumName} from '@/session'
-import type {EndedRecall, Recall, RecallRecord, RecallSummary, RecallsPage} from '@/api'
+import type {EndedRecall, Recall, RecallDone, RecallsPage} from '@/api'
 import {api, problem} from '@/api'
 import FileDialog from '@/components/FileDialog.vue'
 import type {ShownFile} from '@/components/FileDialog.vue'
 import ColumnHeader from '@/components/ColumnHeader.vue'
-import CopyButton from '@/components/CopyButton.vue'
 import CsidLine from '@/components/CsidLine.vue'
 import LoadError from '@/components/LoadError.vue'
 import ReasonField from '@/components/ReasonField.vue'
+import RecallDialog from '@/components/RecallDialog.vue'
 import RecordName from '@/components/RecordName.vue'
 import RefreshLink from '@/components/RefreshLink.vue'
-import ShortCsid from '@/components/ShortCsid.vue'
 import TimeCell from '@/components/TimeCell.vue'
-import {PAGE_SIZES, actorOf, csidsOfText, isCsid, kindWord, shortPath} from '@/words'
+import {PAGE_SIZES, actorOf, short} from '@/words'
 import {useTableState} from '@/tableState'
 
 // The state as a tag, and the one action a recall allows in its own column at the right (D155).
@@ -475,26 +326,14 @@ const loading = ref(false)
 const error = ref('')
 
 const form = ref(false)
-const box = ref('')
-const file = ref<File | File[] | null>(null)
-const summary = ref<RecallSummary | null>(null)
-const reason = ref('')
+const note = ref<string | null>(null)
 const busy = ref(false)
 const formError = ref('')
-const broken = reactive<Record<string, boolean>>({})
-const full = ref(false)
-const fullRecord = ref<RecallRecord | null>(null)
 const ending = ref(false)
 const endMode = ref<'release' | 'cancel'>('release')
 const endOf = ref<Recall | null>(null)
 const endReason = ref('')
-let sent = ''
-// Each CSID the form cut out of a path or URL, and that path (without its host, query string or PDF link suffix).
-const cameFrom = reactive<Record<string, string>>({})
-const recallReason = ref<InstanceType<typeof ReasonField> | null>(null)
 const endReasonField = ref<InstanceType<typeof ReasonField> | null>(null)
-
-const toRecall = computed(() => (summary.value?.records || []).filter(r => !r.recalled))
 
 async function load() {
   loading.value = true
@@ -511,80 +350,23 @@ async function load() {
 watch(museum, load, {immediate: true})
 
 function openForm() {
-  recallReason.value?.reset()
-  for (const csid of Object.keys(cameFrom)) {
-    delete cameFrom[csid]
-  }
-  box.value = ''
-  file.value = null
-  summary.value = null
-  reason.value = ''
-  formError.value = ''
+  note.value = null
   form.value = true
 }
 
-// A pasted path or URL is cut down to its CSID at once, so the PDF link suffix (a visitor's email) never stays in the box.
-function pasted() {
-  setTimeout(() => { box.value = csidsOfText(box.value, museum.value, cameFrom) })
-}
-
-// Paths and URLs are cut down again before anything is sent: typed ones and a file's.
-async function textToSend(): Promise<string | null> {
-  const chosen = Array.isArray(file.value) ? file.value[0] : file.value
-  if (chosen) {
-    return csidsOfText(await chosen.text(), museum.value, cameFrom)
-  }
-  box.value = csidsOfText(box.value, museum.value, cameFrom)
-  const count = box.value.split(/[\s,]+/).filter(Boolean).length
-  const most = page.value?.max_in_box || 12
-  if (count > most) {
-    formError.value = `More than ${most} CSIDs: use a text file instead.`
-    return null
-  }
-  return box.value
-}
-
-async function summarize() {
-  formError.value = ''
-  const text = await textToSend()
-  if (text === null) {
-    return
-  }
-  if (!text.trim()) {
-    formError.value = 'Give at least one Media or Blob CSID.'
-    return
-  }
-  busy.value = true
-  try {
-    sent = text
-    summary.value = await api.recallSummary(museum.value, text)
-  } catch (e) {
-    formError.value = problem(e)
-  } finally {
-    busy.value = false
-  }
-}
-
-async function confirm() {
-  if (!recallReason.value?.check()) {
-    return
-  }
-  busy.value = true
-  formError.value = ''
-  try {
-    await api.recall(museum.value, sent, reason.value.trim())
-    form.value = false
-    await load()
-  } catch (e) {
-    formError.value = problem(e)
-  } finally {
-    busy.value = false
-  }
-}
-
-function openFull(record: RecallRecord) {
-  fullRecord.value = record
-  full.value = true
+// What the recall did, under the page's title until the admin leaves or recalls again (MON-118).
+function recalled(done: RecallDone) {
+  const n = done.recalled.length
+  const skipped = done.recalled_meanwhile
+  const left = done.not_found.length
+    + done.records.filter(r => r.recalled && !skipped.some(m => m.media_csid === r.media_csid)).length
+  const by = [...new Set(skipped.map(m => m.by || 'another admin'))].join(', ')
+  note.value = [
+    `Recalled ${n.toLocaleString('en-US')} Media record${n === 1 ? '' : 's'}.`,
+    skipped.length ? `${skipped.length} more you chose ${skipped.length === 1 ? 'was' : 'were'} recalled meanwhile by ${by}, so skipped (${skipped.map(m => short(m.media_csid)).join(', ')}).` : '',
+    left ? `${left} ${left === 1 ? 'entry you gave wasn\'t' : 'entries you gave weren\'t'} recalled.` : ''
+  ].filter(Boolean).join(' ')
+  void load()
 }
 
 function openEnd(recall: Recall, mode: 'release' | 'cancel') {
@@ -647,6 +429,7 @@ onActivated(() => {
   }
   shown = true
 })
+onDeactivated(() => { note.value = null })
 </script>
 
 <style scoped>
@@ -672,40 +455,5 @@ onActivated(() => {
 }
 .row-detail dt {
   color: rgba(var(--v-theme-on-surface), 0.6);
-}
-.mono {
-  font-family: monospace;
-}
-
-/* One size for every thumbnail, so the summary's rows line up whatever the files' shapes. */
-.thumbnail {
-  width: 96px;
-  height: 72px;
-  object-fit: cover;
-  border-radius: 4px;
-  display: block;
-}
-
-.full-image {
-  max-width: 100%;
-  display: block;
-}
-
-.preview-button {
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: zoom-in;
-}
-
-.preview-placeholder {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 96px;
-  height: 72px;
-  border: 1px solid rgba(0, 0, 0, 0.2);
-  text-align: center;
-  font-size: 0.8rem;
 }
 </style>

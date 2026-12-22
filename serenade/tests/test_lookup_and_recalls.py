@@ -19,11 +19,15 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from serenade.dataset import (
+    COMMA_NUMBER,
+    COMMA_NUMBER_MEDIA,
     CSPACE_CHANGES,
     MUSEUM,
     RESERVED_IMAGE,
     SHARED_CARD,
     SHARED_IMAGE,
+    SHARED_NUMBER,
+    SHARED_NUMBER_MEDIA,
     SIMULATOR_ONLY,
     unknown_csid,
 )
@@ -43,6 +47,7 @@ STORED = f"/local-cdn/{MUSEUM}/objects/"
 UNAVAILABLE = f"/unavailable/{MUSEUM}.svg"
 RECALL_REASON = "serenade T3: a test recall"
 CANCEL_REASON = "serenade T5: a test cancel"
+NUMBER_REASON = "serenade T159: recalled by number"
 NO_RECALLS = "No active recalls."
 GIVE_A_REASON = "Give a reason first."
 SIZES = ("original", "Thumbnail", "Small", "Medium", "FullHD", "OriginalJpeg")  # PAHMA's (museums/pahma.yaml)
@@ -203,14 +208,14 @@ def test_t74_previewing_a_recall_shows_what_serena_finds(driver: WebDriver, base
     simulator("POST", "/_fake/media", {"csid": SIMULATOR_ONLY, "kind": "image"})
     signed_in(driver, base_url)
     page = RecallsPage(driver, base_url)
-    page.preview(MUSEUM, f"{SHARED_IMAGE.blob}\n{SHARED_IMAGE.media}\n{SIMULATOR_ONLY}\nnot-a-csid!")
+    page.preview(MUSEUM, f"{SHARED_IMAGE.blob}\n{SHARED_IMAGE.media}\n{SIMULATOR_ONLY}\nno-such-number")
     assert page.count(page.SUMMARY_ROWS) == 2
-    shared = page.all_text_of(page.summary_row(SHARED_IMAGE.media))
-    assert "Serena" in shared and "CollectionSpace" not in shared
-    you_gave = shared.split("Serena", 1)[1]  # the last column, after "Found in"
-    assert SHARED_IMAGE.blob in you_gave and SHARED_IMAGE.media in you_gave
-    assert "CollectionSpace (not served today)" in page.text_of(page.summary_row(SIMULATOR_ONLY))
-    assert page.text_of(page.NOT_RECALLED) == "not-a-csid!: Not a CSID."
+    you_gave = page.wait_for(page.summary_row(SHARED_IMAGE.media)).find_elements(By.XPATH, "./td[2]//a")
+    assert [str(a.get_attribute("href")).split("q=")[1] for a in you_gave] == [SHARED_IMAGE.blob, SHARED_IMAGE.media]
+    assert page.count(page.summary_row(SIMULATOR_ONLY)) == 1
+    lines = [line.text for line in driver.find_elements(*page.NOT_RECALLED_LINES)]
+    assert lines == ["no-such-number Not found: no Media record has this identification number. Letters must be in the "
+                     "same case as in CollectionSpace."]
     page.wait_for_picture(page.THUMBNAILS)
     page.close_form()
     assert NO_RECALLS in page.text_of(page.ACTIVE)
@@ -229,7 +234,7 @@ def test_t75_paths_and_urls_in_the_recall_form(driver: WebDriver, base_url: str)
     page.add_text(page.CSIDS, "\n" + cinefiles)
     page.click(page.PREVIEW)
     row = page.wait_for(page.summary_row(SHARED_IMAGE.media))
-    assert row.find_elements(By.XPATH, f".//span[@title='{SHARED_IMAGE.path()}']"), "You gave doesn't show the path"
+    assert row.find_elements(By.XPATH, f".//*[@title='{SHARED_IMAGE.path()}']"), "You gave doesn't show the path"
     assert "That's a Cinefiles path; you're recalling PAHMA's files." in page.text_of(page.NOT_RECALLED)
     page.click(page.CHANGE)
     kept = page.value_of(page.CSIDS)
@@ -246,7 +251,7 @@ def test_t76_more_than_12_csids_and_a_text_file(driver: WebDriver, base_url: str
     page.open_form(MUSEUM)
     page.type(page.CSIDS, csids)
     page.click(page.PREVIEW)
-    assert page.text_of(page.FORM_ERROR) == "More than 12 CSIDs: use a text file instead."
+    assert page.text_of(page.FORM_ERROR) == "More than 12 Media records: use a text file instead."
     listed = tmp_path / "csids.txt"  # synthetic CSIDs only
     listed.write_text(csids + "\n")
     page.choose_file(page.FILE, str(listed))
@@ -299,9 +304,9 @@ def test_t78_an_already_recalled_record_in_the_preview(driver: WebDriver, base_u
     signed_in(driver, base_url)
     page = RecallsPage(driver, base_url)
     page.preview(MUSEUM, RESERVED_IMAGE.media)
-    row = page.wait_for(page.summary_row(RESERVED_IMAGE.media))
-    assert "already recalled" in row.text
-    assert "text-disabled" in str(row.get_attribute("class")), "the recalled record isn't greyed"
+    line = page.wait_for(page.NOT_RECALLED_LINES).text
+    assert RESERVED_IMAGE.media in line and "Already recalled." in line
+    assert page.count(page.SUMMARY_ROWS) == 0
     assert page.count(page.CONFIRM) == 0
     page.close_form()
 
@@ -384,6 +389,47 @@ def test_t5_cancelling_the_recall_serves_it_again(driver: WebDriver, base_url: s
     row = page.wait_for(page.row_with("ended-recalls", CANCEL_REASON)).text
     assert "Cancelled" in row
     eventually(lambda: served(RESERVED_IMAGE.path()))
+
+
+@pytest.mark.after("test_t5_cancelling_the_recall_serves_it_again")
+def test_t159_recalling_by_identification_number(driver: WebDriver, base_url: str) -> None:
+    """Checklist section 103, steps 2, 3, 6 and 7. Adds Media records to the simulator that no other test uses,
+    recalls two of them, then cancels both."""
+    for csid, number in [*((m, SHARED_NUMBER) for m in SHARED_NUMBER_MEDIA), (COMMA_NUMBER_MEDIA, COMMA_NUMBER)]:
+        simulator("POST", "/_fake/media", {"csid": csid, "kind": "image", "blob": csid.replace("1a2b3c4d", "2b3c4d5e"),
+                                           "identification": number})
+    signed_in(driver, base_url)
+    page = RecallsPage(driver, base_url)
+    page.preview(MUSEUM, f"{SHARED_NUMBER}\n{COMMA_NUMBER}\n1-99999\nsomeone@example.edu")
+    assert COMMA_NUMBER in page.text_of(page.summary_row(COMMA_NUMBER_MEDIA))
+    assert "4 Media records have the identification number" in page.text_of(page.CHOICE)
+    assert page.text_of(page.UNDECIDED) == f"Nothing chosen for 1 number: {SHARED_NUMBER}"
+    page.click(page.CHOOSE_ALL)
+    page.wait_for_count(page.SUMMARY_ROWS, 5)
+    page.click(page.CHOOSE_NONE)
+    page.wait_for_count(page.SUMMARY_ROWS, 1)
+    page.click(page.SHOW_ALL)
+    page.click(page.pick(SHARED_NUMBER_MEDIA[3]))
+    page.wait_for_count(page.SUMMARY_ROWS, 2)
+    # The record changes its number in CollectionSpace: nothing is recalled, and the preview is a new one.
+    simulator("POST", "/_fake/media", {"csid": SHARED_NUMBER_MEDIA[0][:-1] + "9", "kind": "image", "identification":
+                                       SHARED_NUMBER, "blob": unknown_csid(159)})
+    page.type(page.REASON, NUMBER_REASON)
+    page.click(page.CONFIRM)
+    page.wait_for_text(page.PROBLEM, f"{SHARED_NUMBER} now has 5 Media records")
+    assert page.value_of(page.REASON) == NUMBER_REASON
+    assert page.count(page.SUMMARY_ROWS) == 2  # the choice is kept
+    page.click(page.CONFIRM)
+    page.wait_for_text(page.NOTE, "Recalled 2 Media records. 2 entries you gave weren't recalled.")
+    page.wait_for_count(page.row_with("active-recalls", NUMBER_REASON), 2)
+    audit = AuditLogPage(driver, base_url)
+    audit.open_page(MUSEUM)
+    rest = audit.wait_for(audit.entry("recall not recalled", NUMBER_REASON)).text
+    assert "1-99999: not found" in rest and "An entry that looks like an email address: not searched" in rest
+    assert "someone" not in rest
+    for left in (1, 0):
+        page.cancel(MUSEUM, NUMBER_REASON, CANCEL_REASON)
+        page.wait_for_count(page.row_with("active-recalls", NUMBER_REASON), left)
 
 
 @pytest.fixture(scope="class")

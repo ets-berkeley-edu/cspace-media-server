@@ -6019,3 +6019,94 @@ local stack only.
   widening the time column was what made the table scroll; fixed, and seen to come and go with the width.)
 - [ ] **9. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 7 on its pages for PAHMA (not step 8: no recall on
   QA for this). Expected: the same, with QA's own requests and alerts.
+
+## 103. Recalling by identification number, locally, then on ucb-qa (15 minutes locally, before merging the pull request; 10 minutes on ucb-qa, after the next deploy; MON-118)
+
+What it checks: the recall form takes Media records' identification numbers as well as CSIDs and paths; when several
+records have a number, you choose which to recall; what isn't recalled is listed with its reason, and recorded in the
+Audit log; and nothing is recalled if CollectionSpace changed after the preview. The unit and Selenium tests (T159)
+check the same with made-up data. Steps 1 to 7 are on your local stack only. (December 22, 2026: Claude tried steps
+2, 3, 6 and 7 in a browser on the test stack, on MON-118's code before it was committed, and parts of 4 and 5: as
+expected. Then steps
+2 to 5 on Richard's local stack, with the mouse: as expected; the CSID links were checked in Chrome, since the Claude
+app's side pane opened one in its own tab instead of a new one. Richard did step 6, and Claude finished step 7. The
+Audit log's wording was changed after step 6, at Richard's request, so that recall's entry has the earlier words for the
+email address; the new ones were checked by the unit and Selenium tests.)
+
+- [x] **1. Start your local stack, and give the simulator records that share a number.** From the repository's root, on
+  the pull request's branch:
+
+  ```bash
+  cd /Users/remillet/dev/src/rtl/cspace-media-server
+  ```
+
+  ```bash
+  ./serena up
+  ```
+
+  This adds eight synthetic Media records with the number `9-31207`, and one whose number names two objects:
+
+  ```bash
+  for n in 1 2 3 4 5 6 7 8; do curl -s -o /dev/null -w "%{http_code}\n" -H 'content-type: application/json' -d "{\"csid\": \"7a2b3c4d-0000-4000-8000-00000008000$n\", \"kind\": \"image\", \"blob\": \"7b2b3c4d-0000-4000-8000-00000008000$n\", \"identification\": \"9-31207\"}" http://localhost:8380/_fake/media; done
+  ```
+
+  ```bash
+  curl -s -o /dev/null -w "%{http_code}\n" -H 'content-type: application/json' -d '{"csid": "7a2b3c4d-0000-4000-8000-000000080010", "kind": "image", "blob": "7b2b3c4d-0000-4000-8000-000000080010", "identification": "4-8121, 4-8122"}' http://localhost:8380/_fake/media
+  ```
+
+  Expected: nine lines, each `200`. The simulator forgets them at `./serena down`.
+- [x] **2. Preview a mixed list.** Open http://localhost:5373/admin/, sign in to PAHMA (the simulator's `admin`), then
+  **Recalls**, **Recall…**, and paste:
+
+  ```
+  9-31207
+  4-8121, 4-8122
+  1-99999
+  someone@example.edu
+  7a2b3c4d-0000-4000-8000-000000080005
+  ```
+
+  Choose **Preview recall**. Expected, from the top: a red table, "2 entries won't be recalled", with `1-99999` ("Not
+  found: no Media record has this identification number.") and the email address ("Looks like an email address: not
+  searched."); a box, "8 Media records have the identification number 9-31207", showing three of them; then "2 Media
+  records to recall", with `4-8121, 4-8122` as one entry, and the record given by its CSID, whose Identification
+  number says `9-31207 (8)`. Beside the buttons: "Nothing chosen for 1 number: 9-31207".
+- [x] **3. Choose all, some or none.** In the box, click **All**. Expected: "7 of 7 chosen" (the record given by its CSID
+  says "already in the list below, by its CSID" and can't be chosen), "Show 5 more" has "of them chosen" beside it, and
+  the list says "9 Media records to recall". Click **None**. Expected: 2 again. Click the arrow beside the box's
+  heading, then tick two records. Expected: all eight show; the list says "4 Media records to recall", and scrolls to
+  each one you tick.
+- [x] **4. The list's handles and headings.** Drag the double arrow above the list up, then down. Expected: it grows to
+  at most half the dialog, and never shows fewer than three and a half records; the reason and the buttons stay in sight.
+  Press Tab to the double arrow, then **End** and **Home**: tallest, shortest. Drag the double arrow in the **You
+  gave** heading: the column widens to its longest entry, no further. Click **Media CSID** three times. Expected:
+  ascending, descending, then the order of your list.
+- [x] **5. Links and pictures.** Click a Media CSID, in the box or in the list. Expected: Media look up opens in a new
+  tab, for that CSID; the dialog is as you left it in the first tab. Click a thumbnail, then **Close**. Expected: the
+  full size opens, then the preview is back with your choices, the box still open. Click **Change the list**.
+  Expected: your entries are still there; **Preview recall** brings back the preview with your choices.
+- [x] **6. CollectionSpace changes after the preview.** Leave the dialog open with two records ticked, type a reason,
+  and add a ninth record with the number:
+
+  ```bash
+  curl -s -o /dev/null -w "%{http_code}\n" -H 'content-type: application/json' -d '{"csid": "7a2b3c4d-0000-4000-8000-000000080009", "kind": "image", "blob": "7b2b3c4d-0000-4000-8000-000000080009", "identification": "9-31207"}' http://localhost:8380/_fake/media
+  ```
+
+  Click **Recall 4 Media records**. Expected: nothing is recalled; a red message says "CollectionSpace changed since
+  your preview: 9-31207 now has 9 Media records. Check your choices, then recall again."; the box has nine records;
+  your two choices and the reason are still there. Click **Recall 4 Media records** again. Expected: the dialog closes,
+  and Recalls says "Recalled 4 Media records. 2 entries you gave weren't recalled.", with a link to the Audit log.
+- [x] **7. The Audit log.** Follow the link. Expected: a **recall** for each of the four, the two you ticked saying
+  "Identification number: 9-31207 (given by the admin; 9 records have it, 2 chosen)"; and one **recall
+  not recalled**, "2 entries", with "1-99999: not found" and "An entry that looks like an email
+  address: not searched, and not kept in this log", each on its own line (never the address itself), and "With the
+  recall of" 4 Media records. Then, on Recalls, cancel the four recalls.
+- [ ] **8. ucb-qa, the preview only.** After the next deploy to `ucb-qa`, sign in to PAHMA there and open **Recall…**.
+  Preview `4-8454, 4-9029` (one record, naming two objects). Expected: one record to recall, that number whole. Then
+  preview a number that 2 to 50 records share, and one that more than 50 share (from the counts you made on December
+  21, 2026). Expected: a box with that many records, their titles, kinds and thumbnails, within a few seconds; and
+  "… Media records have this identification number: too many to choose from here (at most 50)." under "Not recalled".
+  Choose **Cancel** each time: nothing is recalled.
+- [ ] **9. ucb-qa, one recall.** Still in `ucb-qa`, never in production: recall one record of a shared number, with the
+  reason "MON-118 test", then cancel the recall. Expected: only the record you ticked is on Recalls; its audit entry
+  says how many records have the number, and that 1 was chosen; and an alert names the number.

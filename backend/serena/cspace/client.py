@@ -12,6 +12,10 @@ servability table doesn't know, and to show a thumbnail of a file Serena hasn't 
     GET /cspace-services/media/<csid>                                              a Media record, with its blobCsid
     GET /cspace-services/blobs/<csid>                                              whether a Blob exists
     GET /cspace-services/media?as=media_common:blobCsid="<csid>"                   the Media record of a Blob
+    GET /cspace-services/media?as=media_common:identificationNumber="<number>"     the Media records with a number
+
+The last (MON-118) finds which records an admin means, never what is served. The number is what an admin typed, so it's
+never logged and never in an error's text.
 
 For a museum's placeholder image only, when an admin chose a Blob as its source (D330): a Blob may have no Media record
 to go through, as PAHMA's placeholder has none.
@@ -147,6 +151,31 @@ class MediaRecord:
     identification_number: str | None = None  # media_common's identificationNumber: the page's heading (D153)
 
 
+@dataclass(frozen=True)
+class ListedMedia:
+    """A Media record as a search lists it. `updated_at` and `title` may be missing."""
+
+    csid: str
+    blob_csid: str | None = None
+    title: str | None = None
+    updated_at: str | None = None
+    deleted: bool = False
+
+
+@dataclass(frozen=True)
+class NumberSearch:
+    """The Media records with an identification number: how many there are, and the first of them."""
+
+    total: int
+    records: tuple[ListedMedia, ...]
+
+
+# The most simultaneous calls the recall form makes to one museum's CollectionSpace, within the client's own cap, so a
+# big recall never holds back a visitor's image (MON-118).
+ADMIN_CONCURRENCY = 2
+# How long a search by number waits for each answer: PAHMA QA's took 0.2 to 1.2 seconds (December 21, 2026).
+SEARCH_TIMEOUT = 15.0
+
 Credentials = Callable[[], tuple[str, str]]
 
 
@@ -158,15 +187,21 @@ class CSpaceClient:
         self.credentials = credentials
         self.http = http
         self.slots = threading.BoundedSemaphore(concurrency)
+        self.admin_slots = threading.BoundedSemaphore(ADMIN_CONCURRENCY)  # taken before a slot, never after
         self.retries = retries
         self.sleep = sleep
 
-    def _send(self, path: str, *, stream: bool) -> httpx.Response:
-        """GET, retrying transient failures with backoff. The caller holds a slot."""
+    def _send(self, path: str, *, stream: bool, shown: str | None = None, timeout: float | None = None,
+              retries: int | None = None) -> httpx.Response:
+        """GET, retrying transient failures with backoff. The caller holds a slot. `shown`: the path as logs and errors
+        name it, when it holds something an admin typed."""
+        shown = shown or path
+        retries = self.retries if retries is None else retries
         username, password = self.credentials()
         auth = httpx.BasicAuth(username, password)
-        request = self.http.build_request("GET", self.base + path, headers={"User-Agent": "serena"})
-        for attempt in range(self.retries + 1):
+        options: dict[str, Any] = {} if timeout is None else {"timeout": timeout}
+        request = self.http.build_request("GET", self.base + path, headers={"User-Agent": "serena"}, **options)
+        for attempt in range(retries + 1):
             try:
                 response = self.http.send(request, auth=auth, stream=stream)
             except httpx.TransportError as error:  # no connection, a timeout, a dropped connection
@@ -176,11 +211,11 @@ class CSpaceClient:
                     return response
                 failure = str(response.status_code)
                 response.close()
-            if attempt < self.retries:
+            if attempt < retries:
                 self.sleep(0.5 * 2 ** attempt)
-        log.warning("CollectionSpace unavailable", extra={"museum": self.tenant, "path": path, "failure": failure,
-                                                          "attempts": self.retries + 1})
-        raise CSpaceUnavailable(f"GET {path}: {failure} after {self.retries + 1} attempts")
+        log.warning("CollectionSpace unavailable", extra={"museum": self.tenant, "path": shown, "failure": failure,
+                                                          "attempts": retries + 1})
+        raise CSpaceUnavailable(f"GET {shown}: {failure} after {retries + 1} attempts")
 
     def media_state(self, media_csid: str) -> MediaState:
         """The light check (design: The steps, step 4): whether the Media record exists and isn't soft-deleted.
@@ -224,13 +259,14 @@ class CSpaceClient:
         deleted = any("deleted" in state.lower() for state in states)
         return (MediaState.DELETED if deleted else MediaState.EXISTS), blob or None
 
-    def media_record(self, media_csid: str, fields: Iterable[tuple[str, str, str]] = ()) -> MediaRecord:
+    def media_record(self, media_csid: str, fields: Iterable[tuple[str, str, str]] = (), *,
+                     timeout: float | None = None, retries: int | None = None) -> MediaRecord:
         """For Media look up: the Media record's state, Blob, last change and the given fields, each (part, field,
         label). A field with several values (a repeating field) shows them joined; a vocabulary term shows its
         display name."""
         path = f"/media/{media_csid}"
         with self.slots:
-            response = self._send(path, stream=False)
+            response = self._send(path, stream=False, timeout=timeout, retries=retries)
         if response.status_code == 404:
             return MediaRecord(MediaState.GONE)
         if response.status_code != 200:
@@ -278,6 +314,35 @@ class CSpaceClient:
                 if csid:
                     return csid
         return None
+
+    def media_with_number(self, number: str, *, most: int, live_only: bool = False, timeout: float = SEARCH_TIMEOUT,
+                          retries: int | None = None) -> NumberSearch:
+        """The Media records whose identification number is exactly this one (case-sensitive), at most `most` of them,
+        and how many there are in all. Soft-deleted ones are included, marked, unless `live_only`. The caller has
+        refused a number with a double quotation mark or a backslash, which would change what the search looks for."""
+        if '"' in number or "\\" in number:
+            raise ValueError("a number that can't be searched for")
+        shown = "/media (search by identificationNumber)"
+        query = quote(f'media_common:identificationNumber="{number}"', safe="")
+        path = f"/media?as={query}&pgSz={most}" + ("&wf_deleted=false" if live_only else "")
+        with self.slots:
+            response = self._send(path, stream=False, shown=shown, timeout=timeout, retries=retries)
+        if response.status_code != 200:
+            raise CSpaceError(f"GET {shown} returned {response.status_code}", response.status_code)
+        root = _xml(response.content, shown)
+        total = next((el.text.strip() for el in root.iter() if _local(el.tag) == "totalItems" and el.text), "")
+        if not total.isdigit():
+            raise CSpaceError(f"GET {shown}: the answer isn't a list")
+        found = []
+        for item in root.iter():
+            if _local(item.tag) != "list-item":
+                continue
+            fields = {_local(el.tag): el.text.strip() for el in item if el.text and el.text.strip()}
+            if "csid" in fields:
+                found.append(ListedMedia(fields["csid"], fields.get("blobCsid"), fields.get("title"),
+                                         fields.get("updatedAt"),
+                                         "deleted" in fields.get("workflowState", "").lower()))
+        return NumberSearch(int(total), tuple(found[:most]))
 
     @contextmanager
     def fetch(self, media_csid: str, derivative: str | None) -> Iterator[Fetched]:

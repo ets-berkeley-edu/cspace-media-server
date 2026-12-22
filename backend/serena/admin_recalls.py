@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import cache_index, recalls
@@ -61,12 +61,25 @@ MediaCsid = Annotated[str, Path(pattern=rf"^{CSID_PATTERN.pattern}$")]
 
 
 class Csids(BaseModel):
-    # Up to 1,000 CSIDs, paths or URLs (Richard, October 14, 2026), with separators.
+    # Up to 1,000 identification numbers, CSIDs, paths or URLs, with separators.
     text: str = Field(max_length=400_000)
+
+
+Listed = Annotated[str, Field(pattern=rf"^{CSID_PATTERN.pattern}$")]
+
+
+class NumberBody(BaseModel):
+    """For a number that found records: the Media CSIDs the preview showed, and those the admin chose (MON-118)."""
+    number: str = Field(min_length=1, max_length=recalls.NUMBER_MAX)
+    shown: list[Listed] = Field(max_length=1000)
+    chosen: list[Listed] = Field(max_length=1000)
 
 
 class RecallBody(Csids):
     reason: str = Field(min_length=1, max_length=500)
+    numbers: list[NumberBody] = Field(default=[], max_length=recalls.MAX_NUMBERS_GIVEN)
+    # The Media records the page says it will recall, so one recalled meanwhile can be named.
+    to_recall: list[Listed] = Field(default=[], max_length=recalls.MAX_NUMBERS_GIVEN * recalls.MAX_SHARED * 2)
 
 
 class Reason(BaseModel):
@@ -79,12 +92,12 @@ def _clean(reason: str) -> str:
 
 def _parse(text: str) -> list[str]:
     try:
-        csids = recalls.parse(text)
+        entries = recalls.parse(text)
     except ValueError as error:
-        raise HTTPException(422, f"{str(error)[0].upper()}{str(error)[1:]}: send the rest separately.") from error
-    if not csids:
-        raise HTTPException(422, "Give at least one Media or Blob CSID.")
-    return csids
+        raise HTTPException(422, f"{str(error)[0].upper()}{str(error)[1:]}.") from error
+    if not entries:
+        raise HTTPException(422, "Give at least one identification number, CSID, path or URL.")
+    return entries
 
 
 def _recall_json(t: Recall) -> dict[str, Any]:
@@ -106,26 +119,34 @@ def create_router() -> APIRouter:
                  for e in t.audit.since(session.tenant, t.clock() - timedelta(days=DAYS_SHOWN))
                  if e.action in (Action.RECALL_ENDED, Action.RECALL_RELEASE, Action.RECALL_CANCEL)]
         return {"days": DAYS_SHOWN, "active": [_recall_json(x) for x in t.store.recalls(session.tenant)],
-                "ended": ended, "max_in_box": recalls.MAX_IN_BOX, "max_in_file": recalls.MAX_IN_FILE}
+                "ended": ended, "max_numbers": recalls.MAX_NUMBERS_GIVEN,
+                "max_in_box": recalls.MAX_IN_BOX, "max_in_file": recalls.MAX_IN_FILE}
 
     @router.post("/recalls/summary", dependencies=[Depends(changes)])
     def summary(request: Request, session: SignedIn, t: Recalls_, body: Csids) -> dict[str, Any]:
-        """What a recall of these CSIDs would recall; nothing changes (D116, D117)."""
+        """What a recall of these entries would recall; nothing changes (D116, D117)."""
         museum = museum_of(request, session.tenant)
-        return recalls.identify(museum, _parse(body.text), t.store, t.cspace,
-                                 services(request).museums).json()
+        found = recalls.identify(museum, _parse(body.text), t.store, t.cspace, services(request).museums)
+        recalls.add_numbers(museum.key, found, t.cspace)
+        return found.json()
 
-    @router.post("/recalls", dependencies=[Depends(changes)])
-    def recall(request: Request, session: SignedIn, t: Recalls_, body: RecallBody) -> dict[str, Any]:
-        """Takes down the Media records the CSIDs name, finding them again rather than trusting the page (D118)."""
+    @router.post("/recalls", dependencies=[Depends(changes)], response_model=None)
+    def recall(request: Request, session: SignedIn, t: Recalls_, body: RecallBody) -> dict[str, Any] | JSONResponse:
+        """Takes down the Media records the entries name, finding them again rather than trusting the page (D118). 409
+        with a new summary when a number's records in CollectionSpace aren't those the preview showed (MON-118)."""
         museum = museum_of(request, session.tenant)
-        found = recalls.identify(museum, _parse(body.text), t.store, t.cspace,
-                                 services(request).museums)
-        numbers = recalls.identification_numbers(museum.key, [r.media_csid for r in found.records if not r.recalled],
-                                                 t.cspace)
-        done = recalls.recall(museum, found, _clean(body.reason), session.user, t.store, t.audit, t.alerts,
-                                   t.clock, numbers)
-        return {**found.json(), "recalled": done}
+        given = [recalls.NumberChosen(n.number, n.shown, n.chosen) for n in body.numbers]
+        try:
+            confirmed = recalls.confirm(museum, _parse(body.text), given, t.store, t.cspace, services(request).museums)
+        except recalls.OutOfStep as error:
+            raise HTTPException(422, "The records chosen don't match the list. Nothing was recalled: preview the "
+                                     "recall again.") from error
+        except recalls.Changed as changed:
+            return JSONResponse({"detail": changed.message, "summary": changed.summary.json()}, 409)
+        recalls.add_numbers(museum.key, confirmed.summary, t.cspace, count=False)
+        done = recalls.recall(museum, confirmed, _clean(body.reason), session.user, t.store, t.audit, t.alerts, t.clock,
+                              body.to_recall)
+        return {**confirmed.summary.json(), "recalled": done.recalled, "recalled_meanwhile": done.recalled_meanwhile}
 
     @router.post("/recalls/{media_csid}/cancel", dependencies=[Depends(changes)])
     def cancel(request: Request, session: SignedIn, t: Recalls_, media_csid: MediaCsid,
@@ -184,7 +205,7 @@ def create_router() -> APIRouter:
                 obj = t.s3.get_object(Bucket=t.buckets[museum.key], Key=entry.key)
                 return StreamingResponse(obj["Body"].iter_chunks(), media_type=entry.content_type,
                                          headers=PREVIEW_HEADERS)
-        return _from_collectionspace(t.cspace, museum.key, media_csid, derivative, limit)
+        return _from_collectionspace(t.cspace, museum.key, media_csid, derivative, limit, few=size == "thumbnail")
 
     @router.get("/blobs/{blob_csid}/preview")
     def blob_preview(request: Request, session: SignedIn, t: Recalls_, blob_csid: MediaCsid,
@@ -268,14 +289,17 @@ def _not_previewable(content_type: str) -> str:
 
 
 def _from_collectionspace(cspace: CSpaceClients | None, tenant: str, csid: str, derivative: str | None,
-                          limit: int, by_blob: bool = False) -> Response:
-    """`csid`: a Media CSID, or with `by_blob` the Blob CSID chosen for the placeholder image (D330)."""
+                          limit: int, by_blob: bool = False, few: bool = False) -> Response:
+    """`csid`: a Media CSID, or with `by_blob` the Blob CSID chosen for the placeholder image (D330). `few`: one of the
+    recall form's many thumbnails, within its few simultaneous calls (MON-118)."""
     if cspace is None:
         raise HTTPException(404, "Nothing to show: Serena has no cached copy, and CollectionSpace isn't "
                                  "configured here.")
     stack = contextlib.ExitStack()
     try:
         client = cspace.get(tenant)
+        if few:
+            stack.enter_context(client.admin_slots)
         fetched = stack.enter_context(client.fetch_blob(csid, derivative) if by_blob
                                       else client.fetch(csid, derivative))
     except Exception as error:

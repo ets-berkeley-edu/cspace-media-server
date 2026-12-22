@@ -10,16 +10,24 @@ class RecallsPage(Page):
     RECALL = by_id("recall")
     ACTIVE = by_id("active-recalls")
     ENDED = by_id("ended-recalls")
-    # The recall form: CSIDs, paths or URLs in the box or a text file, then the preview (the summary).
+    NOTE = by_id("recall-note")  # what the recall did, after it
+    # The recall form: identification numbers, CSIDs, paths or URLs in the box or a text file, then the preview.
     CSIDS = by_id("recall-csids")
     FILE = by_id("recall-file")
     PREVIEW = by_id("recall-summarize")
     FORM_ERROR = (By.XPATH, f"{DIALOG}//div[contains(@class, 'v-alert')]")
     SUMMARY = by_id("recall-summary")
-    SUMMARY_ROWS = (By.XPATH, "//*[@id='recall-summary']//tbody/tr")
+    SUMMARY_ROWS = (By.XPATH, "//*[@id='recall-summary']//tbody/tr[@data-row]")
     THUMBNAILS = (By.XPATH, "//*[@id='recall-summary']//img[contains(@class, 'thumbnail')]")
     NOT_RECALLED = by_id("recall-not-found")
-    NOT_RECALLED_LINES = (By.XPATH, "//*[@id='recall-not-found']/li")
+    NOT_RECALLED_LINES = (By.XPATH, "//*[@id='recall-not-found']//tbody/tr")
+    # A number several Media records have: its box, to choose among them (MON-118).
+    CHOICE = (By.XPATH, "//fieldset[contains(@class, 'choice')]")
+    CHOOSE_ALL = (By.XPATH, "//button[contains(@class, 'choose-all')]")
+    CHOOSE_NONE = (By.XPATH, "//button[contains(@class, 'choose-none')]")
+    SHOW_ALL = (By.XPATH, "//button[contains(@class, 'disclose')]")
+    UNDECIDED = by_id("recall-undecided")
+    PROBLEM = by_id("recall-problem")  # over the preview: CollectionSpace changed, say
     CHANGE = by_id("recall-change")
     REASON = by_id("recall-reason")
     REASON_MESSAGES = messages_of("recall-reason")
@@ -49,8 +57,13 @@ class RecallsPage(Page):
 
     @staticmethod
     def summary_row(text: str) -> Locator:
-        """A row of the preview holding the text (a whole CSID counts, though the row shows it shortened)."""
-        return (By.XPATH, f"//*[@id='recall-summary']//tbody/tr[contains(., '{text}')]")
+        """A row of the preview holding the text, or for the whole Media CSID, though the row shows it shortened."""
+        return (By.XPATH, f"//*[@id='recall-summary']//tbody/tr[@data-row='{text}' or contains(., '{text}')]")
+
+    @staticmethod
+    def pick(csid: str) -> Locator:
+        """A shared number's record's checkbox."""
+        return (By.XPATH, f"//input[@aria-label='Recall {csid}']")
 
     @staticmethod
     def view_file(what: str, csid: str) -> Locator:
