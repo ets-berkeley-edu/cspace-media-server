@@ -2,6 +2,7 @@ import gzip
 import io
 
 import pytest
+from csids import csid
 
 from serena import museum
 from serena import servable_list_check as checking
@@ -16,11 +17,11 @@ def gz(text: str | bytes) -> io.BytesIO:
 
 
 def rows(n: int, kind: str = "image") -> str:
-    return "".join(f"blob-{i}\tmedia-{i}\t{kind}\tpublic\n" for i in range(n))
+    return "".join(f"{csid(f'blob-{i}')}\t{csid(f'media-{i}')}\t{kind}\tpublic\n" for i in range(n))
 
 
 def previous(n: int) -> dict[str, Row]:
-    return {f"blob-{i}": Row(f"media-{i}", "image", "public") for i in range(n)}
+    return {csid(f"blob-{i}"): Row(csid(f"media-{i}"), "image", "public") for i in range(n)}
 
 
 def test_a_good_file_passes() -> None:
@@ -65,13 +66,15 @@ def test_problems_name_lines_and_fields_never_values() -> None:
 
 
 def test_only_the_first_20_problems_are_listed_but_all_are_counted() -> None:
-    body = HEADER + "\n" + "".join(f"b{i}\tm{i}\tmovie\tpublic\n" for i in range(50))
+    body = HEADER + "\n" + "".join(f"{csid(f'b{i}')}\t{csid(f'm{i}')}\tmovie\tpublic\n" for i in range(50))
     result = checking.check(UCJEPS, gz(body), None, 5)
     assert (result.error_count, len(result.errors)) == (50, 20)
 
 
 def test_restricted_and_audio_rows_are_allowed() -> None:
-    body = HEADER + "\nb1\tm1\tpdf\trestricted\nb2\tm2\taudio\tpublic\nb3\tm3\t3D\tpublic\nb4\tm4\tcard\tpublic\n"
+    kinds = [("pdf", "restricted"), ("audio", "public"), ("3D", "public"), ("card", "public")]
+    body = HEADER + "\n" + "".join(f"{csid(f'b{i}')}\t{csid(f'm{i}')}\t{kind}\t{access}\n"
+                                  for i, (kind, access) in enumerate(kinds))
     assert checking.check(UCJEPS, gz(body), None, 5).passed
 
 
@@ -83,7 +86,7 @@ def test_the_placeholder_image_may_have_no_media_csid() -> None:
 
 
 def test_warnings() -> None:
-    body = HEADER + "\nb1\tshared\timage\tpublic\nb2\tshared\timage\tpublic\n"
+    body = HEADER + f"\n{csid('b1')}\t{csid('shared')}\timage\tpublic\n{csid('b2')}\t{csid('shared')}\timage\tpublic\n"
     result = checking.check(PAHMA, gz(body), None, 5)
     assert result.passed  # warnings don't fail it
     assert "the museum's placeholder image isn't listed" in result.warnings
@@ -111,6 +114,7 @@ def test_the_threshold_is_a_share_of_the_last_updated_rows() -> None:
 
 
 def test_changed_rows_count() -> None:
-    body = HEADER + "\n" + rows(98) + "blob-98\tother\timage\tpublic\nblob-99\tmedia-99\tcard\tpublic\n"
+    body = (HEADER + "\n" + rows(98) + f"{csid('blob-98')}\t{csid('other')}\timage\tpublic\n"
+            + f"{csid('blob-99')}\t{csid('media-99')}\tcard\tpublic\n")
     result = checking.check(UCJEPS, gz(body), previous(100), 5)
     assert (result.added, result.removed, result.changed) == (0, 0, 2)

@@ -454,19 +454,22 @@ def local_app(store: Store, s3: Any, secretsmanager: Any, log_file: Path) -> Ite
     logs.configure("INFO")  # close the file
 
 
+UNLISTED = "ffffffff-ffff-4fff-8fff"  # synthetic, in no ETL list
+
+
 def test_requests_reach_the_page(local_app: Any, store: Store, log_file: Path) -> None:
     add_blob(store, "pahma", BLOB, MEDIA)
     cache(store, "pahma", "Medium")
     client = TestClient(local_app, base_url="http://testserver", follow_redirects=False)
     assert isinstance(local_app.state.requests_log.reader, requests_log.FileReader)
     client.get(f"/pahma/imageserver/blobs/{BLOB}/derivatives/Medium/content?uid=12345&sig=abc")
-    client.get("/pahma/imageserver/blobs/not-a-csid/content")  # unserved
+    client.get(f"/pahma/imageserver/blobs/{UNLISTED}/content")  # unserved: a CSID not in the list
     sign_in(client)
     answer = client.get(URL)
     assert answer.status_code == 200, answer.text
     lines = answer.json()["lines"]
     assert [(ln["outcome"], ln["path"], ln["kind"], ln["cache"], ln["signed"], ln["reason"]) for ln in lines] == [
-        ("unserved", "/pahma/imageserver/blobs/not-a-csid/content", "", "", False, "not_listed"),
+        ("unserved", f"/pahma/imageserver/blobs/{UNLISTED}/content", "", "", False, "not_listed"),
         ("served", f"/pahma/imageserver/blobs/{BLOB}/derivatives/Medium/content", "image", "hit", False, ""),
     ]
     assert answer.json()["served_by_size"] == [{"size": "Medium", "requests": 1}]  # the "served" line has its size
