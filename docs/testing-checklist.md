@@ -5940,12 +5940,14 @@ team would get an alert, so steps 3 and 4 matter.
 
 Locally, from the repository's root:
 
-- [ ] **1. A daily refresh still passes.** Run `./serena up`, then `./serena smoke`. Expect it to end as it always
-  does, with the image served. (The fake ETL lists the simulator's CSIDs, which have the 23-character form.)
-- [ ] **2. An identification number isn't read as a CSID.** In the admin app at http://localhost:8300, signed in to
-  PAHMA, open Media look up and look up `SERENA-TEST-045`. Expect "That isn't a CSID, a URL or a path." (before, it was
+- [x] **1. A daily refresh still passes.** Run `./serena up`, then `./serena smoke`. Expect it to end as it always
+  does, with the image served. (The fake ETL lists the simulator's CSIDs, which have the 23-character form.) (December 21, 2026, by Claude, build
+  `a225ab1`: "Smoke test passed", the refresh updated and the image fetched, stored and served.)
+- [x] **2. An identification number isn't read as a CSID.** In the admin app at http://localhost:5373/admin/, signed
+  in to PAHMA, open Media look up and look up `SERENA-TEST-045`. Expect "That isn't a CSID, a URL or a path." (before, it was
   looked up as a CSID and said "Not served: not in the ETL list"). Then open Recalls, click "Recall…", type `cow` on
-  its own line and click "Preview recall". Expect "Not recalled: cow: Not a CSID." Click Cancel.
+  its own line and click "Preview recall". Expect "Not recalled: cow: Not a CSID." Click Cancel. (December 21, 2026, by
+  Claude in a browser, the same build: both as expected, and a real 23-character Blob CSID still looked up as "Served".)
 
 On ucb-qa, the morning after the deploy:
 
