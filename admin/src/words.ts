@@ -397,6 +397,7 @@ export interface DetailLine {
   label: string
   value: string
   full?: string // the whole value, when the line shortens it (a SHA-256)
+  list?: string[] // several values, each on its own line under the label
 }
 
 export function detailLines(details: Record<string, unknown>): DetailLine[] {
@@ -406,12 +407,31 @@ export function detailLines(details: Record<string, unknown>): DetailLine[] {
     const rest = Object.fromEntries(Object.entries(details).filter(([key]) => key !== 'kind'))
     return detailLines({...rest, reason: `${kind}: ${details.reason}`})
   }
+  // A recall given by an identification number (MON-118): the number, how many records have it and how many were chosen
+  // read as one line.
+  if (details.given_as === 'identification number' && details.identification_number) {
+    const {records_with_number: n, chosen, not_checked_again: unchecked} = details
+    const about = ['given by the admin', n === 1 ? '1 record has it' : n ? `${n} records have it, ${chosen} chosen` : '',
+      unchecked ? 'not checked again when confirming' : ''].filter(Boolean).join('; ')
+    const merged = ['given_as', 'records_with_number', 'chosen', 'not_checked_again']
+    const rest = Object.fromEntries(Object.entries(details).filter(([key]) => !merged.includes(key)))
+    return detailLines({...rest, identification_number: `${details.identification_number} (${about})`})
+  }
   return Object.entries(details)
     .filter(([, value]) => value !== null && value !== undefined && value !== '')
     .map(([key, value]) => {
-      const label = key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, ' ')
+      const label = (key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, ' ')).replace(/csid/i, 'CSID')
+      if (key === 'blob_csids' && Array.isArray(value)) {
+        return {label: value.length === 1 ? 'Blob CSID' : 'Blob CSIDs', value: value.join(', ') || 'none'}
+      }
+      if (key === 'found_in' && (value === 'serena' || value === 'collectionspace')) {
+        return {label, value: value === 'serena' ? 'Serena' : 'CollectionSpace (not served that day)'}
+      }
       if (key.endsWith('_at') && typeof value === 'number') {
         return {label, value: when(new Date(value * 1000).toISOString())}
+      }
+      if (key === 'entries' && Array.isArray(value)) { // a recall's entries that weren't recalled (MON-118)
+        return {label: 'Not recalled', value: '', list: value.map(String)}
       }
       if (key === 'sha256' && typeof value === 'string') {
         return {label: 'SHA-256', value: value.slice(0, 12) + '…', full: value}
@@ -478,12 +498,34 @@ export function csidOfPath(token: string, museum: string): {csid: string | null,
   return {csid: own && CSID.test(parts[3] || '') ? parts[3] : null, path: cleaned}
 }
 
+// As recalls.py's: a file's path or URL, not an identification number, which can have slashes in it too.
+const PATH_LIKE = /^\/|^[a-z][a-z0-9+.-]*:\/\/|(?:^|\/)(?:imageserver|blobs|media)\/|\b(?:linked_pdf|inline_pdf)(?::|%3A)/i
+
+export function isPath(entry: string): boolean {
+  return PATH_LIKE.test(entry)
+}
+
 /**
- * The recall form's text with each path or URL cut down to its CSID (csidOfPath), one per line. `cameFrom` records the
- * path each CSID came from, for the summary's "You gave".
+ * The recall form's entries (MON-118), as Serena reads them (recalls.parse): a line with a CSID, a path or a URL in it
+ * may hold several, separated by commas or spaces; any other line is one identification number, whole and as typed but
+ * for the spaces at its ends, since a number can have commas and spaces in it. A tab always separates.
+ */
+export function entriesOf(text: string): string[] {
+  return text.split(/\r?\n|\t/).flatMap(line => {
+    const parts = line.split(/[\s,]+/).filter(Boolean)
+    return parts.some(part => isCsid(part) || isPath(part)) ? parts : [line.trim()].filter(Boolean)
+  })
+}
+
+/**
+ * The recall form's text with each path or URL cut down to its CSID (csidOfPath), one entry per line. `cameFrom` records
+ * the path each CSID came from, for the preview's "You gave".
  */
 export function csidsOfText(text: string, museum: string, cameFrom: Record<string, string>): string {
-  return text.split(/[\s,]+/).filter(Boolean).map(token => {
+  return entriesOf(text).map(token => {
+    if (!isPath(token)) {
+      return token
+    }
     if (!token.includes('/')) {
       return token.replace(/\b(linked_pdf|inline_pdf)(:|%3A).*/gi, '$1:') // never an email address
     }

@@ -18,8 +18,9 @@ const PAGE = {
 }
 const SUMMARY = {
   records: [{media_csid: MEDIA, blob_csids: [BLOB], kind: 'image', served_today: true, recalled: false,
-    source: 'serena', entered: [BLOB]}],
-  not_found: [{csid: 'typo', why: 'not_a_csid', message: 'Not a CSID.'}]
+    source: 'serena', entered: [BLOB], identification_number: '2026.1.7', number_matches: 1, number_read: true, given_number: null}],
+  not_found: [{csid: 'typo', why: 'number_not_found', message: 'Not found: no Media record has this identification number.'}],
+  shared: []
 }
 
 async function at(path: string, component: unknown) {
@@ -103,7 +104,7 @@ describe('the Recalls page', () => {
     const calls = fakeApi({
       'GET /museums/pahma/recalls': {body: {...PAGE, active: []}},
       'POST /museums/pahma/recalls/summary': {body: SUMMARY},
-      'POST /museums/pahma/recalls': {body: {...SUMMARY, recalled: [MEDIA]}}
+      'POST /museums/pahma/recalls': {body: {...SUMMARY, recalled: [MEDIA], recalled_meanwhile: []}}
     })
     const wrapper = await at('/pahma/recalls', Recalls)
     await wrapper.find('#recall').trigger('click')
@@ -111,10 +112,10 @@ describe('the Recalls page', () => {
     type('#recall-csids', Array.from({length: 13}, (_, n) => `csid-${n}`).join('\n'))
     await flushPromises();
     (document.querySelector('#recall-summarize') as HTMLButtonElement).click()
-    await vi.waitFor(() => expect(document.body.textContent).toContain('More than 12 CSIDs: use a text file instead.'))
+    await vi.waitFor(() => expect(document.body.textContent).toContain('More than 12 Media records: use a text file instead.'))
     expect(calls.filter(c => c.method === 'POST')).toHaveLength(0)
     // A pasted URL is cut down to its CSID at once (October 14, 2026); its PDF link suffix never stays in the box.
-    type('#recall-csids', `https://example.edu/pahma/imageserver/blobs/${BLOB}/derivatives/Medium/content?x=1, typo`)
+    type('#recall-csids', `https://example.edu/pahma/imageserver/blobs/${BLOB}/derivatives/Medium/content?x=1\ntypo`)
     document.querySelector('#recall-csids')?.dispatchEvent(new Event('paste', {bubbles: true}))
     await new Promise(resolve => setTimeout(resolve))
     await flushPromises()
@@ -122,9 +123,9 @@ describe('the Recalls page', () => {
     (document.querySelector('#recall-summarize') as HTMLButtonElement).click()
     await vi.waitFor(() => expect(document.querySelector('#recall-summary')).not.toBeNull())
     expect(document.querySelector('#recall-summary')?.textContent).toContain('1a2b3c4d…3b4c50') // shortened (D154)
-    expect(document.querySelector(`#recall-summary [title="${MEDIA}"]`)).not.toBeNull() // whole on hover
-    expect(document.querySelector('#recall-summary .copy-button')?.getAttribute('aria-label')).toBe('Copy Media CSID')
-    expect(document.querySelector('#recall-not-found')?.textContent).toContain('typo: Not a CSID.')
+    expect(document.querySelector(`#recall-summary a[title^="Media look up: ${MEDIA}"]`)).not.toBeNull() // whole on hover
+    expect(document.querySelector('#recall-summary [aria-label="Copy Media CSID"]')).not.toBeNull()
+    expect(document.querySelector('#recall-not-found')?.textContent).toContain('Not found: no Media record has this identification number.')
     // "You gave": the path the CSID came from, shortened, with ⧉ (October 14, 2026).
     expect(document.querySelector('#recall-summary')?.textContent).toContain('/pahma/imageserver/blobs/0…Medium/content')
     const thumbnail = document.querySelector('#recall-summary img') as HTMLImageElement
@@ -137,7 +138,9 @@ describe('the Recalls page', () => {
     confirm().click()
     await vi.waitFor(() => expect(calls.some(c => c.method === 'POST' && c.path === '/museums/pahma/recalls')).toBe(true))
     expect(calls.find(c => c.path === '/museums/pahma/recalls' && c.method === 'POST')?.body).toEqual(
-      {text: `${BLOB}\ntypo`, reason: 'A complaint from a community'})
+      {text: `${BLOB}\ntypo`, reason: 'A complaint from a community', numbers: [], to_recall: [MEDIA]})
+    // The page says what the recall did (MON-118).
+    await vi.waitFor(() => expect(wrapper.find('#recall-note').text()).toContain('Recalled 1 Media record. 1 entry you gave wasn\'t recalled.'))
     wrapper.unmount()
   })
 

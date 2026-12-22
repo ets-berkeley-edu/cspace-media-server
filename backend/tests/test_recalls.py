@@ -78,9 +78,9 @@ def alerts_of(store: Store, kind: str) -> list[dict[str, Any]]:
 
 def test_the_box_and_the_file_are_parsed_alike() -> None:
     assert recalls.parse(f" {BLOB},{MEDIA}\n\n{BLOB} {MEDIA_2}\r\n") == [BLOB, MEDIA, MEDIA_2]
-    assert len(recalls.parse("\n".join(f"a-{n}" for n in range(1000)))) == 1000
+    assert len(recalls.parse("\n".join(csid(str(n)) for n in range(1000)))) == 1000
     with pytest.raises(ValueError, match="at most 1,000"):
-        recalls.parse("\n".join(f"a-{n}" for n in range(1001)))
+        recalls.parse("\n".join(csid(str(n)) for n in range(1001)))
 
 
 # --- finding each CSID (D116, D117)
@@ -93,13 +93,17 @@ def test_serenas_table_first_then_collectionspace(client: TestClient, store: Sto
     records = {r["media_csid"]: r for r in body["records"]}
     assert list(records) == [MEDIA, MEDIA_2, UNPUBLISHED_MEDIA]  # a Media CSID and its own Blob count once
     assert records[MEDIA] == {"media_csid": MEDIA, "blob_csids": [BLOB], "kind": "image", "served_today": True,
-                              "recalled": False, "source": "serena", "entered": [BLOB, MEDIA]}
+                              "recalled": False, "source": "serena", "entered": [BLOB, MEDIA],
+                              "identification_number": None, "number_matches": None, "number_read": False,
+                              "given_number": None}
     assert records[MEDIA_2]["kind"] == "pdf"
     assert records[UNPUBLISHED_MEDIA] == {"media_csid": UNPUBLISHED_MEDIA, "blob_csids": [UNPUBLISHED_BLOB],
                                           "kind": None, "served_today": False, "recalled": False,
-                                          "source": "collectionspace", "entered": [UNPUBLISHED_BLOB]}
+                                          "source": "collectionspace", "entered": [UNPUBLISHED_BLOB],
+                                          "identification_number": "2026.1.1", "number_matches": 1,
+                                          "number_read": True, "given_number": None}
     assert {n["csid"]: n["why"] for n in body["not_found"]} == {
-        "/not/a/csid": "path", PAHMA.placeholder_blob_csid: "placeholder", UNKNOWN: "not_found"}
+        "not/a/csid": "number_not_found", PAHMA.placeholder_blob_csid: "placeholder", UNKNOWN: "not_found"}
     asked = fake.calls
     assert f"/cspace-services/media/{BLOB}" not in asked  # the table knew it: CollectionSpace isn't asked
     assert f"/cspace-services/blobs/{UNPUBLISHED_BLOB}" in asked
@@ -128,7 +132,7 @@ def test_the_form_needs_a_signed_in_admin_and_the_header(client: TestClient) -> 
     sign_in(client)
     assert client.post(f"{URL}/summary", json={"text": BLOB}).status_code == 403
     assert client.post(f"{URL}/summary", headers=CHANGES, json={"text": " \n"}).status_code == 422
-    many = "\n".join(f"a-{n}" for n in range(1001))
+    many = "\n".join(csid(str(n)) for n in range(1001))
     assert "At most 1,000" in client.post(f"{URL}/summary", headers=CHANGES, json={"text": many}).json()["detail"]
 
 

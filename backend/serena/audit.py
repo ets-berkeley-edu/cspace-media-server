@@ -24,6 +24,7 @@ class Action(StrEnum):
     SIGN_OUT = "sign_out"
     SIGN_OUT_ALL = "sign_out_all"
     RECALL = "recall"
+    RECALL_NOT_RECALLED = "recall_not_recalled"  # what an admin gave with a recall and Serena didn't recall (MON-118)
     RECALL_RELEASE = "recall_release"  # an admin's release of a recall a refresh kept (D119)
     RECALL_CANCEL = "recall_cancel"  # an admin cancelled a recall no refresh has decided yet (D148)
     RECALL_ENDED = "recall_ended"  # a servability update ended a recall; the refresh is the actor (D119)

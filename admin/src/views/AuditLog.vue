@@ -60,6 +60,13 @@
             {{ line.label }}:
             <RefreshLink v-if="line.label === 'Refresh' && REFRESH_ID.test(line.value)" :id="line.value" />
             <span v-else-if="line.full" class="text-no-wrap"><span class="mono" :title="line.full">{{ line.value }}</span><CopyButton :value="line.full" :label="line.label" /></span>
+            <template v-else-if="line.list">
+              <div v-for="(entry, i) in line.list.slice(0, LISTED)" :key="i" class="listed">{{ entry }}</div>
+              <details v-if="line.list.length > LISTED" class="listed">
+                <summary>{{ (line.list.length - LISTED).toLocaleString('en-US') }} more</summary>
+                <div v-for="(entry, i) in line.list.slice(LISTED)" :key="i">{{ entry }}</div>
+              </details>
+            </template>
             <template v-else>{{ line.value }}</template>
           </div>
         </div>
@@ -96,6 +103,8 @@ const table = useTableState('', 'at') // its place in the address (October 14, 2
 // Kept alive, one per museum (App.vue): always this museum's, whichever page the address shows now.
 const ownMuseum = String(route.params.museum)
 const museum = computed(() => ownMuseum)
+// A recall can leave up to 1,000 entries not recalled (MON-118): the first ones show, the rest open on a click.
+const LISTED = 10
 const entries = ref<AuditEntry[]>([])
 const loaded = ref(false)
 const error = ref('')
@@ -140,6 +149,12 @@ onActivated(() => {
 .audit-target,
 .audit-details {
   overflow-wrap: anywhere;
+}
+.listed {
+  padding-left: 12px;
+}
+.listed summary {
+  cursor: pointer;
 }
 .mono {
   font-family: monospace;

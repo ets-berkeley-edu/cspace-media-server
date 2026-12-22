@@ -60,6 +60,13 @@ CSPACE_CHANGES = Record(3)
 # T74: added to the simulator as a Media record, so CollectionSpace knows it and Serena doesn't. No other test uses it.
 SIMULATOR_ONLY = "1a2b3c4d-0000-4000-8000-000000000074"
 
+# T159: Media records the test adds to the simulator, four with one identification number and one with its own. Serena's
+# ETL list never has them. It recalls two, then cancels both.
+SHARED_NUMBER = "3-23071"
+SHARED_NUMBER_MEDIA = [f"1a2b3c4d-0000-4000-8000-0000000159{n:02d}" for n in range(4)]
+COMMA_NUMBER = "4-8121, 4-8122"  # one record's, naming two objects
+COMMA_NUMBER_MEDIA = "1a2b3c4d-0000-4000-8000-000000015910"
+
 
 def unknown_csid(n: int) -> str:
     """A CSID neither Serena nor the simulator knows (T8, T15, T71, T75, T76)."""
