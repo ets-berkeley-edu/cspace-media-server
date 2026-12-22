@@ -40,6 +40,7 @@ updates:
     ignore:
       # As in the BMU: ESLint 10 waits until eslint-plugin-import supports it; TypeScript 7 until typescript-eslint
       # and vue-tsc do; Vuetify 4 is a deliberate upgrade; @types/node follows the Node we run (22).
+      # sass-embedded 2 waits until Vite accepts it (Vite 8.4.5 wants ^1.70.0, so npm ci fails: #364).
       - dependency-name: "eslint"
         update-types: [version-update:semver-major]
       - dependency-name: "@eslint/js"
@@ -49,6 +50,8 @@ updates:
       - dependency-name: "vuetify"
         update-types: [version-update:semver-major]
       - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      - dependency-name: "sass-embedded"
         update-types: [version-update:semver-major]
     groups:
       admin:
