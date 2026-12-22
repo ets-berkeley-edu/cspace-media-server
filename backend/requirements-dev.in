@@ -5,6 +5,6 @@
 -r requirements-sim.in
 pytest>=9.2.0
 moto[dynamodb,s3,secretsmanager,sns,sqs]>=5.2.7
-ruff>=0.17.7
-mypy>=2.4.1
-types-PyYAML>=6.0.12.20261206
+ruff>=0.17.8
+mypy>=2.5.0
+types-PyYAML>=6.0.12.20261217
