@@ -46,6 +46,9 @@ describe('UTC or local time', () => {
     const wrapper = mount(App as never, {global: {plugins: [router]}, attachTo: document.body})
     await flushPromises()
     expect(wrapper.find('#time-zone-utc').classes()).toContain('v-btn--active')
+    for (const id of ['#time-zone-utc', '#time-zone-local']) { // white on the dark bar, chosen or not
+      expect(wrapper.find(id).classes().some(c => c === 'text-white' || c === 'bg-white')).toBe(true)
+    }
     await wrapper.find('#time-zone-local').trigger('click')
     expect(times.local).toBe(true)
     wrapper.unmount()

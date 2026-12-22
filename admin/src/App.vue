@@ -29,6 +29,7 @@
             id="time-zone-utc"
             value="utc"
             color="white"
+            base-color="white"
             :variant="times.local ? 'outlined' : 'flat'"
             title="Show times in UTC"
           >
@@ -38,6 +39,7 @@
             id="time-zone-local"
             value="local"
             color="white"
+            base-color="white"
             :variant="times.local ? 'flat' : 'outlined'"
             :title="`Show times in your computer's time zone (${localZone()})`"
           >
