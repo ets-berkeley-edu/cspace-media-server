@@ -5713,7 +5713,8 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   Lowest are nearly the same, so only one dot shows. `fetch_busy` in the list, no data.)
 - [ ] **5. The disk returns to its baseline.** After a few days with fetches, look at **App disk (%), at each fetch**
   over that time. Expected: **Lowest** stays level between deploys. If it keeps rising, fetched files are being left
-  behind: note it.
+  behind: note it. (December 23, 2026, on ucb-qa: not decided. From December 18 to 23 there was one reading, 6.3%, on
+  December 18; the graph has points only at fetches. It needs fetches on more than one day.)
 - [ ] **6. Production.** Do steps 1 to 5 with `ucb-prod`. The pipeline deploy of production is approved by a reviewer,
   as usual. Expected: the same results, on the dashboard `serena-prod`. The disk graph fills in once a portal sends its
   requests to production.
@@ -5844,7 +5845,7 @@ repository.
   QA's nightly refresh ran during the first (the worker at 100% CPU for its servable list check and servability update).
   These are cache hits only, in runs of 36 seconds to 5 minutes: they say nothing about fetching or about hours of load.
 
-## 99. The worker's highest memory during PAHMA's nightly refresh, on ucb-qa (10 minutes, the day after a deploy; after merging the pull request)
+## 99. The worker's highest memory during PAHMA's nightly refresh, on ucb-qa (10 minutes, the day after a deploy; after merging the pull request; steps 1 to 3 done December 22, 2026)
 
 What it checks: the worker now lets the previous ETL list go before it applies the new one, so its memory no longer
 climbs through the update. Before, **Worker, highest** on QA's dashboard reached about 71% of the worker's 1 GB every
@@ -5869,10 +5870,11 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   (December 22, 2026: run 51134651046, `48fb3b2`, 18:20 to 19:12 UTC, started with `deploy-run`: "2 to add, 6 to change, 2 to
   destroy", the web and worker task definitions, their services and section 100's four alarms. Status: image
   `48fb3b29aa17`, web 2 of 2, worker 1 of 1, no alarm firing.)
-- [ ] **2. The next day, the refresh.** In QA's admin app, open PAHMA's **Past refreshes** and the newest refresh. PAHMA's
+- [x] **2. The next day, the refresh.** In QA's admin app, open PAHMA's **Past refreshes** and the newest refresh. PAHMA's
   check ends at about 22:06 Pacific and its update about two minutes later. Expected: the refresh is **updated**, with
   about 969,000 rows, and no alert was raised. If it wasn't updated, or it ran before the deploy, wait for the next one.
-- [ ] **3. The worker's memory.** Get the dashboard's link:
+  (December 22, 2026: `pahma-2026-12-22-1` updated at 22:08 Pacific, 969,421 rows, none changed, no alert.)
+- [x] **3. The worker's memory.** Get the dashboard's link:
 
   ```bash
   cd <your clone> && ./serena aws status --env ucb-qa
@@ -5883,6 +5885,8 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   point is clearly below 71%, and memory falls or stays level once the check is done, instead of climbing through the
   update. The measurement on a Mac put the new peak at about 64%, in the check, down from 76% there, so expect QA's to be
   about 60%. Write down the highest figure, its minute and the refresh's rows.
+  (December 22, 2026, from CloudWatch by minute: 47.9% at 22:08 Pacific, 969,421 rows. 6% before the refresh, 45% to 47%
+  at 22:06 and 22:07, and 17% from 22:09.)
 - [ ] **4. A week later.** Look at the same graph over seven days. Expected: every night's peak is close to step 3's. If
   one is back near 71%, note its date and time, and that refresh's rows.
 
@@ -5933,7 +5937,7 @@ On ucb-prod, after its deploy, the same way (no tests run there):
   example "The placeholder image isn't set" while no Media record is named for it), expect its subject to start with
   `Serena prod:` and its body with `Environment: prod`. Note the date here.
 
-## 101. CSIDs in CollectionSpace's two forms only, locally, then on ucb-qa and ucb-prod (5 minutes locally; then the morning after each deploy; MON-116)
+## 101. CSIDs in CollectionSpace's two forms only, locally, then on ucb-qa and ucb-prod (5 minutes locally; then the morning after each deploy; MON-116; step 3 done on ucb-qa December 22, 2026)
 
 What it checks: Serena now accepts a CSID only in one of CollectionSpace's two forms, lowercase: 23 characters
 (8-4-4-4), as the services API makes them, or a whole UUID (8-4-4-4-12), as an import makes them. It used to accept any
@@ -5957,10 +5961,11 @@ Locally, from the repository's root:
 
 On ucb-qa, the morning after the deploy:
 
-- [ ] **3. QA's nightly refresh passed its check.** In QA's admin app, signed in to PAHMA, open Refreshes. Expect the
+- [x] **3. QA's nightly refresh passed its check.** In QA's admin app, signed in to PAHMA, open Refreshes. Expect the
   newest refresh, from the night after the deploy, to be "Updated", with its check passed and no "isn't a CSID" among
   its problems. Open it and note its row count here. Then look up any Blob CSID from its ETL list in Media look up:
-  expect the usual answer, not "That isn't a CSID".
+  expect the usual answer, not "That isn't a CSID". (December 22, 2026: `pahma-2026-12-22-1` updated, its check passed
+  with no problems, 969,421 rows. A public Blob CSID looked up as "Served".)
 
 On ucb-prod, the morning after the deploy:
 
