@@ -5858,7 +5858,7 @@ Below, `<your clone>` is a clone of this repository on `main`, after this pull r
 cd <your clone> && git switch main && git pull origin main && aws sso login --sso-session berkeley
 ```
 
-- [ ] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
+- [x] **1. Deploy ucb-qa.** Go to Actions › Deploy › Run workflow, choose `main` and `ucb-qa`, then watch the run:
 
   ```bash
   cd <your clone> && ghwatch deploy.yml
@@ -5866,6 +5866,9 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 
   Expected: the apply succeeds, and `./serena aws status --env ucb-qa` shows the new image and the worker running. Note
   the date and time.
+  (December 22, 2026: run 51134651046, `48fb3b2`, 18:20 to 19:12 UTC, started with `deploy-run`: "2 to add, 6 to change, 2 to
+  destroy", the web and worker task definitions, their services and section 100's four alarms. Status: image
+  `48fb3b29aa17`, web 2 of 2, worker 1 of 1, no alarm firing.)
 - [ ] **2. The next day, the refresh.** In QA's admin app, open PAHMA's **Past refreshes** and the newest refresh. PAHMA's
   check ends at about 22:06 Pacific and its update about two minutes later. Expected: the refresh is **updated**, with
   about 969,000 rows, and no alert was raised. If it wasn't updated, or it ran before the deploy, wait for the next one.
@@ -5883,7 +5886,7 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
 - [ ] **4. A week later.** Look at the same graph over seven days. Expected: every night's peak is close to step 3's. If
   one is back near 71%, note its date and time, and that refresh's rows.
 
-## 100. Alert emails name their environment, and the alarms stop flapping, on ucb-qa then ucb-prod (15 minutes on ucb-qa, 5 on ucb-prod; after each deploy of this pull request; MON-76)
+## 100. Alert emails name their environment, and the alarms stop flapping, on ucb-qa then ucb-prod (15 minutes on ucb-qa, 5 on ucb-prod; after each deploy of this pull request; MON-76; steps 1 to 3 done on ucb-qa December 22, 2026)
 
 What it checks: MON-76's steps 3 and 4 (design: Watchdog and alerts, and Alarms; D335). Each alert email from the
 worker now starts its subject with the environment, `Serena <env>: <museum>: <alert>`, and its body with
@@ -5895,15 +5898,16 @@ alarms' settings. Only a deployed environment shows the worker really gets the s
 
 On ucb-qa, after its deploy, signed in to AWS as the deployer (`serena-qa-deploy`), from the repository's root:
 
-- [ ] **1. The worker has the setting.** Run:
+- [x] **1. The worker has the setting.** Run:
 
   ```
   aws --profile serena-qa-deploy --region us-west-2 ecs describe-task-definition --task-definition serena-qa-worker \
     --query "taskDefinition.containerDefinitions[0].environment[?name=='SERENA_ENV_NAME'].value" --output text
   ```
 
-  Expect `ucb-qa`. (The web task doesn't get it: only the worker emails alerts.)
-- [ ] **2. The alarms changed.** Run:
+  Expect `qa`, the short name in the resource names (`serena-qa-…`), not the settings file's `ucb-qa`. (The web task
+  doesn't get it: only the worker emails alerts.) (December 22, 2026: `qa`. This section said `ucb-qa` until then.)
+- [x] **2. The alarms changed.** Run:
 
   ```
   aws --profile serena-qa-deploy --region us-west-2 cloudwatch describe-alarms --alarm-name-prefix serena-qa- \
@@ -5913,19 +5917,21 @@ On ucb-qa, after its deploy, signed in to AWS as the deployer (`serena-qa-deploy
   Expect `serena-qa-web-5xx`, `serena-qa-internal-errors`, `serena-qa-cspace-refused` and `serena-qa-cspace-unavailable`
   each with `2  3  0` (2 of 3 windows, no email when it clears); `serena-qa-web-down` with `None  5  1` and
   `serena-qa-worker-down` with `None  10  1` (unchanged: they still email when they clear). QA has no `cspace-errors`
-  alarm (D317).
-- [ ] **3. An alert email names QA.** Run the AWS tests (`./serena aws test --env ucb-qa`): T103 recalls a Media record and
+  alarm (D317). (December 22, 2026: as expected.)
+- [x] **3. An alert email names QA.** Run the AWS tests (`./serena aws test --env ucb-qa`): T103 recalls a Media record and
   T104 cancels the recall, and each raises an alert. Within a few minutes, expect two emails from AWS Notifications via
-  the alert list, with the subjects `Serena ucb-qa: pahma: An admin recalled Media records` and `Serena ucb-qa: pahma: An
-  admin cancelled a recall`, and each body's first line `Environment: ucb-qa`. Acknowledge both in the admin app.
+  the alert list, with the subjects `Serena qa: pahma: An admin recalled Media records` and `Serena qa: pahma: An
+  admin cancelled a recall`, and each body's first line `Environment: qa`. Acknowledge both in the admin app.
+  (December 22, 2026: 15 passed, 4 skipped. Both emails came within about a minute, with those subjects and first lines;
+  both alerts acknowledged.)
 
 On ucb-prod, after its deploy, the same way (no tests run there):
 
 - [ ] **4. Production's worker and alarms.** Steps 1 and 2 with `serena-prod-worker` and `--alarm-name-prefix
-  serena-prod-`. Expect `ucb-prod`, and the same alarm settings, `serena-prod-cspace-errors` too with `2  3  0`.
+  serena-prod-`. Expect `prod`, and the same alarm settings, `serena-prod-cspace-errors` too with `2  3  0`.
 - [ ] **5. The next production alert names it.** Production raises no alert on demand. When the next one comes (for
   example "The placeholder image isn't set" while no Media record is named for it), expect its subject to start with
-  `Serena ucb-prod:` and its body with `Environment: ucb-prod`. Note the date here.
+  `Serena prod:` and its body with `Environment: prod`. Note the date here.
 
 ## 101. CSIDs in CollectionSpace's two forms only, locally, then on ucb-qa and ucb-prod (5 minutes locally; then the morning after each deploy; MON-116)
 
@@ -5962,7 +5968,7 @@ On ucb-prod, the morning after the deploy:
   failed with "isn't a CSID", the previous day's list stays in use (nothing more is unserved), and the fix is to
   deploy the previous version until the rule is corrected.
 
-## 102. UTC or local time, the time columns, and Past requests' new order, locally, then on ucb-qa (10 minutes each; before merging the pull request, then after the next deploy; D340, MON-117)
+## 102. UTC or local time, the time columns, and Past requests' new order, locally, then on ucb-qa (10 minutes each; before merging the pull request, then after the next deploy; D340, MON-117; done on ucb-qa December 22, 2026, but for three small parts of step 9)
 
 What it checks: mockup version 77's changes to the admin app. The top bar's **UTC | Local** shows every time in UTC or
 in your computer's time zone; each table's time column comes first and its width can be changed; Past requests has its
@@ -6017,10 +6023,16 @@ local stack only.
   **Release** or **Cancel recall** stays at the table's right edge, with a shadow on its left while other columns pass
   beneath it; scrolled all the way right, the shadow goes. Cancel the recall afterwards. (December 21, 2026: the shadow was missing when
   widening the time column was what made the table scroll; fixed, and seen to come and go with the width.)
-- [ ] **9. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 7 on its pages for PAHMA (not step 8: no recall on
+- [x] **9. ucb-qa.** After the next deploy to `ucb-qa`, do steps 2 to 7 on its pages for PAHMA (not step 8: no recall on
   QA for this). Expected: the same, with QA's own requests and alerts.
+  (December 22, 2026, by Claude in a browser, build `48fb3b29aa17`: as expected. Step 4's "Read again less than 10
+  seconds ago" doesn't come on every second click: each of QA's two web tasks keeps its own 10 seconds, as the design
+  says, so a click that reaches the other task reads the log again. With **Last 7 days**, Served and Unserved held too
+  much text to fit side by side, even 1,700 pixels wide, so they were one above the other and Served was a little
+  taller; side by side, with **Last 24 hours**, they were the same height. The widths were changed with the keyboard. Not
+  tried: dragging with the mouse, a window narrow enough to wrap the filters, and the widths after signing out.)
 
-## 103. Recalling by identification number, locally, then on ucb-qa (15 minutes locally, before merging the pull request; 10 minutes on ucb-qa, after the next deploy; MON-118)
+## 103. Recalling by identification number, locally, then on ucb-qa (15 minutes locally, before merging the pull request; 10 minutes on ucb-qa, after the next deploy; MON-118; done on ucb-qa December 22, 2026)
 
 What it checks: the recall form takes Media records' identification numbers as well as CSIDs and paths; when several
 records have a number, you choose which to recall; what isn't recalled is listed with its reason, and recorded in the
@@ -6101,12 +6113,21 @@ email address; the new ones were checked by the unit and Selenium tests.)
   not recalled**, "2 entries", with "1-99999: not found" and "An entry that looks like an email
   address: not searched, and not kept in this log", each on its own line (never the address itself), and "With the
   recall of" 4 Media records. Then, on Recalls, cancel the four recalls.
-- [ ] **8. ucb-qa, the preview only.** After the next deploy to `ucb-qa`, sign in to PAHMA there and open **Recall…**.
+- [x] **8. ucb-qa, the preview only.** After the next deploy to `ucb-qa`, sign in to PAHMA there and open **Recall…**.
   Preview `4-8454, 4-9029` (one record, naming two objects). Expected: one record to recall, that number whole. Then
   preview a number that 2 to 50 records share, and one that more than 50 share (from the counts you made on December
   21, 2026). Expected: a box with that many records, their titles, kinds and thumbnails, within a few seconds; and
   "… Media records have this identification number: too many to choose from here (at most 50)." under "Not recalled".
   Choose **Cancel** each time: nothing is recalled.
-- [ ] **9. ucb-qa, one recall.** Still in `ucb-qa`, never in production: recall one record of a shared number, with the
+  (December 22, 2026, by Claude in a browser, build `48fb3b29aa17`: as expected, each in under a second and a half. `4-8454,
+  4-9029`: one record, the number whole. `9-5178`: 8 records, the three shown with titles and thumbnails. `1-55479`: 4
+  records, the three shown with no titles and "No preview", since PAHMA QA lacks the files. `6-14307`: "56 Media records have this identification number:
+  too many to choose from here (at most 50)." None of the records shown is served, so each said "kind not known"; a
+  kind for a shared number wasn't seen on QA.)
+- [x] **9. ucb-qa, one recall.** Still in `ucb-qa`, never in production: recall one record of a shared number, with the
   reason "MON-118 test", then cancel the recall. Expected: only the record you ticked is on Recalls; its audit entry
   says how many records have the number, and that 1 was chosen; and an alert names the number.
+  (December 22, 2026, by Claude in a browser, with Richard's go-ahead: Media record `e0c6df10-0df1-4202-ae5d`, one of the
+  8 numbered `9-5178`, not served. Only it was on Recalls; its audit entry said "9-5178 (given by the admin; 8 records
+  have it, 1 chosen)"; the alert said "An admin recalled Media record 9-5178". Cancelled half a minute later: no active
+  recall left, and the cancellation has its own audit entry and alert.)
