@@ -1107,8 +1107,9 @@ and `./serena aws confirm-alerts` confirms the subscription (decided October 20,
 override of the delta threshold raises one, and so does an admin's change to the delta threshold or the audit retention
 ("An admin changed a setting"), so the team hears of each. The subscription requires authentication to
 unsubscribe. Each email's subject is `Serena <env>: <museum>: <alert>` and its body starts with the environment
-(`SERENA_ENV_NAME`, for example `ucb-prod`; decided December 17, 2026, D335, MON-76), since one address may get every
-environment's alerts. Without a topic (local development) alerts are recorded and logged, not emailed.
+(`SERENA_ENV_NAME`, the short name in the resource names: `qa` or `prod`; decided December 17, 2026, D335, MON-76), since
+one address may get every environment's alerts. Without a topic (local development) alerts are recorded and logged, not
+emailed.
 
 Each alert is keyed by what it is about, `<refresh date>#<kind>#<subject>` (the subject is the refresh ID or the refresh date), so the
 watchdog raises it on every pass while it holds but it is recorded, logged and emailed once (decided October 9,
