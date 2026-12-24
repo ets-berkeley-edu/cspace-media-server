@@ -98,7 +98,7 @@ What Serena improves:
 | Replacing a Media record's image always creates a new Blob record. The old Blob is left orphaned; CollectionSpace doesn't delete it. | A Blob CSID is never reused for different content. |
 | The Media service serves a Media record's current file: `media/<csid>/blob/content` and `media/<csid>/blob/derivatives/<name>/content`. It also returns soft-deleted Media records and their files. | Serena fetches through the Media service, after checking the record isn't deleted. |
 | Publication (`approvedforweb` / `postToPublic`), sensitivity (for PAHMA, the related Object's status) and access (for Cinefiles, the document's access code and record status) live on the Media, Object and Organization records, not on the Blob. | Serena doesn't evaluate them. The ETL does, per museum, in `cspace-solr-ucb`, and tells Serena the result (see Restricted files). |
-| The public core lists Blob CSIDs in `blob_ss`, `card_ss`, the primary image field, the audio, video and 3D CSID fields, and (Cinefiles) `pdf_ss`. At PAHMA, images that aren't public appear as its placeholder image; the other museums leave them out. Cinefiles documents carry an access code; only code 4 ("World") is public. | The ETL list mirrors these fields, with a kind and an access value per Blob. |
+| The public core lists Blob CSIDs in `blob_ss`, `card_ss`, the primary image field, the audio, video and 3D CSID fields, (PAHMA) the textures of its 3D models in `d3_texture_csid_ss`, and (Cinefiles) `pdf_ss`. At PAHMA, images that aren't public appear as its placeholder image; the other museums leave them out. Cinefiles documents carry an access code; only code 4 ("World") is public. | The ETL list mirrors these fields, with a kind and an access value per Blob. |
 | Cinefiles staff set a document's access in CollectionSpace: "Access code override" on the document (Object) record, otherwise "Publication access code" on the Organization record named in its Source field. The values are PFA Staff Only, In House Only, Campus (UCB), Education (\*.edu) and World. A document's Record status must be approved for it to be in the public core. Cinefiles' ETL has no Media-level publish flag: every Media record of an included document is in the public core. | For Cinefiles, the access code restricts a PDF and the record status removes a whole document; unpublishing a Media record changes nothing. |
 | Cinefiles' access code is computed into a table (`cinefiles_denorm.doclist_view`, column `code`) by a daily "denorm" job that Lyrasis runs, not RTL; the ETL reads that table. | Restriction for Cinefiles depends on that job having run. The ETL list script takes a PDF's access from `code_s` in the public core, so Glimmer and Serena agree. |
 | The ETL runs daily: cron starts `one_job.sh` at 21:01 server time (`crontab.app_cspace.PROD`, Jira CSW-1029), and it runs the museums one after another (since CSW-865). It empties each core and reloads it in place (delete, commit, then the day's CSV posted to Solr 8 on the ETL server); if a load fails it posts the previous day's CSV again. There is no staging core. Its output is immutable. | New files appear, and CollectionSpace-driven recalls take effect, within about 24 hours. |
@@ -699,7 +699,15 @@ see, even when the Solr refresh fell back to the previous day's data, and it can
   personal data.
 - Tab-separated, UTF-8, header `blob_csid`, `media_csid`, `kind`, `access`; named
   `servable-list.<tenant>.<YYYY-MM-DD>.tsv` (Serena returns the name when a refresh starts).
-- One row per Blob CSID in the public core's image, card, audio, video, 3D and PDF fields: no more and no fewer.
+- One row per Blob CSID in the public core's image, card, audio, video, 3D, 3D texture and PDF fields: no more and no
+  fewer.
+- **Textures of 3D models (decided December 23, 2026, D341; Jira MON-120 and CSW-1059).** A 3D model's color comes from
+  a separate image, its texture, which the X3D file names by its image server address. PAHMA doesn't approve textures
+  for the web, so that they don't appear among an object's images, and agreed that the textures of public models may be
+  served. PAHMA's ETL finds them by reading each public model, and lists them in their own public core field,
+  `d3_texture_csid_ss`, as kind image. It reads the models from Serena's public address, so a new model's texture is
+  listed the day after the model. A texture is left out when the images of an object it belongs to are withheld. The
+  rule is the ETL's; Serena treats a texture as any other image.
 - `kind`: image, card, audio, video, 3D or pdf. A Blob in several fields takes the first that applies of pdf, 3D, card,
   image.
 - `access`: public or restricted, set per row by the museum's own rules (see Restricted files). Today only Cinefiles

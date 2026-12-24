@@ -19,10 +19,10 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
   2026): a placeholder image an admin gives by its Blob CSID is read from the Blobs service.
 - **The ETL's daily output is the first source of what may be served.** Each day the ETL job hands Serena, through
   Serena's ETL API, a servable list of every Blob in the museum's public Solr core (`blob_ss`, `card_ss`,
-  the primary image field, the audio, video and 3D CSID fields, and `pdf_ss`) with its Media CSID, kind and access. A
-  Blob CSID is servable only if that file lists it as public, its kind is one Serena serves, and its Media record has
-  no active recall in Serena. Recalls are the only override. Serena never changes the ETL's output, and never
-  reads Solr.
+  the primary image field, the audio, video, 3D and 3D texture CSID fields, and `pdf_ss`) with its Media CSID, kind
+  and access. A Blob CSID is servable only if that file lists it as public, its kind is one Serena serves, and its
+  Media record has no active recall in Serena. Recalls are the only override. Serena never changes the ETL's output,
+  and never reads Solr.
 - **Serena depends on the public core, not on Glimmer.** Glimmer is one client of the public core; assume there are
   others. Changes on Glimmer's side follow Glimmer's own timeline.
 - **Serena keeps serving the legacy URLs its clients use**
