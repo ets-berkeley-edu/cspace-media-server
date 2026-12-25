@@ -613,6 +613,10 @@ Browsers aren't the only readers of these files. CollectionSpace's reports ask f
 their SVG reader (Batik) stops on an element SVG 1.1 doesn't define, which fails the whole report. So the static SVG
 files hold only SVG 1.1 elements, and a test checks it (December 25, 2026).
 
+Browsers and CloudFront keep the static files for five minutes, so a changed one is seen soon after a deploy. Each file
+in the bucket carries `Cache-Control: public, max-age=300` itself: without it CloudFront keeps a file for a day, whatever
+header it adds for browsers (December 25, 2026).
+
 The unavailable image is distinct from the placeholder image, which is a real Blob in the public core that Serena
 serves like any other (see Placeholder image). Beside the unavailable images, `<base URL>/default/placeholder.svg` is
 Serena's generic "Image restricted" picture, for a placeholder image no picture is chosen for (locally,

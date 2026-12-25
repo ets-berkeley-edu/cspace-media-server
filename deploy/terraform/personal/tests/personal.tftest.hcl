@@ -184,6 +184,11 @@ run "delivery" {
   }
 
   assert {
+    condition     = join("; ", module.files.test.static_cache) == "public, max-age=300"
+    error_message = "CloudFront keeps the unavailable images five minutes, not its default of a day (MON-126)."
+  }
+
+  assert {
     condition     = module.core.test.email_protocols == ["email"]
     error_message = "alert_email subscribes one address to the alert topic (D201)."
   }
