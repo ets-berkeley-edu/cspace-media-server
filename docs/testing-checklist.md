@@ -6136,3 +6136,91 @@ email address; the new ones were checked by the unit and Selenium tests.)
   8 numbered `9-5178`, not served. Only it was on Recalls; its audit entry said "9-5178 (given by the admin; 8 records
   have it, 1 chosen)"; the alert said "An admin recalled Media record 9-5178". Cancelled half a minute later: no active
   recall left, and the cancellation has its own audit entry and alert.)
+
+## 104. BAMPFA on ucb-qa: what it serves and refuses, and its redirect (about an hour over two days; after BAMPFA is turned on there; MON-122, MON-123)
+
+What it checks: that Serena serves BAMPFA's public images on QA, in its two sizes only, and refuses everything else;
+then the redirect from webapps-qa, and going back. BAMPFA is Serena's second museum. It has images only: no PDFs,
+originals, watermarks, restricted files or placeholder image. Its ETL makes an image public unless its Media record's
+Website display level is "No public display", and only for an Object whose legal status is permanent collection,
+extended loan or UCBerkeley dispersed.
+
+Before you start: BAMPFA is turned on in `ucb-qa` (`deploy/README.md`, Adding a museum, steps 1 to 5). BAMPFA QA has
+copies of production's records but not their files, so the steps use synthetic records, 101 to 108, made by the team's
+script for them (kept with make-test-media.py, outside this repository):
+
+| Record | Website display level | Its Object's legal status | In the ETL list |
+| --- | --- | --- | --- |
+| 101 | Display larger size | permanent collection | yes |
+| 102 | Display thumbnail only | permanent collection | yes |
+| 103 | empty | permanent collection | yes |
+| 104 | No public display | permanent collection | no |
+| 105 | Display larger size | none | no |
+| 106 | Display larger size | permanent collection; the Media record soft-deleted | no |
+| 107 | Display larger size | extended loan | yes |
+| 108 | Display larger size | permanent collection, but not related to the Media record | no |
+
+Below, `<your clone>` is a clone of this repository on `main`, `<QA>` is QA's campus name, `<webapps-qa>` is the public
+name BAMPFA QA's portal links its images to, and `<blob 101>` is record 101's Blob CSID, from the script's CSV.
+
+**Day one.**
+
+- [ ] **1. The header.** Sign in to QA's admin app as a BAMPFA admin. Expected: the header says "AWS · UC Berkeley QA",
+  naming no museum. If it still says "PAHMA QA", the setting in SSM wasn't changed:
+
+  ```bash
+  cd <your clone> && ./serena aws settings set --env ucb-qa ENV_LABEL "AWS · UC Berkeley QA"
+  ```
+
+  It takes effect with the next deploy.
+- [ ] **2. The AWS tests, for each museum.** On the VPN, with `SERENADE_ADMIN_USER` a BAMPFA admin:
+
+  ```bash
+  cd <your clone> && ./serena aws test --env ucb-qa --museum bampfa
+  ```
+
+  Expected: it says "museum bampfa"; nothing fails. T92 to T94, T103 and T104 skip (a real CollectionSpace other than
+  PAHMA QA), and so do T95 to T98, T101 and T102 (they read PAHMA's records). Then run it without `--museum`, with
+  `SERENADE_ADMIN_USER` a PAHMA admin. Expected: "museum pahma", and the same result as before BAMPFA was added.
+- [ ] **3. Make the records,** with the team's script, before 21:01 Pacific. Expected: eight records, no WARNING.
+
+**Day two, after the night's ETL run.**
+
+- [ ] **4. The ETL list.** In the admin app, **Past refreshes** for BAMPFA shows last night's as **Updated**. In **Media
+  look up**, look up each record's Blob CSID. Expected: "In the ETL list" as the table above says for all eight.
+- [ ] **5. Media look up's comparison.** For 101 to 104, the CollectionSpace side shows **Website display level** with the
+  table's value, and nothing for 103. This is the check that the field's name is right on a real record.
+- [ ] **6. The two sizes.** For record 101:
+
+  ```bash
+  for s in derivatives/Medium/content derivatives/Thumbnail/content derivatives/Small/content derivatives/OriginalJpeg/content content; do echo "$s: $(curl -sL -o /dev/null -w '%{http_code} %{content_type}' "https://<QA>/bampfa/imageserver/blobs/<blob 101>/$s")"; done
+  ```
+
+  Expected: `200 image/jpeg` for Medium and Thumbnail, and `image/svg+xml` (the unavailable image) for the other three.
+- [ ] **7. Refused records.** The same Medium address for 104, 105, 106 and 108 gives `image/svg+xml`. For 102, 103 and
+  107 it gives `image/jpeg`.
+- [ ] **8. A recall.** In the admin app, recall record 107 with the reason "Checklist 104", then request its Medium
+  again. Expected: `image/svg+xml`. Cancel the recall. Expected: `image/jpeg`.
+
+**The redirect, on webapps-qa's load balancer.** BAMPFA's rule is its own, separate from PAHMA's, so it can be removed
+alone. It matches BAMPFA's image paths and not `/bampfa/staffimages/`.
+
+- [ ] **9. For test requests only.** With the rule's `X-Serena-Test: 1` condition:
+
+  ```bash
+  curl -sIL -H 'X-Serena-Test: 1' 'https://<webapps-qa>/bampfa/imageserver/blobs/<blob 101>/derivatives/Medium/content' | grep -iE '^HTTP|^location|^content-type'
+  ```
+
+  Expected: `302` to `<QA>`, `302` to a signed address under `/bampfa/objects/`, then `200` and `image/jpeg`. Without the
+  header there's no redirect to `<QA>`. With the header, PAHMA's images go where they went before.
+- [ ] **10. For everyone, in a real browser.** Remove the header condition. With the browser's console open, on BAMPFA
+  QA's portal: find record 101's Object, open its page, open the gallery and click the image. Expected: the image loads
+  from `<QA>`, and the console shows no errors. (The click asks for a full size BAMPFA doesn't serve until HMP-532 is
+  done, so it shows the unavailable image.) Images copied from production show as unavailable: QA lacks their files.
+- [ ] **11. Staff images.** Signed in to BAMPFA QA's internal portal, record 104's image shows, from an address with
+  `/staffimages/`. In a private window, that address is refused. (After CSW-1066.)
+- [ ] **12. A report.** Run a BAMPFA QA report that shows images, on record 101's Object. Expected: its image prints.
+- [ ] **13. PAHMA is unchanged.** On PAHMA QA's portal, a SERENA-TEST record's image shows, and 061's 3D model draws with
+  its texture.
+- [ ] **14. Going back.** Remove BAMPFA's rule. Expected: step 9's command, without the header, is answered by the
+  legacy imageserver, with no redirect; PAHMA's images still go to Serena. Then put the rule back.

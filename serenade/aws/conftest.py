@@ -103,7 +103,7 @@ def served_sample(target: Target, sample: str) -> str:
         pytest.skip(f"on {target.env} a file is served only for a SERENA-TEST record: set SERENADE_TEST_MEDIA_SCRIPT "
                     "to make-test-media.py's absolute path")
     if target.museum != "pahma":
-        pytest.skip(f"the SERENA-TEST records are PAHMA's, and {target.env}'s first museum is {target.museum}")
+        pytest.skip(f"the SERENA-TEST records these tests read are PAHMA's, and this run tests {target.museum}")
     from serenade.qa.records import record  # only here: it reads make-test-media.py's out/
     blob = record(QA_SAMPLE).blob
     return f"{target.url}/{target.museum}/imageserver/blobs/{blob}/derivatives/Medium/content"

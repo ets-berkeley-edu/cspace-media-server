@@ -13,7 +13,8 @@
 #                              addresses (--json: only its summary, as JSON, for ./serena aws test)
 #   ./serena aws list MUSEUM [--limit N] [--kind KIND]   what Serena may serve for a museum (its servability table),
 #                              each with its address: the first 25, or N (0 for all)
-#   ./serena aws test [pytest options]   the AWS tests (serenade/aws/) against this running environment: what
+#   ./serena aws test [--museum MUSEUM] [pytest options]   the AWS tests (serenade/aws/) against this running
+#                              environment, for one museum (PAHMA, or the first where PAHMA isn't served): what
 #                              Serena serves through CloudFront, the admin app, a recall that's cancelled, the logs
 #                              (D222-D231); only the tests that look against a real CollectionSpace
 #   ./serena aws test --synthetic [pytest options]   QA only (ucb-qa; ucb-stage2 until it's retired): checklist
@@ -1767,10 +1768,28 @@ print(f"{len(rows)} shown.{more}")'
 # QA only (ucb-qa, or ucb-stage2 until it's retired). It changes those records in CollectionSpace through
 # make-test-media.py (kept outside the repository: SERENADE_TEST_MEDIA_SCRIPT), two of PAHMA's settings and a recall
 # (serenade/README.md).
+# --museum MUSEUM chooses the museum the AWS tests use: SERENADE_ADMIN_USER must be one of its admins.
 # --synthetic --check-records runs none of the tests: it reports each record's state in Serena (Media look up) and in
 # CollectionSpace (make-test-media.py --check) against the plan, and changes nothing.
-run_tests() {  # run_tests [--synthetic [--check-records]] [pytest options]
-  local synthetic=false check_records=""
+test_museum() {  # test_museum WANTED LIST: the museum the AWS tests use (WANTED empty: PAHMA, or the first listed)
+  local names; names="$(museum_names "$2")"
+  if [ -n "$1" ]; then
+    grep -qxF -- "$1" <<< "$names" || die "'$ENV' doesn't serve '$1'. It serves: $(tr '\n' ' ' <<< "$names")"
+    echo "$1"
+  elif grep -qx pahma <<< "$names"; then
+    echo pahma
+  else
+    head -n 1 <<< "$names"
+  fi
+}
+
+run_tests() {  # run_tests [--museum MUSEUM | --synthetic [--check-records]] [pytest options]
+  local synthetic=false check_records="" wanted=""
+  if [ "${1:-}" = --museum ]; then
+    [ -n "${2:-}" ] || die "--museum needs a museum's name, for example: ./serena aws test --museum bampfa"
+    wanted="$2"; shift 2
+    [ "${1:-}" != --synthetic ] || die "--synthetic always tests PAHMA: leave out --museum."
+  fi
   if [ "${1:-}" = --synthetic ]; then synthetic=true; shift; fi
   if [ "${1:-}" = --check-records ]; then
     [ "$synthetic" = true ] || die "--check-records goes with --synthetic: ./serena aws test --synthetic --check-records"
@@ -1789,7 +1808,7 @@ run_tests() {  # run_tests [--synthetic [--check-records]] [pytest options]
   fi
   [ "$saved" = "$url" ] || die "$URL_FILE says '${saved:-nothing}', but '$ENV' is at $url: ./serena aws deploy saves it."
   deployed="$(applied museums)"
-  museum="$(museum_names "${deployed:-$MUSEUMS}" | head -n 1)"
+  museum="$(test_museum "$wanted" "${deployed:-$MUSEUMS}")" || exit 1
   if [ "$synthetic" = true ]; then
     case "$ENV" in
       ucb-qa|ucb-stage2) ;;
