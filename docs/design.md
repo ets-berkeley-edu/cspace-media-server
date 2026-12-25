@@ -609,6 +609,10 @@ October 20, 2026, D199). Without a base URL (local development and tests), Seren
 `/unavailable/<tenant>.svg`, with the same policy. Both carry `Access-Control-Allow-Origin: *` (D205), so a viewer
 that reads from script gets the unavailable image rather than a CORS error. (Decided October 9, 2026.)
 
+Browsers aren't the only readers of these files. CollectionSpace's reports ask for images at the legacy URLs too, and
+their SVG reader (Batik) stops on an element SVG 1.1 doesn't define, which fails the whole report. So the static SVG
+files hold only SVG 1.1 elements, and a test checks it (December 25, 2026).
+
 The unavailable image is distinct from the placeholder image, which is a real Blob in the public core that Serena
 serves like any other (see Placeholder image). Beside the unavailable images, `<base URL>/default/placeholder.svg` is
 Serena's generic "Image restricted" picture, for a placeholder image no picture is chosen for (locally,

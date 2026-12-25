@@ -6224,3 +6224,27 @@ alone. It matches BAMPFA's image paths and not `/bampfa/staffimages/`.
   its texture.
 - [ ] **14. Going back.** Remove BAMPFA's rule. Expected: step 9's command, without the header, is answered by the
   legacy imageserver, with no redirect; PAHMA's images still go to Serena. Then put the rule back.
+
+## 105. CollectionSpace reports with an image Serena won't serve, on ucb-qa, then on ucb-prod (10 minutes each, after each deploy)
+
+What it checks: a CollectionSpace report finishes when one of its images isn't servable, and prints the unavailable
+image in its place. Before this change the unavailable image had an element SVG doesn't define (`description`), and one
+such image failed the whole report with a server error. (December 25, 2026: Claude drew the old and new files with
+Batik 1.9.1 on Richard's Mac. The old one failed with the report's error; the new one was drawn.)
+
+You need: a CollectionSpace account that may run reports. A read-only account may not: clicking a report's name does
+nothing. Running a report changes no records.
+
+- [ ] **1. The file is the new one.**
+
+  ```bash
+  curl -sL "https://<QA>/pahma/imageserver/blobs/00000000-0000-0000-0000/derivatives/Medium/content" | grep -cE '<desc>'
+  ```
+
+  Expected: `1`. If it's `0` within five minutes of the deploy, wait: CloudFront keeps the old file that long.
+- [ ] **2. On ucb-qa, a report with both kinds of image.** In PAHMA QA's CollectionSpace, use a group (create one if
+  needed) with one Object whose primary image is servable and one whose primary image isn't: two of the SERENA-TEST
+  records. Open the group, then **Reports**, **Group Report with Images**, **Run**. Expected: a PDF, with the first
+  Object's picture and the gray unavailable image for the second. No "Error running report".
+- [ ] **3. On ucb-prod.** The same report, on an existing group that has an Object whose primary image isn't public.
+  Don't create or change a group for this. Expected: as in step 2.
