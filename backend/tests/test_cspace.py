@@ -13,6 +13,7 @@ from fakecspace.app import app as fake_app
 from fakecspace.app import store as fake
 from fastapi.testclient import TestClient
 
+from serena import museum
 from serena.config import Settings
 from serena.cspace.client import CSpaceClient, CSpaceError, CSpaceUnavailable, MediaState
 from serena.cspace.clients import CSpaceClients
@@ -64,6 +65,25 @@ def test_a_media_record_for_media_look_up() -> None:
     assert (record.state, record.blob_csid) == (MediaState.EXISTS, "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b")
     assert record.fields == (("Publish to", "None"), ("Approved for web", "No"), ("Wrong part", ""), ("Missing", ""))
     assert record.updated_at is not None and record.updated_at.endswith("Z")
+
+
+@pytest.mark.parametrize(("element", "shown"), [
+    ("<websiteDisplayLevel>No public display</websiteDisplayLevel>", "No public display"),
+    ("<websiteDisplayLevel/>", ""),
+    ("", ""),
+])
+def test_bampfas_public_display_for_media_look_up(element: str, shown: str) -> None:
+    """MON-122: BAMPFA's configured field, from a Media record as CollectionSpace sends it (the simulator's records
+    have only approvedForWeb)."""
+    record = ('<document name="media"><ns2:media_common xmlns:ns2="http://collectionspace.org/services/media">'
+              "<identificationNumber>synthetic-1</identificationNumber></ns2:media_common>"
+              '<ns2:media_bampfa xmlns:ns2="http://collectionspace.org/services/media/local/bampfa">'
+              f"<imageNumber>1</imageNumber>{element}</ns2:media_bampfa></document>")
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=record))
+    bampfa = CSpaceClient("bampfa", "http://fake", lambda: FAKE_LOGIN,
+                          httpx.Client(base_url="http://fake", transport=transport))
+    fields = [(f.part, f.field, f.label) for f in museum.load("bampfa").lookup_fields]
+    assert bampfa.media_record(MEDIA, fields).fields == (("Website display level", shown),)
 
 
 def test_wrong_credentials() -> None:

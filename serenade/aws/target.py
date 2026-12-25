@@ -35,7 +35,7 @@ class Target:
     admin_cidrs: tuple[str, ...]     # who may reach /admin (ADMIN_CIDRS)
     admitted_cidrs: tuple[str, ...]  # whom the shared root's load balancer admits at all (Apache, ETL, admin; D291)
     open_images: bool   # OPEN_IMAGES: the shared root's load balancer admits anyone (D311)
-    museum: str         # the museum the tests use: the environment's first
+    museum: str         # the museum the tests use: --museum's, else PAHMA, else the first
     label: str          # the admin app's header: "AWS · personal dev · simulator"
     image_tag: str      # the running image's tag: <commit>[-dirty]-<time>
     simulated: bool     # the simulated CollectionSpace and the fake ETL; False: look-only (D224, D227)

@@ -84,6 +84,7 @@ October 21, 2026): T90 to T108, from the checklist's AWS sections (24, 25 and 27
 ```
 ./serena aws test                  # personal-dev (or --env NAME), signed in with aws sso login
 ./serena aws test -k t96 --headed  # one test, with the browser showing
+./serena aws test --env ucb-qa --museum bampfa   # another museum's; without it, PAHMA's
 ```
 
 - **You run it, signed in.** Never in CI and never by Claude (D229). It checks the sign-in and that the environment is
@@ -91,6 +92,10 @@ October 21, 2026): T90 to T108, from the checklist's AWS sections (24, 25 and 27
   tests refuse any address but the one the environment's last deploy saved in `deploy/environments/<env>.url`
   (D225). In an environment its pipeline deploys, `./serena aws test` saves that file itself, from the Terraform state
   the pipeline applied.
+- **Which museum** (MON-122): `--museum MUSEUM`, before any pytest options; without it, PAHMA, or the first museum
+  listed where PAHMA isn't served. `SERENADE_ADMIN_USER` must be one of that museum's admins. For another museum on QA,
+  the six tests that need a file served (T95 to T98, T101 and T102) skip, since they read PAHMA's SERENA-TEST-001, and
+  so do those marked `changes`.
 - **What it checks:** `./serena aws status`; `/health` and that the image is the checked-out commit (tagged
   `<commit>-<time>` by a deploy from a laptop, with the commit's first 12 characters by the pipeline); the fake ETL's
   refreshes (`./serena aws etl … --json`); a file request's 302 to a signed address, its delivery and CloudFront's

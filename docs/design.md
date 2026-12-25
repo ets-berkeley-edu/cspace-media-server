@@ -1918,7 +1918,8 @@ their hashed names, with no CDN (D296).
     list, the Media search by Blob CSID first), through the same client and service account as a fetch, with its
     timeouts and retries; nothing is stored. It shows whether the record exists or is soft-deleted, its Blob (marked
     when it differs from Serena's), when it last changed, and the museum's lookup fields (D140: configured per museum,
-    `lookup_fields`; PAHMA shows "Approved for web", `media_pahma`'s `approvedForWeb` (the XML element; the ETL's SQL reads it as column `approvedforweb`); a
+    `lookup_fields`; PAHMA shows "Approved for web", `media_pahma`'s `approvedForWeb` (the XML element; the ETL's SQL reads it as column `approvedforweb`),
+    and BAMPFA "Website display level", `media_bampfa`'s `websiteDisplayLevel` (MON-122); a
     vocabulary term shows by its display name, a boolean as Yes or No). Serena never decides from them:
     the ETL's rules do, partly from the Object record, which isn't shown. A size without a cached copy of a record
     that is soft-deleted or gone is shown as refused, since its fetch would be. If CollectionSpace can't be reached,
@@ -2117,7 +2118,8 @@ their hashed names, with no CDN (D296).
   objects), run with `./serena ui` against the local stack and the simulator's synthetic accounts (decided October
   10, 2026). Not in CI yet. A second set, `serenade/aws/`, checks a deployed environment after a deploy or resume
   (`./serena aws test`, D222 to D231): what Serena serves through CloudFront, the admin app, a recall it cancels and
-  the logs' permission errors; against a real CollectionSpace only the tests that look, except on QA against PAHMA
+  the logs' permission errors; against a real CollectionSpace only the tests that look, for the museum
+  `--museum` names, or PAHMA (MON-122), except on QA against PAHMA
   QA, where the recall and its cancellation run too, on SERENA-TEST-001 (decided December 15, 2026). Run by hand, signed in, never
   in CI. A third, `serenade/qa/`, automates the testing checklist's section 63 on QA (`ucb-qa`; `ucb-stage2` until it's
   retired) against PAHMA QA's

@@ -10,6 +10,12 @@ original: false
 placeholder_blob_csid: null
 # The CollectionSpace role that marks a Serena admin (design: Admin web app)
 admin_role: Serena_Admin
+# The Media record field Media look up shows from CollectionSpace, beside Serena's records (D140); Serena never decides
+# from it. BAMPFA's ETL leaves an image out of the public core when it's "No public display"; the other values
+# ("Display thumbnail only", "Display larger size") and an empty one are public. `field` is the XML element's name,
+# which is case-sensitive, though the ETL's SQL column is websitedisplaylevel.
+lookup_fields:
+  - {part: media_bampfa, field: websiteDisplayLevel, label: Website display level}
 settings:
   watchdog_deadline: "08:00"          # Pacific time: today's refresh must be updated or abandoned by then
   etl_poll_interval_seconds: 15       # returned to the ETL in every refresh response

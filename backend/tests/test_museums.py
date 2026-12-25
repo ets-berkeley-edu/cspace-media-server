@@ -35,6 +35,11 @@ def test_only_pahma_has_a_placeholder_image() -> None:
                      "ucjeps": None}
 
 
+def test_media_look_up_shows_each_museums_public_display_field() -> None:
+    shown = {key: [(f.part, f.field) for f in museum.load(key).lookup_fields] for key in ("bampfa", "pahma")}
+    assert shown == {"bampfa": [("media_bampfa", "websiteDisplayLevel")], "pahma": [("media_pahma", "approvedForWeb")]}
+
+
 @pytest.mark.parametrize("key", ["bampfa", "botgarden", "cinefiles", "pahma", "ucjeps"])
 def test_starting_settings(key: str) -> None:
     settings = museum.load(key).settings

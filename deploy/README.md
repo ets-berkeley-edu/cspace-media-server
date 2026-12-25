@@ -39,7 +39,7 @@ and alarms (pull request 18). The simulated CollectionSpace and the fake ETL, as
 | `./serena aws replay --log <month>.tsv.gz --busiest hour` | With the simulator only (D279): replays a slice of a cleaned access log against the environment, then prints the web and worker services' CPU and memory from CloudWatch for the run (D278 to D288). `--busiest minute`, or `--from 2026-09-30T19:00 --minutes 60`; `--speed 5` for five times the real rate; `--follow N` to follow one redirect in N; `--first-row N` for new, uncached records (a cold run again). `--dry-run` sends nothing: it prints the slice and the `./serena aws etl … --sizes …` command to run first. See `serenade/README.md`, The access-log replay. |
 | `./serena aws replay --events <log>.json --cached <list> --busiest hour` | QA only (`--env ucb-qa`): replays another Serena's requests, for the files `fill-cache` put in QA's cache, then prints the services' CPU and memory (D338). `--from 2026-12-20T10:00 --minutes 60` (Pacific time) for another slice; `--speed 20` for twenty times the real rate; `--dry-run` sends nothing. |
 | `./serena aws fill-cache <museum> --list FILE --source URL [--limit N] [--per-second N]` | QA only (`--env ucb-qa`): copies into QA's cache the files on the list that another Serena has already served, as one task in QA, at most 5 requests a second unless `--per-second` says otherwise (D337). It asks first, then shows the task's progress. Files QA has are skipped, so running it again carries on where it stopped. See `serenade/README.md`, Filling QA's cache. |
-| `./serena aws test [pytest options]` | The AWS tests (`serenade/aws/`, T90 to T105) against the running environment, after a deploy or resume: about 5 to 10 minutes. Against a real CollectionSpace only the tests that look; set `SERENADE_ADMIN_USER` and it asks for the password. See `serenade/README.md`, The AWS tests. |
+| `./serena aws test [--museum MUSEUM] [pytest options]` | The AWS tests (`serenade/aws/`, T90 to T105) against the running environment, after a deploy or resume: about 5 to 10 minutes. They use one museum: `--museum`'s, or PAHMA. Against a real CollectionSpace only the tests that look; set `SERENADE_ADMIN_USER` and it asks for the password. See `serenade/README.md`, The AWS tests. |
 | `./serena aws list <museum> [--limit N] [--kind KIND]` | What Serena may serve for the museum, from its servability table (the last updated refresh's servable list): each file's kind, access and Media CSID, with its address. The first 25, or N (`--limit 0` for all); `--kind image` (or `pdf`, `3D` ...) for one kind. Only reads. With the simulator, a deploy or pause empties the simulator but not this table, so a listed file not cached yet can't be fetched until `./serena aws etl` runs again. |
 | `./serena aws cspace-secret <museum>` | Sets the museum's read-only CollectionSpace service account. It asks for the user name and password and passes them straight to Secrets Manager. Not with the simulator, whose account deploy sets. |
 | `./serena aws etl-token <museum> [--show]` | Makes a new random ETL token. The old one becomes "previous" and keeps working until the next rotation. Shows the new token once, for the ETL's token file (Jira CSW-1027). Where the museum's ETL server reads its token with its own role (`ETL_READER_ROLE_ARNS`), the token isn't shown unless `--show`. |
@@ -389,9 +389,20 @@ are on the production webapps host, as PAHMA's are; check that first.
 
 8. **Before cutover:** at least one ETL list update in production (Past refreshes: Updated), the museum's settings
    checked in the admin app (size limits, delta threshold), and records the museum names checked by its staff (scheme
-   8 in `docs/testing.md`).
-9. **Cutover:** DevOps points Apache's `/<museum>/imageserver/` at Serena. Going back is pointing it at the legacy
-   imageserver again, which keeps running until every museum has moved.
+   8 in `docs/testing.md`). Also, each learned from PAHMA's cutover:
+   - **Staff images.** Serena serves only what the public core lists. If the museum's staff have an internal portal, it
+     has its own signed-in image address first, and the redirect rule leaves that address alone.
+   - **Reports.** The museum's CollectionSpace reports that show images are checked: they follow the redirect, and
+     none needs an image that isn't public.
+   - **What must already be live** is written down, with who checked each part and when.
+   - **A real browser, through the redirect, in QA.** An `<img>` follows the redirect, but anything a page loads with
+     script (a 3D model, for example) needs a CORS header, which the load balancer's redirect doesn't send. Open the
+     portal's pages with the browser's console showing, and expect no errors.
+9. **Cutover:** DevOps adds the museum's own redirect rule (or points Apache's `/<museum>/imageserver/` at Serena),
+   first for requests with a test header, as PAHMA's was (checklist section 93). Going back is removing it: the legacy
+   imageserver keeps running until every museum has moved. Once the museum's portal links to Serena itself, going back
+   also needs the portal's image address put back. After the cutover, check the pages again in a real browser, PAHMA's
+   too.
 10. **After cutover:** the cache starts empty, so expect about a quarter of requests to be hits in the first days,
     rising toward two-thirds over the first month (`docs/access-log-analysis.md`); misses are what reach CollectionSpace.
     Watch the alarms. They're for the whole environment, not per museum, so an alarm doesn't name the museum: Past
@@ -399,8 +410,8 @@ are on the production webapps host, as PAHMA's are; check that first.
     museum ends later in the night; confirm with the ETL team that every museum's refresh still starts before
     midnight Pacific (design: Open questions, The ETL's schedule).
 
-`./serena aws test` runs against the first museum the environment lists, not always PAHMA (`--synthetic` always uses
-PAHMA), and `SERENADE_ADMIN_USER` must be one of that museum's admins.
+`./serena aws test --museum <museum>` tests the new museum, and `SERENADE_ADMIN_USER` must be one of its admins.
+Without `--museum` it tests PAHMA, as `--synthetic` always does.
 
 **What each museum needs besides.**
 

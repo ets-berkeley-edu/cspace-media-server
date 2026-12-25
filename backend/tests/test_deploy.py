@@ -470,6 +470,27 @@ def shell_function(aws_sh: str, name: str) -> str:
     return match.group(0)
 
 
+@pytest.mark.parametrize(("wanted", "served", "answer"), [
+    ("", "bampfa=https://b.test pahma=https://p.test", "pahma"),  # adding BAMPFA doesn't change what's tested
+    ("bampfa", "bampfa=https://b.test pahma=https://p.test", "bampfa"),
+    ("", "bampfa=https://b.test ucjeps=https://u.test", "bampfa"),
+    ("bampfa", "pahma=https://p.test", None),
+    ("pah", "pahma=https://p.test", None),
+])
+def test_the_museum_the_aws_tests_use(wanted: str, served: str, answer: str | None) -> None:
+    """MON-122: ./serena aws test [--museum MUSEUM]."""
+    aws_sh = (DEPLOY / "aws.sh").read_text()
+    script = "\n".join(["set -euo pipefail", "ENV=test", 'die() { echo "$*" >&2; exit 1; }',
+                        shell_function(aws_sh, "museum_names"), shell_function(aws_sh, "test_museum"),
+                        'test_museum "$1" "$2"'])
+    done = subprocess.run(["bash", "-c", script, "test", wanted, served],  # noqa: S603, S607
+                          capture_output=True, text=True, check=False)
+    if answer is None:
+        assert done.returncode == 1 and f"doesn't serve '{wanted}'" in done.stderr
+    else:
+        assert (done.returncode, done.stdout.strip()) == (0, answer)
+
+
 SIMULATOR = "pahma=http://fakecspace.serena-qa.internal:8180/pahma"
 QA, PRODUCTION = "pahma=https://pahma.qa.collectionspace.org", "pahma=https://pahma.collectionspace.org"
 
