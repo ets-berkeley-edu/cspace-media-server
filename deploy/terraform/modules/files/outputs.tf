@@ -25,6 +25,7 @@ output "test" {
     behavior_paths = [for b in aws_cloudfront_distribution.main.ordered_cache_behavior : b.path_pattern]
     signed_paths   = [for b in aws_cloudfront_distribution.main.ordered_cache_behavior : b.path_pattern if try(length(b.trusted_key_groups), 0) > 0]
     static_files   = keys(aws_s3_object.static)
+    static_cache   = distinct([for o in aws_s3_object.static : o.cache_control])
     cors_origins = {
       for name, policy in { files = aws_cloudfront_response_headers_policy.files, static = aws_cloudfront_response_headers_policy.static } :
       name => policy.cors_config[0].access_control_allow_origins[0].items

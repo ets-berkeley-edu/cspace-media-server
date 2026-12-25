@@ -221,11 +221,14 @@ resource "aws_s3_bucket_policy" "static" {
   depends_on = [aws_s3_bucket_public_access_block.static]
 }
 
+# CloudFront keeps a file as long as the file's own Cache-Control says, and for a day without one. The header the response
+# headers policy adds is only for browsers.
 resource "aws_s3_object" "static" {
-  for_each     = local.static_files
-  bucket       = aws_s3_bucket.static.id
-  key          = each.key
-  source       = "${path.module}/../../../../backend/serena/static/${each.value}"
-  etag         = filemd5("${path.module}/../../../../backend/serena/static/${each.value}")
-  content_type = "image/svg+xml"
+  for_each      = local.static_files
+  bucket        = aws_s3_bucket.static.id
+  key           = each.key
+  source        = "${path.module}/../../../../backend/serena/static/${each.value}"
+  etag          = filemd5("${path.module}/../../../../backend/serena/static/${each.value}")
+  content_type  = "image/svg+xml"
+  cache_control = "public, max-age=300"
 }

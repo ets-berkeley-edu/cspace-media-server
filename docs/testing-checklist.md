@@ -6235,16 +6235,26 @@ Batik 1.9.1 on Richard's Mac. The old one failed with the report's error; the ne
 You need: a CollectionSpace account that may run reports. A read-only account may not: clicking a report's name does
 nothing. Running a report changes no records.
 
-- [ ] **1. The file is the new one.**
+- [x] **1. The file is the new one.**
 
   ```bash
   curl -sL "https://<QA>/pahma/imageserver/blobs/00000000-0000-0000-0000/derivatives/Medium/content" | grep -cE '<desc>'
   ```
 
-  Expected: `1`. If it's `0` within five minutes of the deploy, wait: CloudFront keeps the old file that long.
-- [ ] **2. On ucb-qa, a report with both kinds of image.** In PAHMA QA's CollectionSpace, use a group (create one if
-  needed) with one Object whose primary image is servable and one whose primary image isn't: two of the SERENA-TEST
-  records. Open the group, then **Reports**, **Group Report with Images**, **Run**. Expected: a PDF, with the first
-  Object's picture and the gray unavailable image for the second. No "Error running report".
-- [ ] **3. On ucb-prod.** The same report, on an existing group that has an Object whose primary image isn't public.
+  Expected: `1`. If it's `0` within five minutes of the deploy, wait: CloudFront keeps the old file that long. (The first
+  deploy, on December 25, 2026, needed CloudFront's copies cleared by hand: until the files carried their own
+  `Cache-Control`, CloudFront kept them for a day.)
+
+  Result, December 25, 2026: the new file on ucb-qa and ucb-prod, after CloudFront's copies were cleared.
+- [x] **2. On ucb-qa, a report with both kinds of image.** In PAHMA QA's CollectionSpace, use an existing group that has
+  Objects whose primary image is servable and Objects whose primary image isn't. This report prints only an image marked
+  as primary, and the SERENA-TEST records have none, so they can't be used. Open the group, then **Reports**, **Group
+  Report with Images**, **Run**. Expected: a PDF, with pictures and, for the images Serena won't serve, the gray
+  unavailable image. No "Error running report".
+
+  Result, December 25, 2026: passed, on a group of 35 Objects: 8 pages, with both.
+- [x] **3. On ucb-prod.** The same report, on an existing group that has an Object whose primary image isn't public.
   Don't create or change a group for this. Expected: as in step 2.
+
+  Result, December 25, 2026: passed, on the group whose report had failed: 8 pages, with the unavailable image for the
+  6 Objects whose image isn't public.
