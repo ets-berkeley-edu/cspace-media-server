@@ -6137,7 +6137,7 @@ email address; the new ones were checked by the unit and Selenium tests.)
   have it, 1 chosen)"; the alert said "An admin recalled Media record 9-5178". Cancelled half a minute later: no active
   recall left, and the cancellation has its own audit entry and alert.)
 
-## 104. BAMPFA on ucb-qa: what it serves and refuses, and its redirect (about an hour over two days; after BAMPFA is turned on there; MON-122, MON-123)
+## 104. BAMPFA on ucb-qa: what it serves and refuses, and its redirect (about an hour over two days; after BAMPFA is turned on there; MON-122, MON-123; done on ucb-qa December 25, 2026, but for step 4's nightly list and step 13's portal)
 
 What it checks: that Serena serves BAMPFA's public images on QA, in its two sizes only, and refuses everything else;
 then the redirect from webapps-qa, and going back. BAMPFA is Serena's second museum. It has images only: no PDFs,
@@ -6165,7 +6165,7 @@ name BAMPFA QA's portal links its images to, and `<blob 101>` is record 101's Bl
 
 **Day one.**
 
-- [ ] **1. The header.** Sign in to QA's admin app as a BAMPFA admin. Expected: the header says "AWS · UC Berkeley QA",
+- [x] **1. The header.** Sign in to QA's admin app as a BAMPFA admin. Expected: the header says "AWS · UC Berkeley QA",
   naming no museum. If it still says "PAHMA QA", the setting in SSM wasn't changed:
 
   ```bash
@@ -6173,7 +6173,7 @@ name BAMPFA QA's portal links its images to, and `<blob 101>` is record 101's Bl
   ```
 
   It takes effect with the next deploy.
-- [ ] **2. The AWS tests, for each museum.** On the VPN, with `SERENADE_ADMIN_USER` a BAMPFA admin:
+- [x] **2. The AWS tests, for each museum.** On the VPN, with `SERENADE_ADMIN_USER` a BAMPFA admin:
 
   ```bash
   cd <your clone> && ./serena aws test --env ucb-qa --museum bampfa
@@ -6182,30 +6182,36 @@ name BAMPFA QA's portal links its images to, and `<blob 101>` is record 101's Bl
   Expected: it says "museum bampfa"; nothing fails. T92 to T94, T103 and T104 skip (a real CollectionSpace other than
   PAHMA QA), and so do T95 to T98, T101 and T102 (they read PAHMA's records). Then run it without `--museum`, with
   `SERENADE_ADMIN_USER` a PAHMA admin. Expected: "museum pahma", and the same result as before BAMPFA was added.
-- [ ] **3. Make the records,** with the team's script, before 21:01 Pacific. Expected: eight records, no WARNING.
 
-**Day two, after the night's ETL run.**
+  Result, December 24, 2026: BAMPFA 7 passed and 12 skipped; PAHMA 15 passed and 4 skipped, as before.
+- [x] **3. Make the records,** with the team's script, before 21:01 Pacific. Expected: eight records, no WARNING.
+
+**Day two, after the night's ETL run.** (On December 24, 2026, steps 5 to 8 were done the same evening, after a list
+sent by hand.)
 
 - [ ] **4. The ETL list.** In the admin app, **Past refreshes** for BAMPFA shows last night's as **Updated**. In **Media
   look up**, look up each record's Blob CSID. Expected: "In the ETL list" as the table above says for all eight.
-- [ ] **5. Media look up's comparison.** For 101 to 104, the CollectionSpace side shows **Website display level** with the
+
+  Result, December 24, 2026: Media look up is as the table says for all eight, from a list sent by hand (18,347 images,
+  Updated). Left: the same after an automatic nightly run.
+- [x] **5. Media look up's comparison.** For 101 to 104, the CollectionSpace side shows **Website display level** with the
   table's value, and nothing for 103. This is the check that the field's name is right on a real record.
-- [ ] **6. The two sizes.** For record 101:
+- [x] **6. The two sizes.** For record 101:
 
   ```bash
   for s in derivatives/Medium/content derivatives/Thumbnail/content derivatives/Small/content derivatives/OriginalJpeg/content content; do echo "$s: $(curl -sL -o /dev/null -w '%{http_code} %{content_type}' "https://<QA>/bampfa/imageserver/blobs/<blob 101>/$s")"; done
   ```
 
   Expected: `200 image/jpeg` for Medium and Thumbnail, and `image/svg+xml` (the unavailable image) for the other three.
-- [ ] **7. Refused records.** The same Medium address for 104, 105, 106 and 108 gives `image/svg+xml`. For 102, 103 and
+- [x] **7. Refused records.** The same Medium address for 104, 105, 106 and 108 gives `image/svg+xml`. For 102, 103 and
   107 it gives `image/jpeg`.
-- [ ] **8. A recall.** In the admin app, recall record 107 with the reason "Checklist 104", then request its Medium
+- [x] **8. A recall.** In the admin app, recall record 107 with the reason "Checklist 104", then request its Medium
   again. Expected: `image/svg+xml`. Cancel the recall. Expected: `image/jpeg`.
 
 **The redirect, on webapps-qa's load balancer.** BAMPFA's rule is its own, separate from PAHMA's, so it can be removed
 alone. It matches BAMPFA's image paths and not `/bampfa/staffimages/`.
 
-- [ ] **9. For test requests only.** With the rule's `X-Serena-Test: 1` condition:
+- [x] **9. For test requests only.** With the rule's `X-Serena-Test: 1` condition:
 
   ```bash
   curl -sIL -H 'X-Serena-Test: 1' 'https://<webapps-qa>/bampfa/imageserver/blobs/<blob 101>/derivatives/Medium/content' | grep -iE '^HTTP|^location|^content-type'
@@ -6213,17 +6219,32 @@ alone. It matches BAMPFA's image paths and not `/bampfa/staffimages/`.
 
   Expected: `302` to `<QA>`, `302` to a signed address under `/bampfa/objects/`, then `200` and `image/jpeg`. Without the
   header there's no redirect to `<QA>`. With the header, PAHMA's images go where they went before.
-- [ ] **10. For everyone, in a real browser.** Remove the header condition. With the browser's console open, on BAMPFA
-  QA's portal: find record 101's Object, open its page, open the gallery and click the image. Expected: the image loads
-  from `<QA>`, and the console shows no errors. (The click asks for a full size BAMPFA doesn't serve until HMP-532 is
-  done, so it shows the unavailable image.) Images copied from production show as unavailable: QA lacks their files.
-- [ ] **11. Staff images.** Signed in to BAMPFA QA's internal portal, record 104's image shows, from an address with
-  `/staffimages/`. In a private window, that address is refused. (After CSW-1066.)
-- [ ] **12. A report.** Run a BAMPFA QA report that shows images, on record 101's Object. Expected: its image prints.
+- [x] **10. For everyone, in a real browser.** First, BAMPFA QA's portal must link its images to `<webapps-qa>`: without
+  an `IMAGESERVER_URL` of its own it links to production's address, which QA's rule can't affect. Then remove the header
+  condition. With the browser's console open, on BAMPFA QA's portal: find record 101's Object, look at it in each of the
+  results' views, and open its page. Expected: the image loads from `<QA>`, and the console shows no errors. The
+  portal's images aren't links, so there's no image to click (HMP-532 was closed for that reason). Images copied from
+  production show as unavailable: QA lacks their files.
+
+  Result, December 24, 2026: passed, in all four views, the slideshow, the record page and the home page.
+- [x] **11. Staff images.** Signed in to BAMPFA QA's internal portal, an image that isn't public shows, from an address
+  with `/staffimages/`. In a private window, that address is refused. (After CSW-1066.) Use a record copied from
+  production, not record 104: the webapps on QA don't have the synthetic records' files.
+
+  Result, December 24, 2026: passed.
+- [x] **12. A report.** Run BAMPFA QA's **Collections Worksheet** on record 101's Object, then on 104's, as a PDF and as
+  Word (its default). Expected: 101's image prints, and 104 prints the gray unavailable image.
+
+  Result, December 25, 2026: passed, in both formats.
 - [ ] **13. PAHMA is unchanged.** On PAHMA QA's portal, a SERENA-TEST record's image shows, and 061's 3D model draws with
   its texture.
-- [ ] **14. Going back.** Remove BAMPFA's rule. Expected: step 9's command, without the header, is answered by the
+
+  So far, December 25, 2026: 001's image and 061's model and texture come through `<webapps-qa>` as before. Not yet seen
+  in PAHMA QA's portal, which linked its images to production's Serena that day.
+- [x] **14. Going back.** Remove BAMPFA's rule. Expected: step 9's command, without the header, is answered by the
   legacy imageserver, with no redirect; PAHMA's images still go to Serena. Then put the rule back.
+
+  Result, December 25, 2026: passed, and the rule is back.
 
 ## 105. CollectionSpace reports with an image Serena won't serve, on ucb-qa, then on ucb-prod (10 minutes each, after each deploy)
 
