@@ -273,6 +273,8 @@ export interface RequestLine {
   signed: boolean
   origin: RequestOrigin | null // null: logged before Serena recorded where requests come from (MON-73: "not recorded")
   details?: CspaceErrorDetails // a cspace error's only (MON-74)
+  // A request on the staff paths (MON-129): its valid link's portal, "" without one, and whether the image was internal.
+  staff?: {portal: string, internal: boolean} | null
 }
 
 /** Where a request came from (MON-74, D318), as logged: "" for a referrer or User-Agent the request didn't send. */
@@ -488,6 +490,7 @@ export interface EndedRecall {
 }
 
 export interface RecallsPage {
+  staff_images?: boolean // a portal may show the museum's internal images to its staff, recalled ones too (MON-129)
   days: number
   active: Recall[]
   ended: EndedRecall[]

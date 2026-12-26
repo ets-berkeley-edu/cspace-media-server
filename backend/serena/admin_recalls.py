@@ -118,7 +118,10 @@ def create_router() -> APIRouter:
         ended = [{"media_csid": e.target, "at": e.at, "by": e.admin, "action": e.action, "details": e.details}
                  for e in t.audit.since(session.tenant, t.clock() - timedelta(days=DAYS_SHOWN))
                  if e.action in (Action.RECALL_ENDED, Action.RECALL_RELEASE, Action.RECALL_CANCEL)]
-        return {"days": DAYS_SHOWN, "active": [_recall_json(x) for x in t.store.recalls(session.tenant)],
+        # staff_images: a portal may show this museum's internal images to its staff (MON-129), who still see a recalled
+        # one: the page says so.
+        return {"staff_images": bool(request.app.state.settings.staff_key_secret_ids.get(session.tenant)),
+                "days": DAYS_SHOWN, "active": [_recall_json(x) for x in t.store.recalls(session.tenant)],
                 "ended": ended, "max_numbers": recalls.MAX_NUMBERS_GIVEN,
                 "max_in_box": recalls.MAX_IN_BOX, "max_in_file": recalls.MAX_IN_FILE}
 

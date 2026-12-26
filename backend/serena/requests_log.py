@@ -45,6 +45,8 @@ LOGGERS = {"served": "serena.imageserver", "unserved": "serena.unserved"}
 # Past requests page's cspace error dialog shows them. Logs Insights leaves out a field a line doesn't have.
 DETAILS = ("request_id", "referrer", "client", "route", "build", "cspace_step", "cspace_status", "cspace_seconds",
            "cspace_type", "cspace_length", "cspace_first_line", "cspace_print", "media", "failed_at", "remembered")
+# A staff request's mark (MON-129): staff, its portal when its link was valid, and internal when the file served was.
+STAFF = ("staff", "portal", "internal")
 TASK = "task"  # the web task that answered: the end of its log stream's name, in AWS
 CSPACE_ERROR = "cspace_error"
 _MUSEUM = re.compile(r"^[a-z]+$")
@@ -82,6 +84,9 @@ class Line:
     # Where the request came from (MON-74, D318): referrer, client and route, as logged ("" for a referrer or client
     # the request didn't send). None for a line logged before that build: not recorded, which isn't "none".
     origin: dict[str, str] | None = None
+    staff: bool = False  # asked for on the staff paths (MON-129), whatever its link
+    portal: str = ""  # the portal whose valid staff link it came with
+    internal: bool = False  # it was served an internal image, not a public one
 
 
 @dataclass(frozen=True)
@@ -179,7 +184,8 @@ def query_text(kind: QueryKind, museum: str) -> str:
     an admin types can change a query."""
     base = _base(museum)
     if kind is QueryKind.LINES:
-        return (f"fields time, message, reason, path, kind, cache, signed, {', '.join(DETAILS)}, @logStream "
+        return (f"fields time, message, reason, path, kind, cache, signed, {', '.join(STAFF + DETAILS)}, "
+                "@logStream "
                 f"| {base} "
                 f"| sort @timestamp desc | limit {MAX_LINES}")
     if kind is QueryKind.SERVED_BY_DAY:
@@ -380,7 +386,7 @@ class FileReader:
     def run(self, museum: str, start: datetime, end: datetime) -> dict[QueryKind, list[Row]]:
         chosen = self._chosen(museum, start, end)
         lines = [{key: _text(entry.get(key)) for key in ("time", "message", "reason", "path", "kind", "cache",
-                                                          "signed", *DETAILS) if entry.get(key) is not None}
+                                                          "signed", *STAFF, *DETAILS) if entry.get(key) is not None}
                  for _, entry in chosen[:MAX_LINES]]
         served: Counter[str] = Counter()
         unserved: Counter[tuple[str, str]] = Counter()
@@ -515,7 +521,9 @@ def build(museum: str, range_: str, start: datetime, end: datetime, rows: dict[Q
     lines = [Line(
         at=row.get("time", ""), outcome=row.get("message", ""), reason=row.get("reason", ""),
         path=row.get("path", ""), kind=row.get("kind", ""), cache=row.get("cache", ""),
-        signed=row.get("signed", "").lower() in ("true", "1"), details=_details(row), origin=_origin(row))
+        # "signed" is logged for a staff link too; here it means a reader's link to a restricted file (D105)
+        signed=_true(row.get("signed")) and not _true(row.get("staff")), details=_details(row), origin=_origin(row),
+        staff=_true(row.get("staff")), portal=row.get("portal", ""), internal=_true(row.get("internal")))
         for row in rows[QueryKind.LINES]]
     return Report(
         museum=museum, range=range_, start=start, end=end,

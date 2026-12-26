@@ -6460,3 +6460,29 @@ Take the address of an image from the ETL's output. Replace `imageserver` with `
 - [ ] **5. Not turned on elsewhere.** On ucb-qa, after its next deploy: `./serena aws status --env ucb-qa` shows no
   staff key. The pipeline's plan changes only CloudFront's function (it knows the internal files' address now) and the
   task definitions: no new secret, CloudFront path or bucket policy.
+
+## 110. Staff requests and recalls in the admin app, locally (10 minutes, before merging the pull request; MON-129)
+
+What it checks: Past requests marks staff requests, and Recalls says that staff still see a recalled image. The local
+stack has staff keys; ucb-qa and ucb-prod have none, so there only the words "to the public" on Recalls change.
+
+```bash
+./serena down && ./serena up && ./serena etl pahma
+```
+
+- [ ] **1. The recall wording.** In the admin app (`http://localhost:8300/admin/`), open Recalls. Expected: "to the
+  public at once", and a second paragraph saying staff still see a recalled image. Recall
+  `855049af-600c-5140-b50a-b429566c8278`. Expected: before you confirm, "This hides it from the public only."
+- [ ] **2. The Staff column.** Open each address in a browser: the staff link this prints, then the public one.
+
+  ```bash
+  ./serena staff-link /pahma/staffimages/blobs/855049af-600c-5140-b50a-b429566c8278/derivatives/Medium/content
+  ```
+
+  `http://localhost:8300/pahma/imageserver/blobs/855049af-600c-5140-b50a-b429566c8278/derivatives/Medium/content`
+
+  Expected: the image, then the unavailable image. On Past requests, press Refresh. The first request says "webapps" and
+  "internal image" under Staff, and "(staff)" after its Blob CSID; the second has nothing there, and is "recalled".
+- [ ] **3. Media look up from it.** Click the staff request's Blob CSID, then "Media look up". Expected: "Not served:
+  recalled", as for the public address.
+- [ ] **4. Export CSV.** Expected: the staff request's last three columns are `yes`, `webapps` and `yes`.

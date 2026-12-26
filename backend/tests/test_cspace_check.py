@@ -107,6 +107,15 @@ def test_check_with_collectionspace_now(client: TestClient, store: Any) -> None:
     assert again.status_code == 429 and "Try again in 10 seconds" in again.json()["detail"]
 
 
+def test_a_staff_requests_path_is_checked_too(client: TestClient, store: Any) -> None:
+    """MON-129: a cspace error on a staff request opens the same check."""
+    add_blob(store, "pahma", BLOB, MEDIA)
+    fake.add(MEDIA, blob=BLOB)
+    sign_in(client)
+    body = client.get(CHECK, params={"path": PATH.replace("imageserver", "staffimages")}).json()
+    assert (body["media_csid"], body["blob_csid"]) == (MEDIA, BLOB)
+
+
 def test_a_path_serena_cant_check(client: TestClient, store: Any) -> None:
     sign_in(client)
     for path in ("/bampfa/imageserver/blobs/x/content", "/pahma/imageserver/blobs/not-a-csid/content", PATH):

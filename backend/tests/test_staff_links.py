@@ -1,6 +1,7 @@
 """Staff links and the staff paths (design: Internal images for signed-in staff; MON-129): the signature, then what a
 valid staff link opens, public and internal."""
 import json
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -26,6 +27,10 @@ from serena.signed_links import SigningKeysUnavailable
 from serena.staff_links import StaffKeys, StaffVerdict, signature, verify
 from serena.store import Store
 from serena.unserved import MemoryRecorder, Reason
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from serenade.load.replay_served import requests_for  # type: ignore[import-not-found,unused-ignore]
+from serenade.load.served_list import served_files  # type: ignore[import-not-found,unused-ignore]
 
 # All synthetic: the CSIDs, the person's code and the keys are made up for the tests.
 BLOB = "0a1b2c3d-1111-2222-3333-444455556666"
@@ -652,3 +657,14 @@ def test_staff_requests_have_threads_of_their_own(client: TestClient, store: Sto
     client.get(url(path()))
     client.get(f"/pahma/imageserver/{path('Small')}")
     assert names[0].startswith("staff") and not names[1].startswith("staff")
+
+
+def test_the_qa_tools_skip_what_serena_logs_for_staff(client: TestClient, store: Store, log_file: Path) -> None:
+    """The real lines, so a change to either side shows: fill-cache's list and the replay (design: Keeping internal
+    images out of public places)."""
+    internal()
+    served(client, url(path()))
+    lines = log_file.read_text().splitlines()
+    assert log_lines(log_file, "served")[0][0]["internal"] is True
+    assert not served_files(lines, "pahma")
+    assert requests_for(lines, "pahma", {(BLOB, "Medium")}) == ([], 0)

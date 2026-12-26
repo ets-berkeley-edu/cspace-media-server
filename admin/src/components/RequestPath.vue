@@ -26,6 +26,7 @@
     <!-- ⧉ only for a shortened value (Richard, October 14, 2026); a path shown whole is selected with one click. -->
     <CopyButton v-if="parts || media ? true : shortPath(path) !== path" :value="path" label="path" />
     <span v-if="!parts && !media" class="text-medium-emphasis"> (not a Blob path)</span>
+    <span v-else-if="isStaffPath(path)" class="text-medium-emphasis"> (staff)</span>
   </span>
 </template>
 
@@ -33,12 +34,13 @@
 import {computed} from 'vue'
 import CopyButton from '@/components/CopyButton.vue'
 import FileLink from '@/components/FileLink.vue'
-import {blobOfPath, blobPathOf, isCsid, mediaPathOf, short, shortPath} from '@/words'
+import {blobOfPath, blobPathOf, isCsid, isStaffPath, mediaPathOf, short, shortPath} from '@/words'
 
 // A request's path on Past requests (Richard, October 14, 2026): a Blob path Serena serves shows its Blob CSID,
 // shortened (its size has its own column), and opens the file when the CSID is one CollectionSpace makes (D145). Any
 // Media URL (pull request 15, D179) shows "Media <CSID…>" and opens the file the same way. Any other path shows itself,
-// shortened (shortPath), with "(not a Blob path)". The path on hover; ⧉ copies it.
+// shortened (shortPath), with "(not a Blob path)". The path on hover; ⧉ copies it. "(staff)" sets a staff path apart from
+// the same file's public one (MON-129), above all in Most requested.
 const props = defineProps<{path: string}>()
 const emit = defineEmits<{open: []}>()
 const parts = computed(() => blobPathOf(props.path))

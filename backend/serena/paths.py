@@ -130,12 +130,15 @@ _STARTS = ("imageserver", "blobs", "media")
 def given(museum: Museum, museums: dict[str, Museum], text: str, verb: str = "looking up") -> Given:
     """Forgives a path's shape: a URL or a path, with or without its leading slash, and with no museum
     (`imageserver/blobs/…`, `blobs/<CSID>/…`) for the signed-in museum's. Another museum's path says which museum it
-    is. Any query string is dropped, and `shown` never has the PDF link suffix."""
+    is. A staff path (MON-129), as Past requests copies one, is read as the same file's public path. Any query string is
+    dropped, and `shown` never has the PDF link suffix."""
     text = text.strip()
     path = urlsplit(text).path if "://" in text else text.split("?", 1)[0].split("#", 1)[0]
     parts = path.lstrip("/").split("/")
     if parts[0] in _STARTS:
         parts = [museum.key, *parts] if parts[0] == "imageserver" else [museum.key, "imageserver", *parts]
+    if len(parts) > 1 and parts[1] == "staffimages":
+        parts[1] = "imageserver"
     shown = log_path("/" + "/".join(parts))
     if len(parts) < 2 or parts[1] != "imageserver":
         return Given(shown, problem=f"Not one of {museum.name}'s file paths: they start with "

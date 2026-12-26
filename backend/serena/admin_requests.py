@@ -116,6 +116,8 @@ def create_router() -> APIRouter:
             # line has its origin (MON-73), null when logged before Serena recorded it.
             "lines": [{"at": line.at, "outcome": line.outcome, "reason": line.reason, "path": line.path,
                        "kind": line.kind, "cache": line.cache, "signed": line.signed, "origin": line.origin,
+                       # MON-129: null for a public request
+                       "staff": {"portal": line.portal, "internal": line.internal} if line.staff else None,
                        **({"details": line.details} if line.details else {})} for line in report.lines],
         }
 
@@ -203,17 +205,19 @@ def create_router() -> APIRouter:
                         client: ClientFilter = None) -> Response:
         """The lines matching the page's range and filters, newest first, as CSV (D112, D113): formula-safe, like
         the audit log's export. Each line's referring site, client and route (MON-73) are blank when the request sent
-        none and "not recorded" for a line logged before Serena recorded them."""
+        none and "not recorded" for a line logged before Serena recorded them. Its last columns say whether it was a
+        staff request, by which portal's valid link, and whether the image was internal (MON-129)."""
         report, _ = _report(request, session.tenant, range_)
         out = io.StringIO()
         writer = csv.writer(out, lineterminator="\r\n")
         writer.writerow(["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link",
-                         "referring site", "client", "route"])
+                         "referring site", "client", "route", "staff", "portal", "internal"])
         for line in lines_matching(report, outcome, reason, site, client):
             origin = line.origin or dict.fromkeys(("referrer", "client", "route"), "not recorded")
             writer.writerow([csv_cell(value) for value in (
                 line.at, line.outcome, line.reason, line.path, line.kind, line.cache, "yes" if line.signed else "no",
-                origin["referrer"], origin["client"], origin["route"])])
+                origin["referrer"], origin["client"], origin["route"],
+                "yes" if line.staff else "no", line.portal, "yes" if line.internal else "no")])
         day = report.end.date().isoformat()
         return Response(out.getvalue(), media_type="text/csv; charset=utf-8", headers={
             "Content-Disposition": f'attachment; filename="serena-requests-{session.tenant}-{day}.csv"'})

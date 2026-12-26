@@ -25,6 +25,9 @@ describe('Past requests paths', () => {
   it('splits a Blob path into its Blob CSID and size, and nothing else (October 14, 2026)', () => {
     expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB}/derivatives/Medium/content`)).toEqual({blob: BLOB, size: 'Medium'})
     expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB}/content`)).toEqual({blob: BLOB, size: 'original'})
+    expect(blobPathOf(`/pahma/staffimages/blobs/${BLOB}/content`)).toEqual({blob: BLOB, size: 'original'}) // MON-129
+    expect(csidOfPath(`https://example.edu/pahma/staffimages/blobs/${BLOB}/content?uid=x&sig=y`, 'pahma'))
+      .toEqual({csid: BLOB, path: `/pahma/imageserver/blobs/${BLOB}/content`})
     expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB}/derivatives/Thumbnial/content`)?.size).toBe('Thumbnial')
     expect(blobPathOf('/pahma/imageserver/blobs/not-a-csid/content')).toBeNull() // not one of CollectionSpace's two forms (MON-116)
     expect(blobPathOf(`/pahma/imageserver/blobs/${BLOB.toUpperCase()}/content`)).toBeNull() // lowercase only

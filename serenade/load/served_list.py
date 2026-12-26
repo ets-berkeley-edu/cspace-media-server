@@ -24,7 +24,8 @@ ORIGINAL = "original"
 
 def served_files(messages: Iterable[str], museum: str) -> Counter[tuple[str, str]]:
     """(Blob CSID, size) -> requests, for the museum's public files served by Blob CSID. A file served on a signed link
-    (restricted) is left out, and so is a request by Media CSID, whose Blob the log doesn't name."""
+    (restricted) is left out, and so are a staff request, whose file may be internal (MON-129), and a request by Media
+    CSID, whose Blob the log doesn't name."""
     path = re.compile(rf"/{re.escape(museum)}/imageserver/blobs/([^/]+)/(?:derivatives/([^/]+)/)?content")
     found: Counter[tuple[str, str]] = Counter()
     for message in messages:
@@ -33,6 +34,8 @@ def served_files(messages: Iterable[str], museum: str) -> Counter[tuple[str, str
         except ValueError:
             continue
         if not isinstance(line, dict) or line.get("message") != "served" or line.get("museum") != museum:
+            continue
+        if line.get("staff") or line.get("internal"):
             continue
         match = path.fullmatch(str(line.get("path") or ""))
         if match and line.get("signed") is False:

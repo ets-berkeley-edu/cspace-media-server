@@ -141,24 +141,35 @@ def test_paths_and_urls_stand_for_their_csids(client: TestClient) -> None:
     """The recall form takes a Blob path or URL for its Blob CSID, a /media/ path for its Media CSID, with Media look
     up's forgiving rules (Richard, October 14, 2026); "You gave" shows the path, never a PDF link suffix."""
     sign_in(client)
+    staff = f"https://example.edu/pahma/staffimages/blobs/{BLOB}/content?exp=1&uid=someone&kid=k&sig=s"  # MON-129
     pdf = f"https://example.edu/pahma/imageserver/blobs/{BLOB_2}/content/linked_pdf:someone@example.edu?uid=1"
     body = summary(client, "\n".join([
         f"/pahma/imageserver/blobs/{BLOB}/derivatives/Medium/content",
         f"imageserver/media/{MEDIA}/blob/content",  # no museum: the signed-in museum's
         pdf,
+        staff,
         f"/cinefiles/imageserver/blobs/{UNKNOWN}/content",  # another museum's
         "/pahma/imageserver/blobs/not.a.csid/content",
         "linked_pdf:someone@example.edu",
     ]))
     records = {r["media_csid"]: r for r in body["records"]}
     assert records[MEDIA]["entered"] == [f"/pahma/imageserver/blobs/{BLOB}/derivatives/Medium/content",
-                                         f"/pahma/imageserver/media/{MEDIA}/blob/content"]
+                                         f"/pahma/imageserver/media/{MEDIA}/blob/content",
+                                         f"/pahma/imageserver/blobs/{BLOB}/content"]
     assert records[MEDIA_2]["entered"] == [f"/pahma/imageserver/blobs/{BLOB_2}/content/linked_pdf:"]
     reasons = {n["csid"]: n["message"] for n in body["not_found"]}
     assert reasons[f"/cinefiles/imageserver/blobs/{UNKNOWN}/content"] == (
         "That's a Cinefiles path; you're recalling PAHMA's files.")
     assert reasons["/pahma/imageserver/blobs/not.a.csid/content"] == "No valid Blob or Media CSID in this path."
     assert "someone" not in json.dumps(body)
+
+
+def test_the_page_says_whether_staff_still_see_recalled_images(app: Any, client: TestClient) -> None:
+    """MON-129: only at a museum with a portal that may have a staff key."""
+    sign_in(client)
+    assert client.get("/admin/v1/museums/pahma/recalls").json()["staff_images"] is False
+    app.state.settings.staff_key_secret_ids = {"pahma": {"webapps": "serena/test/pahma/staff-key-webapps"}}
+    assert client.get("/admin/v1/museums/pahma/recalls").json()["staff_images"] is True
 
 
 # --- recalling (D118)

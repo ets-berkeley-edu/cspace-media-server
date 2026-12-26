@@ -13,11 +13,15 @@
       {{ note }} <router-link :to="{name: 'audit', params: {museum}}">Audit log</router-link>
     </v-alert>
     <p class="mb-3">
-      A recall stops Serena serving a Media record's file at once, until CollectionSpace and a later refresh catch up.
+      A recall stops Serena serving a Media record's file to the public at once, until CollectionSpace and a later refresh catch up.
       Change the record in CollectionSpace too: a refresh, on a later day, ends the recall once its ETL list
       no longer has the file as public. If the list still has it as public, the recall stays and Serena raises an
       alert, and an admin can release it if CollectionSpace is right. Until a refresh decides it, an admin can cancel a
       recall made by mistake.
+    </p>
+    <p v-if="page?.staff_images" id="recalls-staff" class="mb-3">
+      A recall is for the public only: {{ museumName(museum) }}'s staff, signed in to a portal that shows them internal images, still see
+      a recalled one. To hide it from them too, delete the record in CollectionSpace: they stop seeing it within a day.
     </p>
     <!-- Under the explanation, before the tables, outlined red (Richard, October 14, 2026): it only opens the form;
          solid red is kept for the form's own "Recall <n> Media records", which recalls. -->
