@@ -6321,6 +6321,9 @@ stops when its Media record is deleted. Nothing to check on ucb-qa or ucb-prod y
 automated tests (`backend/tests/test_staff_links.py`) cover restricted and recalled files, replaced images, each kind of
 file, and what happens when CollectionSpace doesn't answer.
 
+Result, December 25, 2026: all five steps passed on the local stack, run by Claude from the pull request's branch before
+it was merged.
+
 Start the stack from this pull request's branch, with a daily refresh, then add a synthetic Media record that the
 refresh doesn't list:
 
@@ -6332,10 +6335,10 @@ refresh doesn't list:
 curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "blob": "0a1b2c3d-1111-2222-3333-444455556666", "kind": "image"}'
 ```
 
-- [ ] **1. The public address refuses it.** Open
+- [x] **1. The public address refuses it.** Open
   `http://localhost:8300/pahma/imageserver/blobs/0a1b2c3d-1111-2222-3333-444455556666/derivatives/Medium/content`.
   Expected: the gray unavailable image.
-- [ ] **2. A staff link opens it.**
+- [x] **2. A staff link opens it.**
 
   ```bash
   curl -sI "$(./serena staff-link /pahma/staffimages/blobs/0a1b2c3d-1111-2222-3333-444455556666/derivatives/Medium/content)" | grep -iE '^(HTTP|location|cache-control)'
@@ -6343,14 +6346,14 @@ curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d
 
   Expected: `302`, a `location` under `/local-cdn/pahma/internal/objects/`, and `cache-control: private, no-store`. In a
   browser, a new link shows the image (a tiny gray square).
-- [ ] **3. The public address still refuses it,** now that Serena has a copy. Repeat step 1.
-- [ ] **4. Deleted in CollectionSpace.** Soft-delete the record in the simulator, then repeat step 2. Expected: a
+- [x] **3. The public address still refuses it,** now that Serena has a copy. Repeat step 1.
+- [x] **4. Deleted in CollectionSpace.** Soft-delete the record in the simulator, then repeat step 2. Expected: a
   `location` of `/unavailable/pahma.svg`.
 
   ```bash
   curl -s -X POST localhost:8380/_fake/delete/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
   ```
-- [ ] **5. The log.** Expected: step 2's line is `served` with `"staff": true` and `"internal": true`; steps 1 and 3 are
+- [x] **5. The log.** Expected: step 2's line is `served` with `"staff": true` and `"internal": true`; steps 1 and 3 are
   `unserved` with `not_listed`, and step 4 with `media_deleted`. No line has `sig=` or `uid=`.
 
   ```bash
