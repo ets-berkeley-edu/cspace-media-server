@@ -6279,3 +6279,37 @@ nothing. Running a report changes no records.
 
   Result, December 25, 2026: passed, on the group whose report had failed: 8 pages, with the unavailable image for the
   6 Objects whose image isn't public.
+
+## 106. Staff links and the staff address, locally (10 minutes, before merging the pull request; MON-129)
+
+What it checks: `/pahma/staffimages/…` serves a public image with a staff link, and nothing without a valid one. Nothing
+to check on ucb-qa or ucb-prod yet: no museum has a staff key there, so every staff address gets the unavailable image.
+The automated tests (`backend/tests/test_staff_links.py`) cover each kind of bad link, other museums' and portals' keys,
+internal files, and what is logged.
+
+Start the stack from this pull request's branch, with a daily refresh:
+
+```bash
+./serena down && ./serena up && ./serena etl pahma
+```
+
+- [ ] **1. A staff link serves a public image.** Take the image's path from the refresh's output (it starts with
+  `/pahma/imageserver/blobs/`), change `imageserver` to `staffimages`, and put it in place of `<path>`:
+
+  ```bash
+  curl -sI "$(./serena staff-link <path>)" | grep -iE '^(HTTP|location|cache-control)'
+  ```
+
+  Expected: `302`, a `location` under `/local-cdn/pahma/objects/`, and `cache-control: private, no-store`. In a browser,
+  the link shows the image.
+- [ ] **2. The link expires.** Run `./serena staff-link <path>`, open the link, wait a little over two minutes (its
+  minute, and the minute of clock difference allowed), and reload it. Expected: the gray unavailable image.
+- [ ] **3. A changed link.** Make a new link, and change `Medium` in it to `Small` before opening it. Expected: the
+  unavailable image.
+- [ ] **4. No link.** Open `http://localhost:8300<path>` with nothing after it. Expected: the unavailable image.
+- [ ] **5. The log.** Expected: step 1's line is `served`, the others are `unserved` with the reasons
+  `signature_expired`, `signature_invalid` and `restricted`; each has `"staff": true`, and none has `sig=` or `uid=`.
+
+  ```bash
+  ./serena logs --no-follow web | grep staffimages
+  ```

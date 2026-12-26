@@ -72,6 +72,8 @@ cd cspace-media-server
   `cinefiles`, `ucjeps`.
 - `./serena failed-update pahma` records a failed ETL list update, repeating PAHMA's last updated ETL list, for trying
   the admin app's failed-update pages; the worker retries it 10 minutes later.
+- `./serena staff-link /pahma/staffimages/blobs/<blob CSID>/content` prints a staff link as a museum's portal would sign
+  it, good for a minute (`--seconds N`), with a key made for the local stack (testing checklist section 106).
 - The admin app is at http://localhost:5373/admin/. It's ready about a minute after `./serena up` finishes (its
   container installs its packages first): if the page doesn't load, wait and reload. Sign in with one of the
   simulator's synthetic accounts, each with its name as its password:

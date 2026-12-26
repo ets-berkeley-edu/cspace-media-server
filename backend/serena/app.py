@@ -28,6 +28,7 @@ from . import (
     requests_log,
     signed_links,
     signing,
+    staff_links,
     tables,
 )
 from .admin_sessions import Sessions
@@ -88,6 +89,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, uns
     app.state.s3 = s3
     app.state.signer = _signer(settings, secret_cache)
     app.state.signing_keys = signed_links.SigningKeys(secret_cache, settings.signing_key_secret_ids)
+    app.state.staff_keys = staff_links.StaffKeys(secret_cache, settings.staff_key_secret_ids)
     app.state.fetcher = Fetcher(
         CSpaceClients(settings, secret_cache, cspace_http), s3, settings.buckets, app.state.museum_settings, store,
         fetch_dir=settings.fetch_dir, free_margin_mb=settings.fetch_free_margin_mb,

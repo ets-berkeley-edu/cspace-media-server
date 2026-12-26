@@ -1,0 +1,347 @@
+"""Staff links and the staff paths (design: Internal images for signed-in staff; MON-129). For now a valid staff link
+opens only what the public may see: every internal file is refused, on both paths."""
+import json
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import TENANTS, add_blob, recall
+from fakecspace.app import USERS, stores
+from fakecspace.app import app as fake_app
+from fastapi.testclient import TestClient
+
+from serena import signed_links
+from serena.app import create_app
+from serena.config import Settings
+from serena.museum import DERIVATIVES
+from serena.signed_links import SigningKeysUnavailable
+from serena.staff_links import StaffKeys, StaffVerdict, signature, verify
+from serena.store import Store
+from serena.unserved import MemoryRecorder, Reason
+
+# All synthetic: the CSIDs, the person's code and the keys are made up for the tests.
+BLOB = "0a1b2c3d-1111-2222-3333-444455556666"
+OTHER_BLOB = "0a1b2c3d-1111-2222-3333-444455556667"
+MEDIA = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+KEY, OLD_KEY, GLIMMER_KEY, PDF_KEY = (f"test-key-{letter * 36}" for letter in "abcd")
+KID, OLD_KID, GLIMMER_KID, PDF_KID = "pahma-webapps-2", "pahma-webapps-1", "pahma-glimmer-1", "cinefiles-pdf-1"
+PERSON = "synthetic-person-code_" + "0" * 21
+WEBAPPS, GLIMMER = "serena/test/pahma/staff-webapps", "serena/test/pahma/staff-glimmer"
+NOW = 1_791_590_000
+PATH = f"blobs/{BLOB}/derivatives/Medium/content"
+Query = dict[str, list[str]]
+
+
+# --- the signature, without the app
+
+class FakeSecrets:
+    """Each secret's value, by ID; an exception is raised instead."""
+
+    def __init__(self, values: dict[str, Any]):
+        self.values = values
+
+    def get_json(self, secret_id: str) -> Any:
+        value = self.values[secret_id]
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+
+def entry(kid: str, key: str) -> dict[str, str]:
+    return {"kid": kid, "key": key}
+
+
+def staff_keys(webapps: Any = None, glimmer: Any = None) -> StaffKeys:
+    secrets: Any = FakeSecrets({
+        WEBAPPS: webapps or {"current": entry(KID, KEY), "previous": entry(OLD_KID, OLD_KEY)},
+        GLIMMER: glimmer or {"current": entry(GLIMMER_KID, GLIMMER_KEY), "previous": None}})
+    return StaffKeys(secrets, {"pahma": {"webapps": WEBAPPS, "glimmer": GLIMMER}})
+
+
+def link(exp: int, path: str = PATH, tenant: str = "pahma", kid: str = KID, key: str = KEY, uid: str = PERSON) -> Query:
+    return {"exp": [str(exp)], "uid": [uid], "kid": [kid], "sig": [signature(key, tenant, path, str(exp), uid)]}
+
+
+def check(query: Query, keys: StaffKeys | None = None, path: str = PATH, tenant: str = "pahma") -> StaffVerdict:
+    return verify(keys or staff_keys(), tenant, path, query, NOW)
+
+
+def test_the_designs_test_vector() -> None:
+    assert signature("example-key-not-a-secret", "pahma", PATH, "1791590400",
+                     "ZXhhbXBsZS1jb2RlLW5vdC1hLXJlYWwtcGVyc29uLTA") == "0frrTSzwlyjSYGu0VgH5LwfMrRTO5_17-Mx9fbqi2pQ"
+
+
+def test_a_valid_link_names_its_portal() -> None:
+    assert check(link(NOW + 60)) == StaffVerdict(None, KID, "webapps")
+    assert check(link(NOW + 60, kid=OLD_KID, key=OLD_KEY)) == StaffVerdict(None, OLD_KID, "webapps")
+    assert check(link(NOW + 60, kid=GLIMMER_KID, key=GLIMMER_KEY)) == StaffVerdict(None, GLIMMER_KID, "glimmer")
+
+
+@pytest.mark.parametrize("signed_path", [
+    f"blobs/{BLOB}/derivatives/Thumbnail/content",  # another size
+    f"blobs/{BLOB}/content",  # the original
+    f"blobs/{OTHER_BLOB}/derivatives/Medium/content",
+])
+def test_the_signature_covers_the_whole_path(signed_path: str) -> None:
+    assert check(link(NOW + 60, path=signed_path)).reason == Reason.SIGNATURE_INVALID
+
+
+def test_another_museums_or_portals_signature() -> None:
+    assert check(link(NOW + 60, tenant="bampfa")).reason == Reason.SIGNATURE_INVALID
+    assert check(link(NOW + 60, kid=GLIMMER_KID)).reason == Reason.SIGNATURE_INVALID  # webapps' key, Glimmer's key ID
+
+
+@pytest.mark.parametrize(("exp", "reason"), [
+    (NOW - 60, None),  # 60 seconds of clock difference
+    (NOW - 61, Reason.SIGNATURE_EXPIRED),
+    (NOW + 360, None),  # at most 5 minutes ahead, plus the clock difference
+    (NOW + 361, Reason.SIGNATURE_EXPIRED),
+])
+def test_the_time_window(exp: int, reason: Reason | None) -> None:
+    assert check(link(exp)).reason == reason
+
+
+@pytest.mark.parametrize(("name", "values"), [
+    ("uid", ["12345"]),  # version 1's account ID
+    ("uid", ["synthetic@example.edu"]),
+    ("uid", ["a" * 44]),
+    ("uid", [PERSON, PERSON]),
+    ("exp", ["-1"]),
+    ("exp", []),
+    ("kid", ["unknown-key"]),
+    ("sig", ["A" * 43]),
+    ("sig", []),
+])
+def test_a_malformed_parameter(name: str, values: list[str]) -> None:
+    assert check({**link(NOW + 60), name: values}).reason == Reason.SIGNATURE_INVALID
+
+
+def test_no_parameters_and_no_keys() -> None:
+    assert check({}).reason == Reason.RESTRICTED
+    assert check(link(NOW + 60, tenant="bampfa"), tenant="bampfa").reason == Reason.SIGNING_NOT_SET_UP
+
+
+def test_the_two_versions_never_stand_in_for_each_other() -> None:
+    """Even with one key, which the settings don't allow."""
+    v1 = {**link(NOW + 60), "sig": [signed_links.signature(KEY, "pahma", BLOB, str(NOW + 60), PERSON)]}
+    assert check(v1).reason == Reason.SIGNATURE_INVALID
+    secrets: Any = FakeSecrets({"pdf": {"current": entry(KID, KEY)}})
+    keys = signed_links.SigningKeys(secrets, {"pahma": "pdf"})
+    assert signed_links.verify(keys, "pahma", BLOB, link(NOW + 60), NOW).reason == Reason.SIGNATURE_INVALID
+
+
+def test_a_key_id_two_portals_use_is_refused(caplog: pytest.LogCaptureFixture) -> None:
+    keys = staff_keys(glimmer={"current": entry(KID, GLIMMER_KEY)})
+    for key in (KEY, GLIMMER_KEY):
+        assert check(link(NOW + 60, key=key), keys).reason == Reason.SIGNATURE_INVALID
+    assert "same key ID" in caplog.text
+    assert check(link(NOW + 60, kid=OLD_KID, key=OLD_KEY), keys).reason is None
+
+
+def test_a_secret_that_cant_be_read_stops_only_its_own_portal(caplog: pytest.LogCaptureFixture) -> None:
+    keys = staff_keys(glimmer=RuntimeError(f"it said {GLIMMER_KEY}"))
+    assert check(link(NOW + 60), keys).reason is None
+    with pytest.raises(SigningKeysUnavailable):
+        check(link(NOW + 60, kid=GLIMMER_KID, key=GLIMMER_KEY), keys)
+    with pytest.raises(SigningKeysUnavailable):
+        check(link(NOW + 60), staff_keys(RuntimeError(), RuntimeError()))
+    assert GLIMMER_KEY not in caplog.text
+
+
+@pytest.mark.parametrize("ids", [
+    {"pahma": {"webapps": "a", "glimmer": "a"}},
+    {"pahma": {"webapps": "a"}, "bampfa": {"webapps": "a"}},
+    {"cinefiles": {"webapps": "pdf"}},  # version 1's
+    {"pahma": {"Web apps": "a"}},
+])
+def test_the_settings_refuse_a_shared_secret(ids: dict[str, dict[str, str]]) -> None:
+    with pytest.raises(ValueError):
+        Settings(tenants=TENANTS, signing_key_secret_ids={"cinefiles": "pdf"}, staff_key_secret_ids=ids, _env_file=None)
+
+
+# --- through the app, with the CollectionSpace simulator
+
+MUSEUMS = ("bampfa", "botgarden", "cinefiles", "pahma")  # with a staff key; ucjeps has none
+
+
+@pytest.fixture(autouse=True)
+def reset_fake() -> Iterator[None]:
+    stores.reset()
+    yield
+    stores.reset()
+
+
+@pytest.fixture
+def recorder() -> MemoryRecorder:
+    return MemoryRecorder()
+
+
+@pytest.fixture
+def log_file(tmp_path: Path) -> Path:
+    """Every log line as it's finished and scrubbed (SERENA_LOG_FILE)."""
+    return tmp_path / "serena.log"
+
+
+@pytest.fixture
+def client(store: Store, s3: Any, secretsmanager: Any, recorder: MemoryRecorder,
+           log_file: Path) -> TestClient:
+    login = next(iter(USERS.items()))
+    cspace = {t: f"serena/test/{t}/cspace" for t in TENANTS}
+    staff = {t: {"webapps": f"serena/test/{t}/staff-webapps"} for t in MUSEUMS}
+    for secret_id in cspace.values():
+        secretsmanager.create_secret(Name=secret_id,
+                                     SecretString=json.dumps({"username": login[0], "password": login[1]}))
+    for portals in staff.values():
+        secretsmanager.create_secret(Name=portals["webapps"],
+                                     SecretString=json.dumps({"current": entry(KID, KEY), "previous": None}))
+    secretsmanager.create_secret(Name="pdf", SecretString=json.dumps({"current": entry(PDF_KID, PDF_KEY)}))
+    settings = Settings(tenants=TENANTS, table_prefix="t", buckets={t: f"b-{t}" for t in TENANTS}, local_cdn=True,
+                        dynamodb_endpoint="http://localhost:8000", cspace_secret_ids=cspace, cspace_retries=0,
+                        signing_key_secret_ids={"cinefiles": "pdf"}, staff_key_secret_ids=staff,
+                        log_file=str(log_file), _env_file=None)
+    return TestClient(create_app(settings, store, recorder, s3=s3, secretsmanager=secretsmanager,
+                                 cspace_http=lambda tenant: TestClient(fake_app, base_url=TENANTS[tenant])),
+                      follow_redirects=False)
+
+
+def path(size: str | None = "Medium", blob: str = BLOB) -> str:
+    return f"blobs/{blob}/derivatives/{size}/content" if size else f"blobs/{blob}/content"
+
+
+def url(rest: str, tenant: str = "pahma", query: Query | None = None, door: str = "staffimages") -> str:
+    query = link(int(time.time()) + 60, rest, tenant) if query is None else query
+    return f"/{tenant}/{door}/{rest}?" + "&".join(f"{name}={value}" for name, values in query.items()
+                                                 for value in values)
+
+
+def add(store: Store, tenant: str = "pahma", kind: str = "image", access: str = "public") -> None:
+    stores[tenant].add(MEDIA, kind=kind)
+    add_blob(store, tenant, BLOB, MEDIA, kind=kind, access=access)
+
+
+def refused(client: TestClient, recorder: MemoryRecorder, address: str, tenant: str = "pahma") -> Reason:
+    response = client.get(address)
+    assert response.status_code == 302 and response.headers["location"] == f"/unavailable/{tenant}.svg"
+    if "/staffimages/" in address:
+        assert response.headers["cache-control"] == "private, no-store"
+        assert response.headers["access-control-allow-origin"] == "*"
+    return recorder.recent[-1].reason
+
+
+def log_lines(log_file: Path, message: str) -> tuple[list[dict[str, Any]], str]:
+    text = log_file.read_text()
+    lines = [json.loads(line) for line in text.splitlines()]
+    return [line for line in lines if line["message"] == message], text
+
+
+def test_a_public_image_is_fetched_once_for_both_doors(client: TestClient, store: Store,
+                                                       log_file: Path) -> None:
+    add(store)
+    query = link(int(time.time()) + 60, path())
+    response = client.get(url(path(), query=query))
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("/local-cdn/pahma/objects/")
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["access-control-allow-origin"] == "*"
+    assert client.get(response.headers["location"]).status_code == 200
+    public = client.get(f"/pahma/imageserver/{path()}")
+    assert public.headers["location"].split("?")[0] == response.headers["location"].split("?")[0]
+    assert public.headers["cache-control"].startswith("private, max-age=")
+    assert client.head(url(path(), query=query)).status_code == 302
+
+    served, text = log_lines(log_file, "served")
+    assert [line.get("staff") for line in served] == [True, None, True]
+    assert served[0]["path"] == f"/pahma/staffimages/{path()}"
+    assert (served[0]["portal"], served[0]["kid"], served[0]["signed"]) == ("webapps", KID, True)
+    assert (served[0]["cache"], served[1]["cache"]) == ("miss", "hit")
+    assert not any(secret in text for secret in (PERSON, KEY, query["sig"][0], query["exp"][0]))
+
+
+def test_originals_and_every_size_at_every_museum(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    """BAMPFA's public list is two sizes and no originals; it stays that way for the public, once they're stored too."""
+    add(store, "bampfa")
+    for size in (*DERIVATIVES, None):
+        response = client.get(url(path(size), "bampfa"))
+        assert response.headers["location"].startswith("/local-cdn/bampfa/objects/"), size
+    assert refused(client, recorder, f"/bampfa/imageserver/{path('FullHD')}", "bampfa") == Reason.DERIVATIVE_NOT_SERVED
+    assert refused(client, recorder, f"/bampfa/imageserver/{path(None)}", "bampfa") == Reason.ORIGINAL_NOT_SERVED
+
+
+def test_nothing_without_a_valid_staff_link(client: TestClient, store: Store, recorder: MemoryRecorder,
+                                            log_file: Path) -> None:
+    add(store)
+    now = int(time.time())
+    assert refused(client, recorder, url(path(), query={})) == Reason.RESTRICTED
+    assert refused(client, recorder, url(path(), query=link(now + 60, path("Small")))) == Reason.SIGNATURE_INVALID
+    assert refused(client, recorder, url(path(), query=link(now - 120))) == Reason.SIGNATURE_EXPIRED
+    assert refused(client, recorder, url(path(), query=link(now + 900))) == Reason.SIGNATURE_EXPIRED
+    unserved, text = log_lines(log_file, "unserved")
+    assert len(unserved) == 4 and all(line["staff"] is True and "portal" not in line for line in unserved)
+    assert PERSON not in text
+
+
+def test_a_museum_with_no_staff_key(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    add(store, "ucjeps")
+    assert refused(client, recorder, url(path(), "ucjeps"), "ucjeps") == Reason.SIGNING_NOT_SET_UP
+    assert client.get(url(path(), "nowhere")).headers["location"] == "/unavailable/default.svg"
+
+
+@pytest.mark.parametrize("rest", [
+    "", "blobs/", f"blobs/{BLOB}", f"media/{MEDIA}/blob/content", f"blobs/{BLOB}/content/linked_pdf:x",
+    f"blobs/{BLOB}/content/", f"blobs/{BLOB}/content%0A", f"blobs//{BLOB}/content",
+])
+def test_other_shapes_are_unknown_even_signed(client: TestClient, store: Store, recorder: MemoryRecorder,
+                                              rest: str) -> None:
+    add(store)
+    assert refused(client, recorder, url(rest)) == Reason.UNKNOWN_PATH
+
+
+def test_a_bad_csid_and_an_unknown_size(client: TestClient, recorder: MemoryRecorder) -> None:
+    assert refused(client, recorder, url("blobs/not-a-csid/content")) == Reason.BAD_CSID
+    assert refused(client, recorder, url(path("medium"))) == Reason.DERIVATIVE_NOT_SERVED
+
+
+def test_internal_files_are_refused_at_both_doors(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    """Until MON-129's next pull requests serve them to staff; the public door refuses them always."""
+    stores["pahma"].add(MEDIA)
+    calls = len(stores["pahma"].calls)
+    public = f"/pahma/imageserver/{path()}"
+    assert refused(client, recorder, url(path())) == Reason.NOT_LISTED
+    assert refused(client, recorder, public) == Reason.NOT_LISTED
+    add_blob(store, "pahma", BLOB, MEDIA, access="restricted")
+    assert refused(client, recorder, url(path())) == Reason.RESTRICTED
+    assert refused(client, recorder, public) == Reason.RESTRICTED
+    add_blob(store, "pahma", BLOB, MEDIA)
+    recall(store, "pahma", MEDIA)
+    assert refused(client, recorder, url(path())) == Reason.RECALLED
+    assert refused(client, recorder, public) == Reason.RECALLED
+    assert len(stores["pahma"].calls) == calls  # CollectionSpace is never asked
+
+
+def test_the_public_door_never_accepts_a_staff_link(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    """Cinefiles' restricted PDFs open with version 1's links only, and version 1's open nothing at the staff door."""
+    add(store, "cinefiles", "pdf", "restricted")
+    now = int(time.time())
+    v2 = link(now + 60, path(None), "cinefiles")
+    v1: Query = {"exp": [str(now + 60)], "uid": ["12345"], "kid": [PDF_KID],
+                 "sig": [signed_links.signature(PDF_KEY, "cinefiles", BLOB, str(now + 60), "12345")]}
+    public = url(path(None), "cinefiles", v1, "imageserver")
+    assert client.get(public).headers["location"].startswith("/local-cdn/cinefiles/objects/")
+    assert refused(client, recorder, url(path(None), "cinefiles", v2, "imageserver"),
+                   "cinefiles") == Reason.SIGNATURE_INVALID
+    assert refused(client, recorder, url(path(None), "cinefiles", v1), "cinefiles") == Reason.SIGNATURE_INVALID
+
+
+def test_a_size_the_garden_watermarks_waits_for_watermarks(client: TestClient, store: Store,
+                                                           recorder: MemoryRecorder) -> None:
+    add(store, "botgarden")
+    assert refused(client, recorder, url(path(), "botgarden"), "botgarden") == Reason.WATERMARK_NOT_BUILT
+
+
+def test_a_staff_key_that_cant_be_read_fails_closed(client: TestClient, store: Store, secretsmanager: Any,
+                                                    recorder: MemoryRecorder) -> None:
+    add(store)
+    secretsmanager.delete_secret(SecretId=WEBAPPS, ForceDeleteWithoutRecovery=True)
+    assert refused(client, recorder, url(path())) == Reason.INTERNAL_ERROR

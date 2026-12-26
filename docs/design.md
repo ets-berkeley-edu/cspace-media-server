@@ -42,9 +42,9 @@ Key decisions:
 - **Restricted files only with a portal's signature.** The ETL decides, with each museum's rules, which files are
   restricted; Serena serves a restricted file only with a valid link the portal signed, and only for kinds the museum
   allows (today Cinefiles' PDFs, signed by Glimmer). Decided October 9, 2026.
-- **Internal images only for staff a portal vouches for.** Planned, not built (D342, D343, MON-129): images outside the
-  public core, at an address of their own, with a link the portal signs for each image. See Internal images for
-  signed-in staff.
+- **Internal images only for staff a portal vouches for.** Being built (D342, D343, MON-129): images outside the
+  public core, at an address of their own, with a link the portal signs for each image. The address and the signature
+  are built, and open only public files so far. See Internal images for signed-in staff.
 - **Watermarks are made once.** For a museum that watermarks, Serena makes the watermarked copy the first time it's
   needed, stores it like any other file, and never serves an unwatermarked copy of a size it watermarks.
 - **An admin web app from the start.** Museum and team admins see refreshes, alerts and why a file is or isn't served;
@@ -400,8 +400,21 @@ links in production (see Migration).
 
 ### Internal images for signed-in staff (decided December 25, 2026, D342 and D343; MON-129)
 
-**Not built yet.** This section is the plan. Until the pull request that builds it, nothing outside the public core is
-served, and `CLAUDE.md`'s rules stand as written; that pull request updates them.
+**Partly built.** It's built in six pull requests (the order approved by Richard, December 25, 2026), and none turns it
+on: that takes a staff key, and no museum has one.
+
+| | What | State |
+| --- | --- | --- |
+| 1 | The signature, the staff keys and the staff path, which serves only files listed as public and not recalled (step 1 of Finding the file) | Built |
+| 2 | Internal images with a Media record: the search, their own storage and cache index entries, five-minute URLs, the staff share of the concurrency limit; recalled files served as internal | Planned |
+| 3 | The daily check, and files with no Media record | Planned |
+| 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy and the address rules | Planned |
+| 5 | The admin app's recall wording and staff mark in Past requests; tests that `fill-cache` and `replay` skip staff requests | Planned |
+| 6 | The viewing record | Planned |
+
+Until the second, nothing outside the public core is served: a valid staff link for an internal file gets the
+unavailable image, with the reason the public address gives (`not_listed`, `restricted` or `recalled`). That pull
+request and the third update `CLAUDE.md`'s rules on what may be served and fetched.
 
 Museum staff use portals that also show files that aren't in the public core: the internal portals and PAHMA's 3D
 viewer, both in the webapps. An **internal image** here means any file of a kind Serena serves that isn't listed as
@@ -424,7 +437,9 @@ of its own, with staff-only sign-in and its own key.
 **The path.** `…/<tenant>/staffimages/blobs/<blob CSID>/derivatives/<derivative>/content` and
 `…/staffimages/blobs/<blob CSID>/content`. Originals are allowed at every museum, because the 3D viewer needs them, and
 so is every derivative name in the Derivatives table under URLs, whatever the museum's own list. The path refuses
-everything without a valid staff signature, and `imageserver/` never accepts one.
+everything without a valid staff signature, and `imageserver/` never accepts one. A size the museum watermarks gets
+`watermark_not_built`, as it does for the public, until it's settled whether staff should see the watermark (see Open
+questions and findings).
 
 **The signature, version 2.** Like a signed link to a restricted file (see Signed links): HMAC-SHA256, the parameters
 `exp`, `uid`, `kid` and `sig`, a current and a previous key. The differences:
@@ -440,6 +455,24 @@ everything without a valid staff signature, and `imageserver/` never accepts one
 The clock difference allowed stays 60 seconds at both ends. A link of one version is never accepted as the other. Keys
 are kept as version 1's are: a Secrets Manager secret on Serena's side, the portal's own secret store on the other. **A
 museum with no staff key has no staff images,** which is how this is turned on, and off, for each museum.
+
+Test vector, with an example key and an example person's code that belong to no one:
+
+```
+key:     example-key-not-a-secret
+string:  v2\nstaff\npahma\nblobs/0a1b2c3d-1111-2222-3333-444455556666/derivatives/Medium/content\n1791590400\nZXhhbXBsZS1jb2RlLW5vdC1hLXJlYWwtcGVyc29uLTA
+sig:     0frrTSzwlyjSYGu0VgH5LwfMrRTO5_17-Mx9fbqi2pQ
+```
+
+Each portal's keys are one secret, in the form of version 1's (`current` and `previous`), named in
+`SERENA_STAFF_KEY_SECRET_IDS` by museum and portal: `{"pahma": {"webapps": "…"}}`. So a portal's key can be rotated or
+withdrawn alone, and the key ID says which portal signed. Serena refuses to start if one secret is named twice, or is
+also a version 1 secret. If two portals' keys have the same key ID, neither is used, with a warning. If one portal's
+secret can't be read, only links that may need it are refused (`internal_error`); another portal's still work.
+
+**What a refused link gets:** the unavailable image, with version 1's reasons: `restricted` with none of the four
+parameters, `signature_invalid`, `signature_expired`, or `signing_not_set_up` at a museum with no usable staff key. The
+path's shape is checked first (`unknown_path`, `bad_csid`, `derivative_not_served`).
 
 #### Finding the file
 
@@ -484,7 +517,7 @@ recalls do, so staff browsing never slows the public portals.
 | Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries that say so. A file that is both public and internal is stored twice, never shared. The bucket policy lets CloudFront read this prefix too |
 | CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off and signed URLs good for five minutes |
 | Browsers | `Cache-Control: private, no-store` on both redirects and on the file |
-| Logs | The usual line, marked as a staff request: never the signature or the `uid` |
+| Logs | The usual line, marked as a staff request (`staff: true`), with the portal and key ID of a valid link: never the signature or the `uid` |
 | QA | `fill-cache` and `replay` read production's log, and skip lines with that mark |
 
 Staff answers carry `Access-Control-Allow-Origin: *`, as public ones do (D205), for the 3D viewer. It opens nothing:
@@ -521,7 +554,7 @@ Serena knows the opposite, so the portal puts a code for the person in the signe
   about images seen in CollectionSpace itself or through a link passed on within its few minutes.
 
 These records are personal data about staff. Before they are turned on at any museum: settle who may read them and for
-how long they are kept, ask the campus privacy office, and tell the staff (see Open questions and findings).
+how long they are kept, and tell the staff (see Open questions and findings).
 
 ### The steps
 
@@ -595,15 +628,15 @@ app's recall covers the urgent case.
 
 | Case | Response |
 | --- | --- |
-| Servable | 302 to a CloudFront signed URL; `Cache-Control: private, max-age` no longer than the URL's remaining life (a restricted file through a signed link: `no-store`, see Restricted files) |
+| Servable | 302 to a CloudFront signed URL; `Cache-Control: private, max-age` no longer than the URL's remaining life (a restricted file through a signed link: `no-store`, see Restricted files). On the staff path, every answer is `private, no-store` |
 | Not servable, unknown path, bad CSID, size not allowed, kind not served | 302 to the museum's unavailable image; `Cache-Control: no-store`, so a later change takes effect at once |
 | CollectionSpace failed or timed out on a miss | 302 to the unavailable image; `no-store`; counted and logged as an upstream error |
 | Serena itself failing (DynamoDB unreachable and so on) | 302 to the unavailable image; logged as an internal error. Serena fails closed: when it can't check, it doesn't serve |
 
-Serena never returns an error page or a stack trace to the browser. An address outside `imageserver/`, the admin app
-and Serena's two APIs that matches nothing gets a short plain-text 404, "Not found.", with `Cache-Control: no-store`
-(Richard, October 14, 2026): never JSON, and never a list of Serena's addresses. `/admin/v1/` and `/etl/v1/` keep their
-JSON errors.
+Serena never returns an error page or a stack trace to the browser. An address outside `imageserver/`, `staffimages/`,
+the admin app and Serena's two APIs that matches nothing gets a short plain-text 404, "Not found.", with
+`Cache-Control: no-store` (Richard, October 14, 2026): never JSON, and never a list of Serena's addresses. `/admin/v1/`
+and `/etl/v1/` keep their JSON errors.
 
 ### Requests Serena doesn't serve
 
@@ -637,7 +670,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `not_decodable` | A miss: an image or catalog card that doesn't decode |
 | `fetch_busy` | A miss: not enough local disk to fetch it now |
 | `delivery_not_set_up` | Servable and stored, but Serena has no CloudFront signer to deliver it with: an AWS environment whose first signing key isn't made yet (`./serena aws deploy` makes it; decided October 19, 2026) |
-| `signing_not_set_up` | A signed link at a museum that allows signed access, but Serena has no usable signing key for it (no secret in `SERENA_SIGNING_KEY_SECRET_IDS`, or none of its keys usable): a configuration problem in Serena, not the portal (decided October 21, 2026, D239) |
+| `signing_not_set_up` | A signed link at a museum that allows signed access, but Serena has no usable signing key for it (no secret in `SERENA_SIGNING_KEY_SECRET_IDS`, or none of its keys usable), or a staff link at a museum with no usable staff key: a configuration problem in Serena, not the portal (decided October 21, 2026, D239) |
 | `internal_error` | Serena couldn't decide (for example, DynamoDB unreachable) |
 
 The reasons for a miss were decided October 10, 2026 (see Image fetch). The "unserved" log line holds the museum, the

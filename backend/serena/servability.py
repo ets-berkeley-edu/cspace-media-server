@@ -31,13 +31,17 @@ class Decision:
 
 
 def decide(museum: Museum, request: BlobRequest, store: Store,
-           vouch: Callable[[], Verdict] | None = None, placeholder: PlaceholderSource | None = None) -> Decision:
+           vouch: Callable[[], Verdict] | None = None, placeholder: PlaceholderSource | None = None,
+           staff: bool = False) -> Decision:
     """`vouch` checks the request's signed link (design: Signed links); it's called only for a restricted Blob of a
     kind the museum allows signed access to. A valid link lets the rest of the checks run, so a recall still wins.
 
     `placeholder` is where an admin said the museum's placeholder image comes from (D166, D329): a Media record, a Blob
     or an uploaded image, served for the placeholder's Blob, which the servable list lists without a Media CSID. Without
-    one, the placeholder gets Serena's generic picture (D168)."""
+    one, the placeholder gets Serena's generic picture (D168).
+
+    `staff`: a valid staff link (staff_links.py), which may ask for an original at every museum. It opens nothing else
+    here: only a file listed as public, and not recalled, is servable."""
     record = store.servability(museum.key, request.blob_csid)
     if record is None:
         return Decision(Reason.NOT_LISTED)
@@ -53,7 +57,7 @@ def decide(museum: Museum, request: BlobRequest, store: Store,
         signed_kid = verdict.kid
     if request.derivative is not None and record.kind in ORIGINAL_ONLY_KINDS:
         return Decision(Reason.NO_DERIVATIVES_FOR_KIND, record)
-    if request.derivative is None and record.kind not in ORIGINAL_ONLY_KINDS and not museum.original:
+    if request.derivative is None and record.kind not in ORIGINAL_ONLY_KINDS and not (museum.original or staff):
         return Decision(Reason.ORIGINAL_NOT_SERVED, record)
     if record.media_csid is not None:
         recall = store.recall(museum.key, record.media_csid)

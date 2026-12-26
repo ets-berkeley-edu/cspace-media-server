@@ -11,6 +11,8 @@
 #                                  (--file-only prints the servable list instead, for the admin app's upload page)
 #   ./serena failed-update <museum>  record a failed ETL list update, repeating the museum's last updated list
 #                                  (testing checklist section 45; the worker retries it every 10 minutes)
+#   ./serena staff-link <path>     a staff link for /<museum>/staffimages/blobs/..., as a portal signs one, good for a
+#                                  minute (--seconds N; testing checklist section 106)
 #   ./serena smoke                 a whole daily refresh for PAHMA, then fetch and serve one of its images (what CI runs)
 #   ./serena ui [pytest options]   the admin app's Selenium tests (serenade/), in headless Chrome; --headed shows it
 #   ./serena test [pytest options] the headless test suite (serenade/) on its own stack, started afresh, with its dataset
@@ -91,6 +93,9 @@ case "$cmd" in
   failed-update)
     museum="${1:?Usage: ./serena failed-update <museum>}"
     compose exec -T worker python -m devtools.failed_update --museum "$museum" ;;
+  staff-link)
+    path="${1:?Usage: ./serena staff-link </museum/staffimages/blobs/...> [--seconds N]}"; shift
+    compose exec -T web python -m devtools.staff_link "$path" --public "http://localhost:$PORT" "$@" ;;
   smoke)
     # The default --rows, like ./serena etl pahma, so a refresh before this one doesn't trip the servable list check's delta threshold.
     summary="$(compose exec -T worker python -m devtools.fake_etl --museum pahma --json)"
@@ -173,6 +178,6 @@ case "$cmd" in
   aws)
     exec deploy/aws.sh "$@" ;;
   help|-h|--help)
-    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "Unknown command '$cmd'. ./serena help lists them." >&2; exit 2 ;;
 esac
