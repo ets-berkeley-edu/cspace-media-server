@@ -62,8 +62,17 @@ output "test" {
     staff_keys           = { for k, s in aws_secretsmanager_secret.staff_key : k => s.name }
     staff_key_setting    = local.web_environment.SERENA_STAFF_KEY_SECRET_IDS
     web_internal_files   = [for s in data.aws_iam_policy_document.web.statement : { actions = s.actions, resources = s.resources } if s.sid == "InternalFiles"]
-    cloudfront_reads     = { for m, d in data.aws_iam_policy_document.museum_bucket : m => flatten([for s in d.statement : s.resources if startswith(s.sid, "CloudFront")]) }
-    email_protocols      = [for s in aws_sns_topic_subscription.email : s.protocol]
+    viewing = {
+      own_key  = aws_dynamodb_table.main["viewing-record"].server_side_encryption[0].kms_key_arn == aws_kms_key.viewing.arn && aws_kms_key.viewing.arn != aws_kms_key.main.arn
+      recovery = aws_dynamodb_table.main["viewing-record"].point_in_time_recovery[0].enabled
+      app      = [for s in data.aws_iam_policy_document.web.statement : s.actions if s.sid == "ViewingRecordAdd"]
+      locks    = length(aws_dynamodb_resource_policy.viewing)
+      lock     = [for s in data.aws_iam_policy_document.viewing_lock.statement : { effect = s.effect, but = flatten([for c in s.condition : c.values if c.variable == "aws:PrincipalArn"]) }]
+      reader   = [for r in aws_iam_role.viewing_reader : r.name]
+      trusted  = flatten([for d in data.aws_iam_policy_document.viewing_reader_assume : [for s in d.statement : [for p in s.principals : p.identifiers]]])
+    }
+    cloudfront_reads = { for m, d in data.aws_iam_policy_document.museum_bucket : m => flatten([for s in d.statement : s.resources if startswith(s.sid, "CloudFront")]) }
+    email_protocols  = [for s in aws_sns_topic_subscription.email : s.protocol]
     alarms_enabled = merge(
       { for k, a in aws_cloudwatch_metric_alarm.unserved : k => a.actions_enabled },
       { web-down = aws_cloudwatch_metric_alarm.web_down.actions_enabled, worker-down = aws_cloudwatch_metric_alarm.worker_down.actions_enabled },

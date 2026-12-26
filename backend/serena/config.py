@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     # never one of the above; from SERENA_STAFF_KEY_SECRET_IDS as JSON: {"pahma": {"webapps": "..."}}. A museum that
     # isn't here serves nothing to staff.
     staff_key_secret_ids: dict[str, dict[str, str]] = {}
+    # How long the viewing record keeps who was sent which internal image (viewing.py; decided December 25, 2026).
+    viewing_record_days: int = Field(default=90, ge=1)
     # Local development only, without CloudFront: Serena signs with a key of its own and serves the files itself at
     # /local-cdn/<tenant>/objects/<sha256>. Allowed only with dynamodb_endpoint (a local stand-in), so never in AWS.
     local_cdn: bool = False

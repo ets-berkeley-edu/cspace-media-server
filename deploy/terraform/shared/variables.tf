@@ -98,6 +98,18 @@ variable "staff_portals" {
   }
 }
 
+variable "viewing_record_readers" {
+  description = "The people who may read the viewing record (VIEWING_RECORD_READERS, MON-129): each an IAM user's ARN, or one person's own session of a role (arn:aws:sts::<account>:assumed-role/<role>/<session>); []: nobody."
+  type        = list(string)
+  default     = []
+
+  # A person, never a whole role or account.
+  validation {
+    condition     = alltrue([for arn in var.viewing_record_readers : can(regex("^arn:aws:(iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_/-]+|sts::[0-9]{12}:assumed-role/[A-Za-z0-9+=,.@_-]+/[A-Za-z0-9+=,.@_-]+)$", arn))])
+    error_message = "Each of viewing_record_readers must be one person: an IAM user's ARN, or arn:aws:sts::<account>:assumed-role/<role>/<session>."
+  }
+}
+
 variable "etl_cidrs" {
   description = "Addresses that may reach /etl/ (the ETL servers; ETL_CIDRS, D291). With the simulator, include the NAT gateway's outbound address, which the fake ETL's calls come from."
   type        = list(string)

@@ -15,7 +15,7 @@ import hmac
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import signed_links
 from .secret_cache import SecretCache
@@ -34,6 +34,8 @@ class StaffVerdict:
     reason: Reason | None  # None: a valid staff link
     kid: str | None = None  # the key that signed a valid link; not secret
     portal: str | None = None  # and the portal that key belongs to
+    # The person's code, for the viewing record only: left out of repr, so it can't reach a log
+    person: str | None = field(default=None, repr=False)
 
 
 def signed_string(tenant: str, path: str, exp: str, uid: str) -> bytes:
@@ -107,4 +109,4 @@ def verify(keys: StaffKeys, tenant: str, path: str, query: Mapping[str, Sequence
     expires = int(exp)
     if now > expires + CLOCK_SKEW_SECONDS or expires > now + MAX_AHEAD_SECONDS + CLOCK_SKEW_SECONDS:
         return StaffVerdict(Reason.SIGNATURE_EXPIRED)
-    return StaffVerdict(None, kid, portal)
+    return StaffVerdict(None, kid, portal, uid)

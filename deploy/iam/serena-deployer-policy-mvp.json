@@ -554,6 +554,18 @@
       "Resource": [
         "arn:aws:cloudwatch::*:dashboard/serena-*"
       ]
+    },
+    {
+      "Sid": "ViewingRecordLock",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:DeleteResourcePolicy",
+        "dynamodb:GetResourcePolicy",
+        "dynamodb:PutResourcePolicy"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:us-west-2:*:table/serena-*-viewing-record"
+      ]
     }
   ]
 }

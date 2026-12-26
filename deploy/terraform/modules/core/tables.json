@@ -53,5 +53,12 @@
     "indexes": {},
     "sort_key": null,
     "ttl_attribute": null
+  },
+  "viewing-record": {
+    "indexes": {
+      "by_person": "person"
+    },
+    "sort_key": "sk",
+    "ttl_attribute": "expires_at"
   }
 }

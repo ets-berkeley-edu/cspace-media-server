@@ -14,6 +14,7 @@
 #   ./serena staff-link <path>     a staff link for /<museum>/staffimages/blobs/..., as a portal signs one, good for a
 #                                  minute (--seconds N; testing checklist section 106)
 #   ./serena smoke                 a whole daily refresh for PAHMA, then fetch and serve one of its images (what CI runs)
+#   ./serena viewing-record <museum> --blob <CSID>   who was sent an internal image (--person: what someone was sent)
 #   ./serena ui [pytest options]   the admin app's Selenium tests (serenade/), in headless Chrome; --headed shows it
 #   ./serena test [pytest options] the headless test suite (serenade/) on its own stack, started afresh, with its dataset
 #   ./serena test-down             stop the test stack
@@ -93,6 +94,10 @@ case "$cmd" in
   failed-update)
     museum="${1:?Usage: ./serena failed-update <museum>}"
     compose exec -T worker python -m devtools.failed_update --museum "$museum" ;;
+  viewing-record)
+    # The stand-in for AWS takes any sign-in; these are nobody's.
+    AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local AWS_SESSION_TOKEN="" python3 deploy/viewing_record.py "$@" \
+      --table serena-local-viewing-record --region us-west-2 --endpoint-url "http://localhost:${SERENA_MOTO_PORT:-9300}" ;;
   staff-link)
     path="${1:?Usage: ./serena staff-link </museum/staffimages/blobs/...> [--seconds N]}"; shift
     compose exec -T web python -m devtools.staff_link "$path" --public "http://localhost:$PORT" "$@" ;;

@@ -45,6 +45,7 @@ and alarms (pull request 18). The simulated CollectionSpace and the fake ETL, as
 | `./serena aws etl-token <museum> [--show]` | Makes a new random ETL token. The old one becomes "previous" and keeps working until the next rotation. Shows the new token once, for the ETL's token file (Jira CSW-1027). Where the museum's ETL server reads its token with its own role (`ETL_READER_ROLE_ARNS`), the token isn't shown unless `--show`. |
 | `./serena aws portal-key <museum>` | For a museum with signed access (Cinefiles): makes a new signing key for its signed links, keeping the old one as "previous". Shows the key and its ID once, for the portal (Glimmer). |
 | `./serena aws staff-key <museum> <portal>` | For a portal named in `STAFF_PORTALS`: makes a new key for its staff links (MON-129), keeping the old one as "previous". Shows the key and its ID once, for the portal. A portal's first key turns internal images on for its signed-in staff, so it asks for the museum's name first. See "Internal images for signed-in staff". |
+| `./serena aws viewing-record <museum> --blob <CSID> [--people FILE]`, or `--person`, or `--code <code>` | Who was sent an internal image, or which ones a person was sent, in the last 90 days. Only for the people named in `VIEWING_RECORD_READERS`. See "The viewing record". |
 | `./serena aws staff-link <path>` | With the simulator only: prints a staff link to `/<museum>/staffimages/blobs/...`, good for a minute, to try internal images by hand. |
 | `./serena aws cdn-key` | Makes a new CloudFront signing key for the museums' files (D200): the private key goes straight to Secrets Manager, CloudFront is told to trust the new public key (Terraform shows a small plan), then the app signs with it within 5 minutes. The key before it stays trusted until the next rotation. Nothing is shown. The first deploy makes the first key. |
 | `./serena aws confirm-alerts` | Confirms the alert email's subscription (D201): paste the link from AWS's "Subscription Confirmation" email. Don't click the link: confirmed here, unsubscribing needs an AWS sign-in. |
@@ -298,6 +299,25 @@ restored (`aws secretsmanager restore-secret`) and imported into Terraform's sta
 bucket, where neither the app nor CloudFront can read them.
 
 With the simulator, the deploy sets the keys itself, and `./serena aws staff-link` makes a link to try.
+
+### The viewing record
+
+Serena records which staff member was sent which internal image, for 90 days (`docs/design.md`, The viewing record). These
+are personal data: ask for them only when there's a reason to, and don't paste them into Jira, chat or email.
+
+1. **Before the first portal, Operations' part:** the deployer needs the `ViewingRecordLock` statement
+   (`deploy/iam/README.md`), or the deploy that names a portal fails at the table's policy.
+2. **Name the readers,** then deploy. Each person signs in as they will to read, and runs
+   `aws sts get-caller-identity --profile <theirs>`; the `Arn` it shows goes in `VIEWING_RECORD_READERS`, separated by
+   spaces. The setting is private: never commit it. It takes a person's own session, not a role's name. A profile that
+   takes a role from another gets a new session name each time, so use the one that signs in directly.
+3. **Read it,** as yourself: `./serena aws viewing-record pahma --blob <Blob CSID> --profile <yours>` for who was sent an
+   image, or `--person` for what someone was sent. A person is a code there. `--person` asks for the username and the
+   portal's key for people's codes; `--people FILE`, a list of usernames, shows names beside the codes. Both are used on
+   your computer only.
+
+Removing the last portal keeps the records until their time is up. Keep `VIEWING_RECORD_READERS` set until then: with
+neither setting, a deploy removes the table's lock.
 
 ## The simulated CollectionSpace and the fake ETL (D189)
 

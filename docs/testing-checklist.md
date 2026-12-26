@@ -6490,3 +6490,47 @@ it was merged. The recall form also took a staff address, and a staff address wi
 - [x] **3. Media look up from it.** Click the staff request's Blob CSID, then "Media look up". Expected: "Not served:
   recalled", as for the public address.
 - [x] **4. Export CSV.** Expected: the staff request's last three columns are `yes`, `webapps` and `yes`.
+
+## 111. The viewing record (10 minutes locally, before merging the pull request; 15 on personal-dev, before a museum gets a staff key; MON-129)
+
+What it checks: each internal image sent to staff leaves one record, and in AWS only the people named may read it.
+
+Result, December 25, 2026: steps 1 and 2 passed on the local stack, run by Claude with `curl` in place of a browser, from
+the pull request's branch before it was merged. The person's code was in none of the app's log lines. Steps 3 to 5 wait
+for personal-dev.
+
+**Locally:**
+
+```bash
+./serena down && ./serena up && ./serena etl pahma
+```
+
+- [x] **1. A record for an internal image only.** In the admin app (`http://localhost:5373/admin/`), recall
+  `855049af-600c-5140-b50a-b429566c8278`. Open the staff link this prints, twice:
+
+  ```bash
+  ./serena staff-link /pahma/staffimages/blobs/855049af-600c-5140-b50a-b429566c8278/derivatives/Medium/content
+  ```
+
+  Then print one for `11c0c9f8-d80f-5d09-bcc4-5b0358de8503`, which is public, and open it once. Expected: all of them show
+  the image, and
+
+  ```bash
+  ./serena viewing-record pahma --blob 855049af-600c-5140-b50a-b429566c8278
+  ```
+
+  lists two records, with the portal `webapps`, the size and a code for the person. The same for the public one says
+  "No records."
+- [x] **2. By person.** `./serena viewing-record pahma --person`, with the username `synthetic-staff-member` and the key
+  `local-only-synthetic` (both made up, for the local stack). Expected: the same two records.
+
+**On personal-dev,** with `STAFF_PORTALS="pahma=webapps"` and your own `Arn` in `VIEWING_RECORD_READERS`
+(`deploy/README.md`, The viewing record), after a deploy and `./serena aws etl pahma`:
+
+- [ ] **3. AWS accepts it.** Expected: the plan adds the table, a key with its alias, the table's policy and the reader's
+  role, and destroys only old task definitions. A staff link to a recalled image (section 109) shows it.
+- [ ] **4. You may read it, as the reader only.** `./serena aws viewing-record pahma --blob <CSID>` lists the record.
+  `aws dynamodb scan --table-name serena-<env>-viewing-record --select COUNT`, with your own sign-in, is refused, with
+  "explicit deny in a resource-based policy".
+- [ ] **5. Someone who isn't named may not.** Take yourself out of `VIEWING_RECORD_READERS` and deploy. Expected: step 4's
+  first command is refused.
