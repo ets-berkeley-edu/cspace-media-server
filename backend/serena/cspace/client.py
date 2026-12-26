@@ -20,8 +20,8 @@ blobCsid also finds the Media record to check and fetch through, and that record
 The last (MON-118) finds which records an admin means, never what is served. The number is what an admin typed, so it's
 never logged and never in an error's text.
 
-For a museum's placeholder image only, when an admin chose a Blob as its source (D330): a Blob may have no Media record
-to go through, as PAHMA's placeholder has none.
+For a file whose Blob has no Media record to go through: a museum's placeholder image, when an admin chose a Blob as its
+source (D330; PAHMA's placeholder has none), and a valid staff request for a file that isn't public (D342):
 
     GET /cspace-services/blobs/<blob CSID>                                         whether it exists, its workflow state
     GET /cspace-services/blobs/<blob CSID>/content                                 the original file
@@ -250,8 +250,8 @@ class CSpaceClient:
         return self._state(f"/media/{media_csid}")
 
     def blob_state(self, blob_csid: str) -> MediaState:
-        """The light check for a placeholder image chosen by Blob CSID (D330): the Blob exists and isn't
-        soft-deleted."""
+        """The light check for a file with no Media record, a placeholder image chosen by Blob CSID (D330) or an
+        internal image (D342): the Blob exists and isn't soft-deleted."""
         return self._state(f"/blobs/{blob_csid}")
 
     def _state(self, path: str) -> MediaState:
@@ -381,7 +381,7 @@ class CSpaceClient:
 
     @contextmanager
     def fetch_blob(self, blob_csid: str, derivative: str | None) -> Iterator[Fetched]:
-        """A Blob's file, as fetch(): for a placeholder image chosen by Blob CSID only (D330)."""
+        """A Blob's file, as fetch(): for a file with no Media record only (blob_state)."""
         with self._file(f"/blobs/{blob_csid}/{_tail(derivative)}") as fetched:
             yield fetched
 

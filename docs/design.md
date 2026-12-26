@@ -28,11 +28,12 @@ Key decisions:
   API, after the Solr refresh, so on a good day both describe the same data. If Serena's part fails, the ETL job
   carries on and an admin brings Serena up to date.
 - **Checked on every request.** Every request, cache hit or miss, goes through the servability check.
-- **Calls to CollectionSpace go through the Media service** (with one exception, a placeholder image an admin gives by
-  its Blob CSID, D330). The recall form also searches the Media service, by Blob CSID and by
-  identification number (MON-118; see Recalling); no search ever decides what is served. On a cache miss Serena checks that the Media
-  record exists and isn't deleted (the light check), then fetches the Media record's current file. It never compares
-  Blob CSIDs.
+- **Calls to CollectionSpace go through the Media service** (with two exceptions: a placeholder image an admin gives by
+  its Blob CSID, D330, and an internal image with no Media record, for staff, D342). The recall form also searches the
+  Media service, by Blob CSID and by identification number (MON-118; see Recalling), and staff requests search it for an
+  internal image's record; no search ever decides what the public is served. On a cache miss Serena checks that the
+  Media record exists and isn't deleted (the light check), then fetches the Media record's current file. For a public
+  file it never compares Blob CSIDs.
 - **Fill on demand, keep forever.** The first request for a file fetches it from CollectionSpace with a read-only
   service account and stores it in Serena's own private, KMS-encrypted S3 bucket, keyed by its content hash. Nothing
   is pre-warmed, and nothing cached is ever deleted: a recall stops serving it.
@@ -43,8 +44,8 @@ Key decisions:
   restricted; Serena serves a restricted file only with a valid link the portal signed, and only for kinds the museum
   allows (today Cinefiles' PDFs, signed by Glimmer). Decided October 9, 2026.
 - **Internal images only for staff a portal vouches for.** Being built (D342, D343, MON-129): images outside the
-  public core, at an address of their own, with a link the portal signs for each image. Built for images with a Media
-  record, and turned on nowhere yet. See Internal images for signed-in staff.
+  public core, at an address of their own, with a link the portal signs for each image. Built, and turned on
+  nowhere yet. See Internal images for signed-in staff.
 - **Watermarks are made once.** For a museum that watermarks, Serena makes the watermarked copy the first time it's
   needed, stores it like any other file, and never serves an unwatermarked copy of a size it watermarks.
 - **An admin web app from the start.** Museum and team admins see refreshes, alerts and why a file is or isn't served;
@@ -407,14 +408,10 @@ on: that takes a staff key, and no museum has one.
 | --- | --- | --- |
 | 1 | The signature, the staff keys and the staff path, which serves only files listed as public and not recalled (step 1 of Finding the file) | Built |
 | 2 | Internal images with a Media record: the search, their own storage and cache index entries, five-minute URLs, the staff share of the concurrency limit; recalled files served as internal | Built |
-| 3 | The daily check, and files with no Media record | Planned |
+| 3 | The daily check, and files with no Media record | Built |
 | 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy, the app's permission to store under `internal/objects/`, and the address rules | Planned |
 | 5 | The admin app's recall wording and staff mark in Past requests; tests that `fill-cache` and `replay` skip staff requests | Planned |
 | 6 | The viewing record | Planned |
-
-Until the third, the Media record is checked on every request for an internal image, not once a day, and a Blob that no
-Media record names is refused (`no_media_record`). The third updates `CLAUDE.md`'s rule on what is fetched from the Blobs
-service.
 
 Museum staff use portals that also show files that aren't in the public core: the internal portals and PAHMA's 3D
 viewer, both in the webapps. An **internal image** here means any file of a kind Serena serves that isn't listed as
@@ -482,28 +479,43 @@ first time (D342). The steps for a valid staff request:
 
 1. **Listed as public, and not recalled:** served as the public file, from the same stored copy. Most images on an
    internal portal are public too.
-2. **Known as internal:** Serena has the file, and checked its record in the last 24 hours. Served.
+2. **Known as internal:** Serena has the file at this size, and checked its Blob in the last 24 hours. Served, without
+   asking CollectionSpace.
 3. **Otherwise, look it up.** Search the Media service for the record whose `blobCsid` is this Blob, as the recall form
    does. The record must exist, not be soft-deleted, and still name this Blob. Then fetch the file through the Media
-   service, check it as in Image fetch, store it, and remember the pair and the time.
+   service, check it as in Image fetch, store it, and remember the pair and the time. If Serena already has the file,
+   only the check is made.
 4. **No Media record names the Blob:** check that the Blob exists and isn't deleted, then fetch the file from the Blobs
    service. In PAHMA QA more than half of the 3D models have no Media record (counted December 25, 2026), and staff
    see them today. This is the second exception to "every call goes through the Media service", after D330, and is for
-   valid staff requests only. A Blob whose Media record is soft-deleted is refused, not served this way.
+   valid staff requests only. A Blob whose Media record is soft-deleted is refused, not served this way, and so is one
+   that Serena knows had a Media record (below).
 
-In step 3, a record Serena already knows of is asked first: the one an internal copy was fetched through, or the one the
+**What is remembered is per Blob, not per size:** the Media record that named it, or that none did, and when that was
+checked. So a page that shows a thumbnail and then a larger size makes one check, and a "no" stops every size at once. A
+size Serena doesn't have yet is always checked before it's fetched, whatever the time, since the Media service returns
+the record's current file.
+
+In step 3, a record Serena already knows of is asked first: the one that named the Blob last time, or the one the
 ETL list gives for a restricted or recalled file. Only if it no longer names the Blob does Serena search. Naming the Blob
 matters because the Media service returns the record's current file: without that check, staff asking for a recalled
 image's old Blob would get its replacement. If several records name the Blob, any that isn't soft-deleted will do; if
 all are soft-deleted, the answer is `media_deleted`.
+
+**A replaced image** leaves its old Blob in CollectionSpace with no Media record naming it, just like a Blob that never
+had one. Serena tells them apart by what it remembers and by the ETL list: if it knows of a record that had the Blob,
+and none names it now, the answer is `no_media_record`, and step 4 isn't tried. An old Blob that Serena first hears of
+after the replacement can't be told apart, and is served by step 4. The portals' pages link to a record's current Blob
+once their index is refreshed, so after that staff would need the old Blob's address.
 
 No list gives the kind of a file found by steps 3 and 4, so it comes from the file's content type, by the lists in Image
 fetch; a type on none of them is refused (`wrong_content_type`), and so is a derivative that isn't an image
 (`no_derivatives_for_kind`). The size limits are the museum's own, by kind. A failure that would repeat is remembered as
 a public file's is, but apart from it, and isn't shown in Media look up.
 
-**Why once a day.** No daily list says that an internal record was deleted or its image replaced. Checking again when
-24 hours have passed limits how long staff could still see it to a day.
+**Why once a day.** No daily list says that an internal record was deleted or its image replaced. Checking again when 24
+hours have passed limits how long staff could still see it to a day. If CollectionSpace doesn't answer when a check is
+due, the image isn't served (`cspace_unavailable`); until it's due, an outage doesn't matter.
 
 **The search is fast enough, in QA.** Timed on December 25, 2026 against PAHMA QA's 1.1 million Media records, with a
 different Blob each time: 100 searches one at a time took 0.24 seconds at the median and 0.36 at most; 100 more, four at
@@ -528,7 +540,7 @@ answer the public.
 | Where | What keeps them out |
 | --- | --- |
 | Public addresses | They read only the ETL list. An internal image gets the same unavailable image as a CSID that doesn't exist |
-| Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries of their own, `<tenant>#internal#<blob CSID>#<derivative>`, which a public request never reads. A file that is both public and internal is stored twice, never shared. The bucket policy will let CloudFront read this prefix too (the fourth pull request) |
+| Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries of their own, `<tenant>#internal#<blob CSID>#<derivative>`, with what was last checked of the Blob in `<tenant>#internal#<blob CSID>#record`. A public request never reads them. A file that is both public and internal is stored twice, never shared. The bucket policy will let CloudFront read this prefix too (the fourth pull request) |
 | CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off (the fourth pull request) and signed URLs good for five minutes from the request |
 | Browsers | `Cache-Control: private, no-store` on both redirects and on the file, kept with the stored object |
 | Logs | The usual line, marked as a staff request (`staff: true`), with the portal and key ID of a valid link, and `internal: true` when the file served is internal: never the signature or the `uid` |
@@ -674,9 +686,9 @@ its own reason, so the admin app can say why a file isn't served:
 | `placeholder_not_set` | The museum's placeholder image while no picture is chosen for it: Serena's generic picture, not the unavailable image |
 | `watermark_not_built` | Temporary: a size the museum watermarks, until watermarking is built (pull request 16) |
 | `media_gone` | A miss: the Media record isn't in CollectionSpace (404 on the light check) |
-| `media_deleted` | A miss: the Media record is soft-deleted. For an internal image, on any request |
-| `no_media_record` | A valid staff link for a file that isn't public, and no Media record names the Blob |
-| `no_file` | A miss: the Media record exists, but CollectionSpace has no such file or size (404) |
+| `media_deleted` | A miss: the Media record is soft-deleted. For an internal image, at the daily check too; if it has no Media record, the Blob is soft-deleted |
+| `no_media_record` | A valid staff link for a file that isn't public: the Media record Serena knew of no longer names the Blob, and no other does (the image was replaced, or the record is gone) |
+| `no_file` | A miss: the Media record exists, but CollectionSpace has no such file or size (404). For an internal image, also a Blob that isn't in CollectionSpace |
 | `cspace_unavailable` | A miss: CollectionSpace didn't answer, or answered 429, 502, 503 or 504 after the retries, or the file broke off part-way or took longer than the limit on a whole fetch |
 | `cspace_refused` | A miss: CollectionSpace answered 401 or 403, or Serena has no account for the museum, or no answer it can read: a problem with Serena's account or configuration |
 | `cspace_error` | A miss: CollectionSpace answered any other unexpected status (a 500 included, which isn't retried): a problem with that record or file. In UC Berkeley's QA instances, a 500 for a file usually means its file isn't in QA's storage (seen November 5, 2026). Split from `cspace_refused` on November 6, 2026, so that its alarm stays for the account |
@@ -1649,7 +1661,8 @@ Those decisions still hold, for all three sources:
   password is picked up without a restart; it's held only in memory, never logged and never stored anywhere else.
 - **Calls.** All through the Media service, by the Media CSID from the servability record (decided October 9, 2026),
   except for a placeholder image given by its Blob CSID (D330, see Placeholder image), an internal image's Media record,
-  found by searching for its `blobCsid` (see Internal images for signed-in staff), and the recall form's searches
+  found by searching for its `blobCsid`, or its Blob if it has none (D342; see Internal images for signed-in staff), and
+  the recall form's searches
   of the Media service (by `blobCsid`, and by `identificationNumber`, MON-118; see Recalling by
   identification number), which only find which records an admin means:
   `GET /cspace-services/media/<media CSID>` (the light check: exists, not soft-deleted), then

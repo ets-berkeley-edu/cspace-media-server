@@ -6352,7 +6352,8 @@ curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d
   Expected: `302`, a `location` under `/local-cdn/pahma/internal/objects/`, and `cache-control: private, no-store`. In a
   browser, a new link shows the image (a tiny gray square).
 - [x] **3. The public address still refuses it,** now that Serena has a copy. Repeat step 1.
-- [x] **4. Deleted in CollectionSpace.** Soft-delete the record in the simulator, then repeat step 2. Expected: a
+- [x] **4. Deleted in CollectionSpace.** (Since the third pull request, a stored image is checked once a day, so this
+  step now shows the image; see section 108.) Soft-delete the record in the simulator, then repeat step 2. Expected: a
   `location` of `/unavailable/pahma.svg`.
 
   ```bash
@@ -6360,6 +6361,60 @@ curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d
   ```
 - [x] **5. The log.** Expected: step 2's line is `served` with `"staff": true` and `"internal": true`; steps 1 and 3 are
   `unserved` with `not_listed`, and step 4 with `media_deleted`. No line has `sig=` or `uid=`.
+
+  ```bash
+  ./serena logs --no-follow web | grep 0a1b2c3d-1111 | grep served
+  ```
+
+## 108. Internal images with no Media record, and the daily check, locally (10 minutes, before merging the pull request; MON-129)
+
+What it checks: a staff link opens a file whose Blob has no Media record, the public address refuses it, and a deleted
+record stops an image. Nothing to check on ucb-qa or ucb-prod yet: no museum has a staff key there. The automated tests
+(`backend/tests/test_staff_links.py`) cover what can't be done by hand in ten minutes: the check after 24 hours, a
+replaced image, and a Blob that gets a Media record later.
+
+Start the stack from this pull request's branch, then add a synthetic Blob with no Media record, and a Media record that
+the ETL list doesn't have:
+
+```bash
+./serena down && ./serena up && ./serena etl pahma
+```
+
+```bash
+curl -s localhost:8380/_fake/blobs --json '{"museum": "pahma", "csid": "0a1b2c3d-1111-2222-3333-444455556677"}'
+```
+
+```bash
+curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "blob": "0a1b2c3d-1111-2222-3333-444455556666", "kind": "image"}'
+```
+
+- [ ] **1. A file with no Media record, for staff.**
+
+  ```bash
+  curl -sI "$(./serena staff-link /pahma/staffimages/blobs/0a1b2c3d-1111-2222-3333-444455556677/content)" | grep -iE '^(HTTP|location|cache-control)'
+  ```
+
+  Expected: `302`, a `location` under `/local-cdn/pahma/internal/objects/`, and `cache-control: private, no-store`. In a
+  browser, a new link shows the image (a tiny gray square).
+- [ ] **2. The same file at the public address.** Open
+  `http://localhost:8300/pahma/imageserver/blobs/0a1b2c3d-1111-2222-3333-444455556677/content`. Expected: the gray
+  unavailable image.
+- [ ] **3. A stored image isn't checked again the same day.** Open the other file's Medium, soft-delete its record, then
+  open Medium again:
+
+  ```bash
+  curl -sI "$(./serena staff-link /pahma/staffimages/blobs/0a1b2c3d-1111-2222-3333-444455556666/derivatives/Medium/content)" | grep -i '^location'
+  ```
+
+  ```bash
+  curl -s -X POST localhost:8380/_fake/delete/1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d
+  ```
+
+  Expected: a `location` under `/local-cdn/pahma/internal/objects/` both times.
+- [ ] **4. A new size is checked, and stops them all.** Repeat step 3's first command with `Small` in place of `Medium`,
+  then with `Medium`. Expected: `/unavailable/pahma.svg` both times.
+- [ ] **5. The log.** Expected: steps 1 and 3 are `served` with `"staff": true` and `"internal": true`, step 2 is
+  `unserved` with `not_listed`, and step 4 is `unserved` with `media_deleted`, twice. No line has `sig=` or `uid=`.
 
   ```bash
   ./serena logs --no-follow web | grep 0a1b2c3d-1111 | grep served

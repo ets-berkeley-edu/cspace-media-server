@@ -272,20 +272,20 @@ class Fetcher:
                                        "disk_used_percent": self._disk_used_percent()})
             return entry
 
-    def fetch_internal(self, museum: Museum, blob_csid: str, media_csid: str, derivative: str | None,
+    def fetch_internal(self, museum: Museum, blob_csid: str, media_csid: str | None, derivative: str | None,
                        context: dict[str, Any], details: Details) -> cache_index.Entry | Reason:
         """Fetches, checks, stores and indexes an internal file (internal_images.py, which has just checked its Media
-        record and holds the file's lock). Its kind comes from its content type."""
+        record, or the Blob itself if it has none, and holds the file's lock). Its kind comes from its content type."""
         started = time.monotonic()
         with self._local_file() as path:
-            opening = self.clients.get(museum.key).fetch(media_csid, derivative)
+            client = self.clients.get(museum.key)
+            opening = client.fetch(media_csid, derivative) if media_csid else client.fetch_blob(blob_csid, derivative)
             result = self._file(museum, opening, media_csid, None, derivative, path, context, details)
             if isinstance(result, Reason):
                 return result
             sha256, size, content_type = result
             self._upload(museum.key, path, sha256, content_type, context, internal=True)
-            entry = cache_index.Entry(sha256, content_type, size, cache_index.now_stamp(), internal=True,
-                                      media_csid=media_csid)
+            entry = cache_index.Entry(sha256, content_type, size, cache_index.now_stamp(), internal=True)
             cache_index.record(self.store, museum.key, blob_csid, derivative, entry)
             log.info("fetched", extra={**context, "kind": KIND_OF_TYPE[content_type], "size": size,
                                        "seconds": round(time.monotonic() - started, 3),

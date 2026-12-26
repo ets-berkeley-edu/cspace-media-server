@@ -15,9 +15,10 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
 - **Serena never reads CollectionSpace's Postgres.** Only the daily Solr ETL
   (`ets-berkeley-edu/cspace-solr-ucb`) does. Serena uses the CollectionSpace API, with a read-only service account
   per museum: HTTP Basic, its password a secret in AWS Secrets Manager, never stored anywhere else and never logged.
-  Every call to CollectionSpace goes through the Media service, by Media CSID. The one exception (D330, December 16,
-  2026): a placeholder image an admin gives by its Blob CSID is read from the Blobs service. For an internal image, a
-  staff request finds the Media CSID by searching the Media service for the Blob (D342).
+  Every call to CollectionSpace goes through the Media service, by Media CSID. Two exceptions read the Blobs service:
+  a placeholder image an admin gives by its Blob CSID (D330, December 16, 2026), and, for a valid staff request only, an
+  internal image whose Blob has no Media record (D342, December 25, 2026). For other internal images, a staff request
+  finds the Media CSID by searching the Media service for the Blob.
 - **The ETL's daily output is the first source of what may be served.** Each day the ETL job hands Serena, through
   Serena's ETL API, a servable list of every Blob in the museum's public Solr core (`blob_ss`, `card_ss`,
   the primary image field, the audio, video, 3D and 3D texture CSID fields, and `pdf_ss`) with its Media CSID, kind
@@ -34,7 +35,8 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
 - **The light check on a cache miss.** GET the Media record (its Media CSID comes from the ETL's file) and fetch only
   if it exists and isn't soft-deleted; then fetch through the Media service, which returns the record's current file.
   Never compare the record's `blobCsid` with the Blob asked for. The one exception is an internal image, whose record
-  must still name the Blob, on every request.
+  must still name the Blob, checked before each fetch and once a day. If Serena knows a Blob had a Media record and none
+  names it now, refuse it: never fetch it from the Blobs service.
 - **Cached files are never deleted.** A recall stops serving them; it doesn't remove them.
 - **UC Berkeley data only in UC Berkeley AWS accounts.** An environment with a real CollectionSpace (production or
   QA) never runs in a personal AWS account; `./serena aws deploy` asks the person deploying to confirm the account.
