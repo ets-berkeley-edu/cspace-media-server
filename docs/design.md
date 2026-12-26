@@ -3016,8 +3016,9 @@ The F numbers follow the team's list of follow-ups.
 - **Sensitive derivatives.** Check that the ETL treats every derivative of a sensitive image as sensitive, and that
   catalog cards (`card_ss`) are handled as each museum expects.
 - **Internal images for staff** (D342 to D345). Before it's turned on at any museum: who is in `VIEWING_RECORD_READERS`;
-  telling the museum's staff about the viewing record; and Operations adding `ViewingRecordLock` to the deployer's policy
-  (`deploy/iam/README.md`), without which a deploy that names a portal fails. Whether
+  telling the museum's staff about the viewing record; and adding `ViewingRecordLock` to the pipeline's build role (the
+  account's administrator) and the deployer's (Operations), without which a deploy that names a portal fails
+  (`deploy/iam/README.md`). Whether
   staff at the Botanical Garden should see the watermark: before the Garden gets a staff key. How fast the search by
   Blob CSID is in production.
 - **Unavailable images.** One per museum, or different ones for "recalled" and "not found"?
