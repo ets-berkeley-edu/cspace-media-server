@@ -334,7 +334,7 @@ def test_the_export_follows_the_filters(client: TestClient, log_file: Path) -> N
         f'attachment; filename="serena-requests-pahma-{now.date().isoformat()}.csv"')
     rows = list(csv.reader(io.StringIO(everything.text)))
     assert rows[0] == ["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link",
-                       "referring site", "client", "route"]
+                       "referring site", "client", "route", "staff", "portal", "internal"]
     assert rows[1][3] == "'=HYPERLINK(1)"  # never run as a formula
     assert len(rows) == 5
     unserved_rows = list(csv.reader(io.StringIO(client.get(f"{URL}/export.csv", params={
@@ -423,8 +423,9 @@ def test_the_export_has_each_lines_origin_and_filters_by_it(client: TestClient, 
     def rows(**params: str) -> list[list[str]]:
         return list(csv.reader(io.StringIO(client.get(f"{URL}/export.csv", params=params).text)))[1:]
 
-    assert [r[7:] for r in rows()] == [["", "Googlebot", "direct"], ["https://portal.example.edu", "Chrome", "direct"],
-                                       ["not recorded", "not recorded", "not recorded"]]
+    assert [r[7:10] for r in rows()] == [["", "Googlebot", "direct"],
+                                         ["https://portal.example.edu", "Chrome", "direct"],
+                                         ["not recorded", "not recorded", "not recorded"]]
     assert [r[3] for r in rows(site="https://portal.example.edu")] == ["/pahma/imageserver/blobs/b2/content"]
     assert [r[3] for r in rows(site="(none)")] == ["/pahma/imageserver/blobs/b3/content"]
     assert [r[3] for r in rows(client="(not recorded)")] == ["/pahma/imageserver/blobs/b1/content"]
@@ -474,3 +475,37 @@ def test_requests_reach_the_page(local_app: Any, store: Store, log_file: Path) -
     ]
     assert answer.json()["served_by_size"] == [{"size": "Medium", "requests": 1}]  # the "served" line has its size
     assert "uid" not in log_file.read_text() and "12345" not in log_file.read_text()
+
+
+# --- staff requests (MON-129)
+
+def test_staff_requests_are_marked(client: TestClient, log_file: Path) -> None:
+    now = datetime.now(UTC)
+    staff_path = "/pahma/staffimages/blobs/b1/content"
+    write(log_file, [
+        served(now - timedelta(minutes=4), 1),
+        served(now - timedelta(minutes=3), path=staff_path, signed=True, staff=True, portal="webapps", internal=True),
+        served(now - timedelta(minutes=2), path=staff_path, signed=True, staff=True, portal="webapps"),
+        {**unserved(now - timedelta(minutes=1), "restricted"), "path": staff_path, "staff": True}])
+    sign_in(client)
+    body = client.get(URL).json()
+    assert [(ln["staff"], ln["signed"]) for ln in body["lines"]] == [
+        ({"portal": "", "internal": False}, False), ({"portal": "webapps", "internal": False}, False),
+        ({"portal": "webapps", "internal": True}, False), (None, False)]
+    assert body["days"][0]["served"] == 3  # counted like any other
+    rows = list(csv.reader(io.StringIO(client.get(f"{URL}/export.csv").text)))
+    assert [row[-3:] for row in rows[1:]] == [["yes", "", "no"], ["yes", "webapps", "no"], ["yes", "webapps", "yes"],
+                                              ["no", "", "no"]]
+
+
+def test_logs_insights_is_asked_for_the_staff_mark() -> None:
+    fields = query_text(QueryKind.LINES, "pahma").split("|")[0]
+    assert ", staff, portal, internal, " in fields and "@logStream" in fields
+    assert not any(name in fields for name in ("kid", "uid", "sig,"))
+    now = datetime.now(UTC)
+    rows: dict[QueryKind, list[dict[str, str]]] = {kind: [] for kind in QueryKind}
+    rows[QueryKind.LINES] = [{"message": "served", "signed": "1", "staff": "1", "portal": "webapps", "internal": "1"},
+                             {"message": "served", "signed": "1"}]  # Logs Insights writes true as 1
+    staff, reader = requests_log.build("pahma", "24h", now, now, rows).lines
+    assert (staff.staff, staff.portal, staff.internal, staff.signed) == (True, "webapps", True, False)
+    assert (reader.staff, reader.portal, reader.internal, reader.signed) == (False, "", False, True)

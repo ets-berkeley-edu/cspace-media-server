@@ -365,3 +365,40 @@ describe('reading the log again', () => {
     }
   })
 })
+
+describe('staff requests on Past requests (MON-129)', () => {
+  const BLOB = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a50'
+  const staffPath = `/pahma/staffimages/blobs/${BLOB}/derivatives/Medium/content`
+  const staffLine = (at: string, outcome: string, staff: object, reason = '') => ({...line(at, outcome, reason), path: staffPath, staff})
+
+  it('says which portal asked and whether the image was internal', async () => {
+    fakeApi({'GET /museums/pahma/requests?range=24h': {body: {...REPORT, top_paths: [{path: staffPath, requests: 2}], lines: [
+      staffLine('2026-10-12T17:04:00.000+00:00', 'served', {portal: 'webapps', internal: true}),
+      staffLine('2026-10-12T17:03:00.000+00:00', 'served', {portal: 'webapps', internal: false}),
+      staffLine('2026-10-12T17:02:00.000+00:00', 'unserved', {portal: '', internal: false}, 'signature_expired'),
+      {...line('2026-10-12T17:01:00.000+00:00', 'served'), staff: null}
+    ]}}})
+    const wrapper = await open()
+    await flushPromises()
+    const heads = wrapper.findAll('#requests-table thead th').map(th => th.text())
+    const column = heads.findIndex(text => text.startsWith('Staff'))
+    expect(column).toBeGreaterThan(0)
+    const cells = wrapper.findAll('#requests-table tbody tr').map(row => row.findAll('td')[column].text().replace(/\s+/g, ' '))
+    expect(cells).toEqual(['webapps internal image', 'webapps public image', 'no valid link', ''])
+    // Its Blob CSID and size, as for a public path, set apart from the same file's public one.
+    const first = wrapper.find('#requests-table tbody tr').text()
+    expect(first).toContain('(staff)')
+    expect(first).toContain('Medium')
+    expect(first).not.toContain('not a Blob path')
+    expect(wrapper.find('#requests-top-paths').text()).toContain('(staff)')
+    wrapper.unmount()
+  })
+
+  it('has no Staff column when no request is a staff one', async () => {
+    fakeApi({'GET /museums/pahma/requests?range=24h': {body: REPORT}})
+    const wrapper = await open()
+    await flushPromises()
+    expect(wrapper.findAll('#requests-table thead th').some(th => th.text().startsWith('Staff'))).toBe(false)
+    wrapper.unmount()
+  })
+})

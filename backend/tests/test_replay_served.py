@@ -90,6 +90,17 @@ def test_only_files_qa_has_are_asked_for_in_order(files: list[str], qa: Serena, 
     assert figures["answers"] == {"served": 4} and set(figures["window"]) == {"start", "end"}
 
 
+def test_staff_requests_are_never_replayed() -> None:
+    """MON-129: not by their path, and not by their mark alone, whatever the path or "signed" says."""
+    at = "2026-12-20T19:00:00.000+00:00"
+    staff_path = path(A).replace("imageserver", "staffimages")
+    events = [line(at, staff_path, signed=True, staff=True, portal="webapps", internal=True), line(at, staff_path),
+              line(at, path(A), staff=True), line(at, path(A), internal=True)]
+    assert replay_served.requests_for(events, "pahma", {(A, "Medium")}) == ([], 1)  # only the unmarked one is counted
+    events.append(line(at, path(A)))  # the public's
+    assert len(replay_served.requests_for(events, "pahma", {(A, "Medium")})[0]) == 1
+
+
 def test_it_stops_when_answers_are_not_stored_files(qa: Serena) -> None:
     qa.location = "https://cdn.test/pahma/unavailable.svg"
     requests = [(0.0, "GET", path(A), "", "pahma")] * 1000

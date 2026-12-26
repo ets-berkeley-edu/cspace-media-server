@@ -250,6 +250,12 @@
           <template #[`item.size`]="{item}"><SizeName :size="sizeOf(item.path)" :sizes="report.sizes" /></template>
           <template #[`item.kind`]="{item}">{{ item.kind ? kindWord(item.kind) : '' }}</template>
           <template #[`item.signed`]="{item}">{{ item.signed ? 'yes' : '' }}</template>
+          <template #[`item.staff`]="{item}">
+            <template v-if="item.staff">
+              {{ staffWords(item)[0] }}
+              <div class="text-medium-emphasis">{{ staffWords(item)[1] }}</div>
+            </template>
+          </template>
           <!-- Where the request came from (MON-73): the referring site, as text, and the client under it. -->
           <template #[`item.from`]="{item}">
             <span v-if="!item.origin" class="text-medium-emphasis">not recorded</span>
@@ -344,6 +350,7 @@ const HEADERS = [
   {title: 'Kind', key: 'kind', help: 'The file\'s kind, from the ETL list: blank only when Serena doesn\'t know the file.'},
   {title: 'Cache', key: 'cache', help: 'Hit: served from Serena\'s cached copy. Miss: fetched from CollectionSpace just then, and cached.'},
   {title: 'From', key: 'from', help: 'The referring site (its scheme and host) and the client, as the request gave them. Not recorded: logged before Serena recorded where requests come from.'},
+  {title: 'Staff', key: 'staff', help: 'A request from a museum portal for its signed-in staff: the portal, and whether the image Serena sent was internal (not public, restricted or recalled) or public. No valid link: the request had no signature Serena accepts, so it got the unavailable image.'},
   {title: 'Signed link', key: 'signed', help: 'Yes: a restricted file served on a portal\'s signed link.'}
 ]
 
@@ -362,9 +369,12 @@ const report = ref<RequestsReport | null>(null)
 // The Signed link column only where a request can have one: a museum with signed access, Cinefiles (October 14, 2026).
 // The Size column sorts by size, smallest to largest, then any other name (Richard, October 14, 2026).
 // From sorts by the referring site, then the client; none, then not recorded, after every site (MON-73).
-const headers = computed(() => HEADERS.filter(h => h.key !== 'signed' || report.value?.signed_links).map(h => h.key === 'size'
+// The Staff column only when a listed request is a staff one (MON-129).
+const anyStaff = computed(() => (report.value?.lines || []).some(line => line.staff))
+const headers = computed(() => HEADERS.filter(h => h.key === 'signed' ? report.value?.signed_links : h.key !== 'staff' || anyStaff.value).map(h => h.key === 'size'
   ? {...h, value: (line: RequestLine) => sizeKey(line.path)}
-  : h.key === 'from' ? {...h, value: (line: RequestLine) => fromKey(line)} : h))
+  : h.key === 'from' ? {...h, value: (line: RequestLine) => fromKey(line)}
+    : h.key === 'staff' ? {...h, value: (line: RequestLine) => staffWords(line).join(' ')} : h))
 const loading = ref(false)
 const error = ref('')
 const file = ref<ShownFile | null>(null)
@@ -392,6 +402,15 @@ function openPath(path: string, line?: RequestLine) {
 /** A path's size: the name asked for, or '' for a path that isn't a Blob or Media path. */
 function sizeOf(path: string): string {
   return blobPathOf(path)?.size || mediaPathOf(path)?.size || ''
+}
+
+/** The Staff column's two lines (MON-129): the portal, and what a served request was sent. None for a public request. */
+function staffWords(line: RequestLine): string[] {
+  if (!line.staff) {
+    return []
+  }
+  return [line.staff.portal || 'no valid link',
+          ...(line.outcome === 'served' ? [line.staff.internal ? 'internal image' : 'public image'] : [])]
 }
 
 function fromKey(line: RequestLine): string {

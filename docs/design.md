@@ -410,7 +410,7 @@ on: that takes a staff key, and no museum has one.
 | 2 | Internal images with a Media record: the search, their own storage and cache index entries, five-minute URLs, the staff share of the concurrency limit; recalled files served as internal | Built |
 | 3 | The daily check, and files with no Media record | Built |
 | 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy, the app's permission to store under `internal/objects/`, and the address rules | Built |
-| 5 | The admin app's recall wording and staff mark in Past requests; tests that `fill-cache` and `replay` skip staff requests | Planned |
+| 5 | The admin app's recall wording and staff mark in Past requests; tests that `fill-cache` and `replay` skip staff requests | Built |
 | 6 | The viewing record | Planned |
 
 Museum staff use portals that also show files that aren't in the public core: the internal portals and PAHMA's 3D
@@ -555,7 +555,7 @@ answer the public.
 | CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off and signed URLs good for five minutes from the request |
 | Browsers | `Cache-Control: private, no-store` on both redirects and on the file: kept with the stored object, and set by CloudFront |
 | Logs | The usual line, marked as a staff request (`staff: true`), with the portal and key ID of a valid link, and `internal: true` when the file served is internal: never the signature or the `uid` |
-| QA | `fill-cache` and `replay` read production's log, and skip lines with that mark |
+| QA | `fill-cache` and `replay` read production's log, and skip lines with either mark, whatever their path |
 
 Staff answers carry `Access-Control-Allow-Origin: *`, as public ones do (D205), for the 3D viewer. It opens nothing:
 the signature is what authorizes a file, and no cookie is sent. To test in a browser before the viewer moves.
@@ -568,7 +568,7 @@ later question; the prefix, the path and the setting keep it possible.
 - **It stops being public.** The next ETL list drops it, public addresses refuse it, and staff still see it.
 - **It becomes public.** The next ETL list adds it, and it's fetched again as a public file.
 - **It's recalled.** A recall is for the public only: staff still see the image, served as an internal one while the
-  recall is active. The recall form says so.
+  recall is active. The Recalls page and the recall form say so, at a museum with a portal in `STAFF_PORTALS`.
 - **It's deleted in CollectionSpace.** Staff stop seeing it within a day. As with public files, Serena keeps its copy.
   There is no quicker way to hide an image from staff; a museum that needs one would need a new action.
 
@@ -2033,6 +2033,12 @@ their hashed names, with no CDN (D296).
     one of the museum's shows the name asked for and a muted "(invalid)" (a mistake, or a size only other museums
     serve), and sorts last. The "Signed link" column appears only for a museum with signed access (Cinefiles), which
     the report says (`signed_links`).
+  - **Past requests' Staff column** (MON-129, mockup version 78) appears when a listed request is a staff one (see
+    Internal images for signed-in staff): the portal, or "no valid link", and for a served one "internal image" or
+    "public image". Its path shows as a Blob path does, with "(staff)", so that Most requested tells it from the same
+    file's public path. The CSV export has the same in its last three columns (staff, portal, internal). A staff link
+    isn't counted as a "Signed link", which is a reader's. The counts include staff requests. A staff path given to Media look up
+    or the recall form is read as the same file's public path, so Media look up says what the public gets.
   - **Media look up forgives a path's shape** (Richard, October 14, 2026), as the recall form does: a URL or a path,
     with or without its leading slash (`pahma/imageserver/…`), or with no museum (`imageserver/blobs/…`,
     `blobs/<CSID>/…`), read as the signed-in museum's. Another museum's path says which museum it is: "That's a

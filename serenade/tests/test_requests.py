@@ -154,7 +154,7 @@ def test_t61_the_csv_export_follows_the_filters(driver: WebDriver, base_url: str
     assert f'filename="serena-requests-{MUSEUM}-{datetime.now(UTC).date().isoformat()}.csv"' in disposition
     rows = list(csv.reader(io.StringIO(text)))
     assert rows[0] == ["time (UTC)", "outcome", "reason", "path", "kind", "cache", "signed link",
-                       "referring site", "client", "route"]  # the last three since MON-73
+                       "referring site", "client", "route", "staff", "portal", "internal"]  # MON-73, MON-129
     assert all(len(row) == len(rows[0]) for row in rows[1:])
     assert rows[1:] and {row[1] for row in rows[1:]} == {"unserved"}
     paths = {row[3] for row in rows[1:]}

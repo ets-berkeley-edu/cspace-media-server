@@ -163,6 +163,27 @@ def test_the_list_has_only_public_served_files_most_requested_first(tmp_path: Pa
     assert cache_fill.read_list(out.read_text()) == [(BLOB, "Medium"), (OTHER, "original")]
 
 
+def test_staff_requests_are_never_on_the_list() -> None:
+    """MON-129: a file staff were sent may be internal. Not by its path, and not by its mark alone."""
+    def line(door: str, **changes: Any) -> str:
+        return json.dumps({"message": "served", "museum": "pahma", "signed": False,
+                           "path": f"/pahma/{door}/blobs/{BLOB}/content", **changes})
+
+    staff = [line("staffimages", signed=True, staff=True, portal="webapps", internal=True), line("staffimages"),
+             line("imageserver", staff=True), line("imageserver", internal=True)]
+    assert not served_list.served_files(staff, "pahma")
+    assert served_list.served_files([*staff, line("imageserver")], "pahma") == {(BLOB, "original"): 1}
+
+
+def test_an_internal_file_from_the_other_serena_is_never_stored(filler: Any, store: Store, s3: Any,
+                                                                other: Other) -> None:
+    """Even if it answered with one: only its public path counts as a stored file."""
+    other.location = f"https://cdn.test/pahma/internal/objects/{SHA}?Expires=1&Signature=x"
+    add_blob(store, "pahma", BLOB, MEDIA)
+    assert filler.fill(BLOB, "Medium") == ("not a stored file", 0)
+    assert objects(s3) == []
+
+
 def test_the_run_keeps_the_list_of_files_qa_has(filler: Any, store: Store) -> None:
     add_blob(store, "pahma", BLOB, MEDIA)
     filler.run([(BLOB, "Medium"), (BLOB, "Medium"), (OTHER, "Medium")], workers=1)

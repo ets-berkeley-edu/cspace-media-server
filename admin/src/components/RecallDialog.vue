@@ -109,6 +109,10 @@
             </button>
           </div>
         </RecallList>
+        <p v-if="confirmable && page?.staff_images" id="recall-staff" class="my-2">
+          This hides {{ rows.length === 1 ? 'it' : 'them' }} from the public only. Staff signed in to a portal that shows them internal images still see
+          {{ rows.length === 1 ? 'it' : 'them' }}.
+        </p>
         <ReasonField
           v-if="confirmable"
           id="recall-reason"

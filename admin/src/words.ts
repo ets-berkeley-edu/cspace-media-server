@@ -241,7 +241,7 @@ export function mediaPathOf(path: string): {media: string, size: string} | null 
 }
 
 export function blobPathOf(path: string): {blob: string, size: string} | null {
-  const m = new RegExp(`^/[^/]+/imageserver/blobs/(${CSID_FORM})/(?:derivatives/([^/]+)/)?content$`).exec(path)
+  const m = new RegExp(`^/[^/]+/(?:imageserver|staffimages)/blobs/(${CSID_FORM})/(?:derivatives/([^/]+)/)?content$`).exec(path)
   return m ? {blob: m[1], size: m[2] || 'original'} : null
 }
 
@@ -454,7 +454,7 @@ export function targetOf(action: string, target: string): string {
     .filter(Boolean).join(' · ')
 }
 
-const PATH = new RegExp(`^/([a-z]+)/imageserver/blobs/(${CSID_FORM})/(?:derivatives/([A-Za-z]+)/)?content$`)
+const PATH = new RegExp(`^/([a-z]+)/(?:imageserver|staffimages)/blobs/(${CSID_FORM})/(?:derivatives/([A-Za-z]+)/)?content$`)
 const CSID = new RegExp(`^${CSID_FORM}$`)
 
 /**
@@ -463,6 +463,11 @@ const CSID = new RegExp(`^${CSID_FORM}$`)
  */
 export function isCsid(value: string): boolean {
   return CSID.test(value)
+}
+
+/** Whether a request came on the staff paths (MON-129), for a portal's signed-in staff. */
+export function isStaffPath(path: string): boolean {
+  return /^\/[^/]+\/staffimages\//.test(path)
 }
 
 /** A logged path's Blob CSID and size, or null for a path with no CSID to look up (a bad CSID): D145. */
@@ -492,6 +497,9 @@ export function csidOfPath(token: string, museum: string): {csid: string | null,
     parts = [museum, ...parts]
   } else if (parts[0] === 'blobs' || parts[0] === 'media') {
     parts = [museum, 'imageserver', ...parts]
+  }
+  if (parts[1] === 'staffimages') { // a staff path, as Past requests copies one: the same file (MON-129)
+    parts[1] = 'imageserver'
   }
   const cleaned = `/${parts.join('/')}`
   const own = parts[0] === museum && parts[1] === 'imageserver' && (parts[2] === 'blobs' || parts[2] === 'media')

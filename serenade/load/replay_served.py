@@ -41,7 +41,8 @@ def read_cached(path: str | Path) -> set[tuple[str, str]]:
 
 
 def requests_for(messages: Iterable[str], museum: str, cached: set[tuple[str, str]]) -> tuple[list[Request], int]:
-    """The served requests for files QA has, in order, and how many served requests there were in all."""
+    """The public's served requests for files QA has, in order, and how many there were in all. Staff requests are left
+    out (MON-129): their files may be internal, and QA would refuse their links."""
     pattern = re.compile(rf"/{re.escape(museum)}/imageserver/blobs/([^/]+)/(?:derivatives/([^/]+)/)?content")
     found, served = [], 0
     for message in messages:
@@ -50,6 +51,8 @@ def requests_for(messages: Iterable[str], museum: str, cached: set[tuple[str, st
         except ValueError:
             continue
         if not isinstance(line, dict) or line.get("message") != "served" or line.get("museum") != museum:
+            continue
+        if line.get("staff") or line.get("internal"):
             continue
         served += 1
         path = str(line.get("path") or "")

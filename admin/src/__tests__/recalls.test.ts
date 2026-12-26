@@ -144,6 +144,32 @@ describe('the Recalls page', () => {
     wrapper.unmount()
   })
 
+  it('says staff still see a recalled image, only at a museum whose portal shows them (MON-129)', async () => {
+    for (const staff of [true, false]) {
+      fakeApi({
+        'GET /museums/pahma/recalls': {body: {...PAGE, staff_images: staff}},
+        'POST /museums/pahma/recalls/summary': {body: SUMMARY}
+      })
+      const wrapper = await at('/pahma/recalls', Recalls)
+      expect(wrapper.text()).toContain('to the public at once')
+      expect(wrapper.find('#recalls-staff').exists()).toBe(staff)
+      await wrapper.find('#recall').trigger('click')
+      await flushPromises()
+      type('#recall-csids', BLOB)
+      await flushPromises();
+      (document.querySelector('#recall-summarize') as HTMLButtonElement).click()
+      await vi.waitFor(() => expect(document.querySelector('#recall-summary')).not.toBeNull())
+      const note = document.querySelector('#recall-staff')?.textContent?.replace(/\s+/g, ' ')
+      if (staff) {
+        expect(note).toContain('This hides it from the public only.')
+      } else {
+        expect(note).toBeUndefined()
+      }
+      wrapper.unmount()
+      document.body.innerHTML = ''
+    }
+  })
+
   it('shades the buttons at the right edge while columns pass beneath, also when a column widens (MON-117)', async () => {
     const changed: ((entries: unknown[]) => void)[] = []
     vi.stubGlobal('ResizeObserver', class {

@@ -41,10 +41,13 @@ class Target:
 
 def target(museum: Museum, path: str, store: Store) -> Target:
     """The file a logged path names, from Serena's servable list."""
-    prefix = f"/{museum.key}/imageserver/"
-    if not path.startswith(prefix):
+    public, staff = f"/{museum.key}/imageserver/", f"/{museum.key}/staffimages/"
+    if path.startswith(public):
+        parsed = paths.parse(museum, path[len(public):])
+    elif path.startswith(staff):
+        parsed = paths.parse_staff(museum, path[len(staff):])
+    else:
         raise NotChecked("Not a file path of this museum.")
-    parsed = paths.parse(museum, path[len(prefix):])
     if isinstance(parsed, paths.Refused):
         raise NotChecked("Not a file path Serena serves.")
     if isinstance(parsed, paths.MediaRequest):
