@@ -1,8 +1,9 @@
 """Seeds the local stack's AWS stand-in (moto) before Serena starts (design: Local development).
 
-Creates each museum's bucket and the secrets Serena reads: an ETL token per museum and a signing key for each museum
-with signed access, both random and made here at start-up, so none is written in the repository or on disk; and the
-CollectionSpace simulator's synthetic account. moto keeps everything in memory, so each `./serena up` starts afresh.
+Creates each museum's bucket and the secrets Serena reads: an ETL token per museum, a signing key for each museum with
+signed access and one for each portal with staff links, all random and made here at start-up, so none is written in the
+repository or on disk; and the CollectionSpace simulator's synthetic account. moto keeps everything in memory, so each
+`./serena up` starts afresh.
 
 Refuses to run against AWS: every endpoint must be set (a local stand-in)."""
 from __future__ import annotations
@@ -58,6 +59,10 @@ def seed(settings: Settings, s3: Any, secretsmanager: Any) -> dict[str, list[str
                 secretsmanager, settings.signing_key_secret_ids[tenant],
                 {"current": {"kid": f"local-{tenant}", "key": secrets.token_urlsafe(32)}, "previous": None}):
             done["secrets"].append(settings.signing_key_secret_ids[tenant])
+        for portal, secret_id in sorted(settings.staff_key_secret_ids.get(tenant, {}).items()):
+            key = {"kid": f"local-{tenant}-{portal}", "key": secrets.token_urlsafe(32)}
+            if _create_secret(secretsmanager, secret_id, {"current": key, "previous": None}):
+                done["secrets"].append(secret_id)
     return done
 
 

@@ -43,6 +43,11 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
   in Serena: it acts only on the daily file's listing and `access` value.
 - **Restricted files only with a valid signed link,** for a kind the museum allows signed access to (see "Restricted
   files" in the design). Fail closed: a missing, malformed, expired or unmatched signature gets the unavailable image.
+- **`…/<tenant>/staffimages/…` answers only a portal's staff link** (signature version 2, `staff_links.py`; "Internal
+  images for signed-in staff" in the design, MON-129), with keys apart from version 1's, per museum and portal. The
+  public paths never accept one. Every log line for it carries `staff: true`, never the signature or the `uid`, a code
+  for a person. A museum with no staff key serves nothing there; never give one a key to try something out. So far a
+  valid link opens only public files: serving internal ones comes in later pull requests, listed in the design.
 - **Don't describe security weaknesses of the legacy imageserver in this repository** (it's public). Describe Serena's
   own rules instead.
 - **Never commit to `main`.** Work on a feature branch and open a pull request. Before committing to a branch,
@@ -75,6 +80,7 @@ The local stack, from the repository's root (Docker only; never AWS or a real Co
 ./serena up            # app, worker, simulator and moto: http://localhost:8300
 ./serena etl pahma     # a daily refresh through the ETL API with the fake ETL (--failed, --rows N)
 ./serena failed-update pahma   # record a failed ETL list update, which the worker retries
+./serena staff-link /pahma/staffimages/blobs/<blob CSID>/content   # a link signed as a portal's, good for a minute
 ./serena smoke         # a daily refresh, then one image fetched, stored and served (CI's `stack` job)
 ./serena logs worker   # follow a service's logs
 ./serena down          # stop; moto forgets everything

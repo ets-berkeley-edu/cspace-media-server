@@ -9,6 +9,11 @@ Serena accepts only these shapes under …/<tenant>/imageserver/:
     media/<media CSID>/blob/derivatives/<derivative>/content     (pull request 15: answered as its listed Blob's)
     media/<media CSID>/blob/content
 
+and these under …/<tenant>/staffimages/ (design: Internal images for signed-in staff), only with a staff link:
+
+    blobs/<blob CSID>/derivatives/<derivative>/content     any derivative CollectionSpace makes
+    blobs/<blob CSID>/content
+
 The PDF link suffix carries the signed-in visitor's email address: it is accepted, thrown away here, and never logged,
 recorded or forwarded. Use log_path() for anything that records a path, request_log_path() for a request's own."""
 from __future__ import annotations
@@ -18,7 +23,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from .csid import is_csid
-from .museum import Museum
+from .museum import DERIVATIVES, Museum
 from .unserved import Reason
 
 # The suffix: at most 512 characters, no slash (design: URLs).
@@ -83,6 +88,20 @@ def parse(museum: Museum, rest: str) -> BlobRequest | MediaRequest | Refused:
     # Whether the original file may be served depends on the Blob's kind (design: Kinds): decided with the
     # servability record.
     return BlobRequest(museum.key, csid, derivative)
+
+
+def parse_staff(museum: Museum, rest: str) -> BlobRequest | Refused:
+    """`rest` is the path after …/<tenant>/staffimages/. Every derivative is allowed, whatever the museum's own list,
+    which is for the public. A path this accepts is exactly the text the staff link's signature covers."""
+    m = _DERIVATIVE.fullmatch(rest) or _ORIGINAL.fullmatch(rest)
+    if m is None:
+        return Refused(Reason.UNKNOWN_PATH)
+    derivative = m.groupdict().get("name")
+    if not is_csid(m["csid"]):
+        return Refused(Reason.BAD_CSID)
+    if derivative is not None and derivative not in DERIVATIVES:
+        return Refused(Reason.DERIVATIVE_NOT_SERVED)
+    return BlobRequest(museum.key, m["csid"], derivative)
 
 
 @dataclass(frozen=True)

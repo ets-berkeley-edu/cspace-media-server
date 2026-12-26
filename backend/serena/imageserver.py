@@ -1,4 +1,5 @@
-"""The legacy imageserver paths, and the same keyed by Media CSID (design: Serving a request).
+"""The legacy imageserver paths, and the same keyed by Media CSID (design: Serving a request); and the staff paths
+(design: Internal images for signed-in staff), which answer only a portal's staff link.
 
 Every request is answered with a 302: to a signed URL when the file may be served, otherwise to the museum's
 unavailable image with Cache-Control: no-store. Never an error page: when Serena can't decide, it doesn't serve."""
@@ -7,6 +8,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib import resources
 
@@ -15,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from starlette.convertors import Convertor, register_url_convertor
 
-from . import cache_index, logs, paths, request_origin, servability, signed_links, signing
+from . import cache_index, logs, paths, request_origin, servability, signed_links, signing, staff_links
 from .museum import Museum
 from .unserved import Reason, Recorder, report
 
@@ -47,6 +49,22 @@ _PLACEHOLDER_SVG = resources.files("serena.static").joinpath("placeholder.svg").
 # signed URLs carry the authorization and no cookie is involved, and after a cross-origin redirect the browser sends
 # Origin: null, so no list of portals could match. CloudFront adds the same to the files it delivers (D205).
 CORS = {"Access-Control-Allow-Origin": "*"}
+NO_STORE = "no-store"
+STAFF_NO_STORE = "private, no-store"  # every answer on the staff paths
+
+
+@dataclass(frozen=True)
+class Staff:
+    """A request on the staff paths. Its log lines say so ("staff": true), with the portal and key of a valid link;
+    never the signature or the person's code."""
+    kid: str | None = None
+    portal: str | None = None
+
+    @property
+    def mark(self) -> dict[str, object]:
+        return {"staff": True, **({"portal": self.portal} if self.portal else {})}
+
+
 _SVG_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     # An SVG opened on its own is a document: let it run nothing and load nothing.
@@ -73,18 +91,20 @@ def _log_path(request: Request) -> str:
 
 
 def _unavailable(request: Request, tenant: str | None, reason: Reason, kind: str | None = None,
-                 details: dict[str, object] | None = None) -> RedirectResponse:
+                 details: dict[str, object] | None = None, staff: Staff | None = None) -> RedirectResponse:
     """The unavailable image; for a placeholder image that no source is chosen for, the generic picture (D168).
     Either way no-store, so a change takes effect at once. `details`: a cspace error's, for its line (MON-74)."""
     report(_recorder(request), tenant, reason, _log_path(request), kind,
-           {**request_origin.origin(request.headers), **(details or {})})
+           {**request_origin.origin(request.headers), **(details or {}), **(staff.mark if staff else {})})
     base = request.app.state.settings.unavailable_base_url
     url = placeholder_url(base) if reason is Reason.PLACEHOLDER_NOT_SET else unavailable_url(base, tenant)
-    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", **CORS})
+    return RedirectResponse(url, status_code=302,
+                            headers={"Cache-Control": STAFF_NO_STORE if staff else NO_STORE, **CORS})
 
 
 def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_kid: str | None = None,
-              kind: str | None = None, cache: str = "hit", size: str = "original") -> Response:
+              kind: str | None = None, cache: str = "hit", size: str = "original",
+              staff: Staff | None = None) -> Response:
     """302 to a signed URL for the stored object (design: Signed URLs, Responses). The URL is never logged. A restricted
     file served on a portal's signed link gets Cache-Control: no-store, so the browser asks again next time.
 
@@ -94,16 +114,19 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
     signer: signing.Signer | None = request.app.state.signer
     if signer is None:
         log.warning("no signer configured: set SERENA_CDN_BASE_URL and SERENA_CLOUDFRONT_KEY_SECRET_ID")
-        return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind)
+        return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind, staff=staff)
     now = datetime.now(UTC)
     expires = signing.expiry(now)
     try:
         url = signer.url(tenant, entry.key, expires)
     except signing.KeyNotReady:
         log.warning("the CloudFront signing key has no key ID yet: ./serena aws cdn-key finishes it")
-        return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind)
+        return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind, staff=staff)
     served = {**request_origin.origin(request.headers), "museum": tenant, "path": _log_path(request),
-              "size": size, "kind": kind, "cache": cache, "signed": signed_kid is not None}
+              "size": size, "kind": kind, "cache": cache, "signed": signed_kid is not None or staff is not None}
+    if staff is not None:
+        log.info("served", extra={**served, **staff.mark, "kid": staff.kid})
+        return RedirectResponse(url, status_code=302, headers={"Cache-Control": STAFF_NO_STORE, **CORS})
     if signed_kid is not None:
         log.info("served", extra={**served, "kid": signed_kid})
         return RedirectResponse(url, status_code=302, headers={"Cache-Control": "no-store", **CORS})
@@ -116,10 +139,14 @@ def _vouch(request: Request, tenant: str, blob_csid: str) -> Callable[[], signed
     """Checks the request's signed link, when servability asks (design: Signed links). exp, uid and sig are never
     logged."""
     def check() -> signed_links.Verdict:
-        query = {name: request.query_params.getlist(name) for name in signed_links.PARAMETERS}
         keys: signed_links.SigningKeys = request.app.state.signing_keys
-        return signed_links.verify(keys, tenant, blob_csid, query, int(datetime.now(UTC).timestamp()))
+        return signed_links.verify(keys, tenant, blob_csid, _signature_parameters(request),
+                                   int(datetime.now(UTC).timestamp()))
     return check
+
+
+def _signature_parameters(request: Request) -> dict[str, list[str]]:
+    return {name: request.query_params.getlist(name) for name in signed_links.PARAMETERS}
 
 
 def _recorder(request: Request) -> Recorder | None:
@@ -133,6 +160,15 @@ def imageserver(request: Request, tenant: str, rest: str) -> Response:
     token = logs.REQUEST_ID.set(request_origin.request_id(request.headers))
     try:
         return _answer(request, tenant, rest)
+    finally:
+        logs.REQUEST_ID.reset(token)
+
+
+@router.api_route("/{tenant}/staffimages/{rest:anypath}", methods=["GET", "HEAD"], include_in_schema=False)
+def staffimages(request: Request, tenant: str, rest: str) -> Response:
+    token = logs.REQUEST_ID.set(request_origin.request_id(request.headers))
+    try:
+        return _answer_staff(request, tenant, rest)
     finally:
         logs.REQUEST_ID.reset(token)
 
@@ -163,32 +199,73 @@ def _answer(request: Request, tenant: str, rest: str) -> Response:
             kind = decision.record.kind if decision.record is not None else None
             if decision.reason is not None:
                 return _unavailable(request, tenant, decision.reason, kind)
-        if parsed.derivative in museum.watermark_sizes:
-            # Never an unwatermarked copy of a size the museum watermarks (design: Watermarks).
-            return _unavailable(request, tenant, Reason.WATERMARK_NOT_BUILT, kind)
-        entry = cache_index.lookup(request.app.state.store, tenant, parsed.blob_csid, parsed.derivative)
-        cache = "hit"
-        if entry is None and decision.record is not None:
-            # A miss: the light check, then fetch, check and store (design: The steps, steps 4 and 5).
-            build = request.app.state.settings.build  # for a cspace error's line (MON-74)
-            details: dict[str, object] = {"build": build} if build else {}
-            fetched = request.app.state.fetcher.get(museum, decision.record, parsed.derivative, details)
-            if isinstance(fetched, Reason):
-                return _unavailable(request, tenant, fetched, kind, details if fetched is Reason.CSPACE_ERROR else None)
-            entry = fetched
-            cache = "miss"
-        if entry is None:
-            return _unavailable(request, tenant, Reason.INTERNAL_ERROR, kind)
-        if cache == "hit":
-            cache_index.served(request.app.state.store, tenant, parsed.blob_csid, parsed.derivative, entry,
-                               datetime.now(UTC))
-        return _redirect(request, tenant, entry, decision.signed_kid, kind, cache, parsed.derivative or "original")
+        return _deliver(request, museum, parsed, decision)
     except signed_links.SigningKeysUnavailable:
         # Already logged, with the museum; fail closed (design: Signed links).
         return _unavailable(request, tenant, Reason.INTERNAL_ERROR)
     except Exception:
         log.exception("internal error", extra={"museum": tenant, "path": _log_path(request)})
         return _unavailable(request, tenant, Reason.INTERNAL_ERROR)
+
+
+def _deliver(request: Request, museum: Museum, parsed: paths.BlobRequest, decision: servability.Decision,
+             staff: Staff | None = None) -> Response:
+    """A servable file: from its stored copy, or fetched now (design: The steps, steps 3 to 6)."""
+    tenant = museum.key
+    kind = decision.record.kind if decision.record is not None else None
+    if parsed.derivative in museum.watermark_sizes:
+        # Never an unwatermarked copy of a size the museum watermarks (design: Watermarks).
+        return _unavailable(request, tenant, Reason.WATERMARK_NOT_BUILT, kind, staff=staff)
+    entry = cache_index.lookup(request.app.state.store, tenant, parsed.blob_csid, parsed.derivative)
+    cache = "hit"
+    if entry is None and decision.record is not None:
+        # A miss: the light check, then fetch, check and store (design: The steps, steps 4 and 5).
+        build = request.app.state.settings.build  # for a cspace error's line (MON-74)
+        details: dict[str, object] = {"build": build} if build else {}
+        fetched = request.app.state.fetcher.get(museum, decision.record, parsed.derivative, details)
+        if isinstance(fetched, Reason):
+            return _unavailable(request, tenant, fetched, kind, details if fetched is Reason.CSPACE_ERROR else None,
+                                staff)
+        entry = fetched
+        cache = "miss"
+    if entry is None:
+        return _unavailable(request, tenant, Reason.INTERNAL_ERROR, kind, staff=staff)
+    if cache == "hit":
+        cache_index.served(request.app.state.store, tenant, parsed.blob_csid, parsed.derivative, entry,
+                           datetime.now(UTC))
+    return _redirect(request, tenant, entry, decision.signed_kid, kind, cache, parsed.derivative or "original",
+                     staff)
+
+
+def _answer_staff(request: Request, tenant: str, rest: str) -> Response:
+    """A staff request: nothing without a valid staff link, and with one, for now, only what the public may see
+    (design: Finding the file, step 1). Internal images come with MON-129's next pull requests."""
+    museums: dict[str, Museum] = request.app.state.museums
+    museum = museums.get(tenant)
+    staff = Staff()
+    if museum is None:
+        return _unavailable(request, None, Reason.UNKNOWN_MUSEUM, staff=staff)
+    tenant = museum.key  # as in _answer: never the request's text in an address
+    try:
+        parsed = paths.parse_staff(museum, rest)
+        if isinstance(parsed, paths.Refused):
+            return _unavailable(request, tenant, parsed.reason, staff=staff)
+        verdict = staff_links.verify(request.app.state.staff_keys, tenant, rest, _signature_parameters(request),
+                                     int(datetime.now(UTC).timestamp()))
+        if verdict.reason is not None:
+            return _unavailable(request, tenant, verdict.reason, staff=staff)
+        staff = Staff(verdict.kid, verdict.portal)
+        placeholder = request.app.state.museum_settings.get(museum).placeholder
+        decision = servability.decide(museum, parsed, request.app.state.store, placeholder=placeholder, staff=True)
+        if decision.reason is not None:
+            kind = decision.record.kind if decision.record is not None else None
+            return _unavailable(request, tenant, decision.reason, kind, staff=staff)
+        return _deliver(request, museum, parsed, decision, staff)
+    except signed_links.SigningKeysUnavailable:
+        return _unavailable(request, tenant, Reason.INTERNAL_ERROR, staff=staff)  # already logged; fail closed
+    except Exception:
+        log.exception("internal error", extra={"museum": tenant, "path": _log_path(request), **staff.mark})
+        return _unavailable(request, tenant, Reason.INTERNAL_ERROR, staff=staff)
 
 
 @router.get("/unavailable/{name}.svg", include_in_schema=False)

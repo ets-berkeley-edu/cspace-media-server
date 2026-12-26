@@ -3,6 +3,7 @@
 No password, token or key is a setting: secrets are read from AWS Secrets Manager, never from the environment."""
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
@@ -88,6 +89,10 @@ class Settings(BaseSettings):
     # Manager secret {"current": {"kid": ..., "key": ...}, "previous": {...} or null}; these are the secrets' IDs,
     # from SERENA_SIGNING_KEY_SECRET_IDS as JSON. The keys are never logged.
     signing_key_secret_ids: dict[str, str] = {}
+    # Staff links (design: Internal images for signed-in staff): one secret per museum and portal, in the same form,
+    # never one of the above; from SERENA_STAFF_KEY_SECRET_IDS as JSON: {"pahma": {"webapps": "..."}}. A museum that
+    # isn't here serves nothing to staff.
+    staff_key_secret_ids: dict[str, dict[str, str]] = {}
     # Local development only, without CloudFront: Serena signs with a key of its own and serves the files itself at
     # /local-cdn/<tenant>/objects/<sha256>. Allowed only with dynamodb_endpoint (a local stand-in), so never in AWS.
     local_cdn: bool = False
@@ -124,6 +129,14 @@ class Settings(BaseSettings):
                 raise ValueError(f"the CollectionSpace server for {tenant} must be an http(s) URL")
         return {tenant: url.rstrip("/") for tenant, url in tenants.items()}
 
+    @field_validator("staff_key_secret_ids")
+    @classmethod
+    def _portals(cls, museums: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        for portal in (portal for portals in museums.values() for portal in portals):
+            if not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", portal):
+                raise ValueError("a portal's name is lowercase letters, digits and hyphens")
+        return museums
+
     @field_validator("cdn_base_url")
     @classmethod
     def _cdn(cls, url: str) -> str:
@@ -146,6 +159,10 @@ class Settings(BaseSettings):
             raise ValueError("local_cdn is for local development: set dynamodb_endpoint (a local stand-in) too")
         if self.cdn_base_url and not self.cdn_base_url.startswith("https://"):
             raise ValueError("cdn_base_url must be an https URL")
+        staff = [secret for portals in self.staff_key_secret_ids.values() for secret in portals.values()]
+        if len(set(staff)) != len(staff) or set(staff) & set(self.signing_key_secret_ids.values()):
+            raise ValueError("each museum's portals need a staff key of their own, never shared with another museum, "
+                             "another portal or signed links for restricted files")
         if self.simulated_cspace:
             real = sorted(tenant for tenant, url in self.tenants.items() if not simulator_url(url))
             if real or not self.tenants:

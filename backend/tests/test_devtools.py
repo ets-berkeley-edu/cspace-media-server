@@ -1,4 +1,5 @@
 import json
+import time
 from typing import Any
 
 import pytest
@@ -8,7 +9,7 @@ from fakecspace.app import app as fake_app
 from fakecspace.app import stores
 from fastapi.testclient import TestClient
 
-from devtools import fake_etl
+from devtools import fake_etl, staff_link
 from devtools.seed import seed
 from serena import museum
 from serena.app import create_app
@@ -34,6 +35,7 @@ def local_settings() -> Settings:
                     etl_token_secret_ids={t: f"{ids[t]}/etl-tokens" for t in TENANTS},
                     cspace_secret_ids={t: f"{ids[t]}/cspace" for t in TENANTS},
                     signing_key_secret_ids={"cinefiles": "serena/local/cinefiles/pdf-signing-key"},
+                    staff_key_secret_ids={"pahma": {"webapps": "serena/local/pahma/staff-key-webapps"}},
                     local_cdn=True, dynamodb_endpoint="http://moto:5000", worker_poll_seconds=0, _env_file=None)
 
 
@@ -41,7 +43,7 @@ def test_seed_makes_buckets_and_secrets(s3: Any, secretsmanager: Any) -> None:
     settings = local_settings()
     done = seed(settings, s3, secretsmanager)
     assert sorted(done["buckets"]) == sorted(settings.buckets.values())
-    assert len(done["secrets"]) == 2 * len(TENANTS) + 1
+    assert len(done["secrets"]) == 2 * len(TENANTS) + 2  # Cinefiles' PDF key, PAHMA's staff key
     tokens = {t: json.loads(secretsmanager.get_secret_value(SecretId=i)["SecretString"])["current"]
               for t, i in settings.etl_token_secret_ids.items()}
     assert len(set(tokens.values())) == len(TENANTS) and all(len(t) >= 32 for t in tokens.values())
@@ -218,3 +220,18 @@ def test_the_threshold_hint_says_to_override_and_where() -> None:
     assert "override the delta threshold on pahma-2026-10-22-1 on the admin app's Refreshes page" in aws
     assert "./serena down" not in aws
     assert "./serena down and ./serena up" in fake_etl.threshold_hint("pahma-2026-10-22-1", in_aws=False)
+
+
+def test_a_staff_link_for_the_local_stack(stack: Any, secretsmanager: Any) -> None:
+    serena, cspace, worker, token = stack
+    summary = fake_etl.daily_refresh(serena, cspace, "pahma", token("pahma"), count=6, poll=0,
+                                     wait=lambda seconds: worker.tick())
+    path = summary["samples"]["image"].replace("/imageserver/", "/staffimages/")
+    now = int(time.time())
+    signed = staff_link.link(local_settings(), secretsmanager, path, now + 60)
+    assert serena.get(signed).headers["location"].startswith("/local-cdn/pahma/objects/")
+    expired = staff_link.link(local_settings(), secretsmanager, path, now - 120)
+    assert serena.get(expired).headers["location"] == "/unavailable/pahma.svg"
+    for wrong in (summary["samples"]["image"], path.replace("pahma", "bampfa")):
+        with pytest.raises(ValueError):
+            staff_link.link(local_settings(), secretsmanager, wrong, now + 60)
