@@ -3,12 +3,12 @@
 //   allowed_cidrs: everything.   etl_cidrs: /etl/ too.   admin_cidrs: /admin too.
 //   open_images: everything else (the image paths, /health, the files and the unavailable images) for anyone.
 // It also removes the museum from a file's path, /<museum>/objects/<sha256> -> /objects/<sha256>, the key in the
-// museum's bucket (D195). The query string (a signed URL's signature) is left as it is.
+// museum's bucket (D195), and from an internal file's (MON-129). The query string (a signed URL's signature) is left as it is.
 var ALLOWED = "${allowed}";
 var ETL = "${etl}";
 var ADMIN = "${admin}";
 var OPEN = ${open};
-var FILE = /^\/(${museums})(\/objects\/[0-9a-f]{64})$/;
+var FILE = /^\/(${museums})(\/(?:internal\/)?objects\/[0-9a-f]{64})$/;
 function ip4(s) {
   var p = s.split(".");
   if (p.length !== 4) return -1;

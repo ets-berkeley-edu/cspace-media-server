@@ -96,6 +96,50 @@ resource "aws_cloudfront_response_headers_policy" "files" {
   }
 }
 
+# An internal file (MON-129): as above, but the browser keeps no copy either.
+resource "aws_cloudfront_response_headers_policy" "internal" {
+  count   = length(var.staff_museums) > 0 ? 1 : 0
+  name    = "${local.name}-internal-files"
+  comment = "Serena: internal files, for signed-in staff"
+
+  cors_config {
+    access_control_allow_credentials = false
+
+    access_control_allow_headers {
+      items = ["*"]
+    }
+
+    access_control_allow_methods {
+      items = ["GET", "HEAD"]
+    }
+
+    access_control_allow_origins {
+      items = ["*"]
+    }
+
+    origin_override = true
+  }
+
+  custom_headers_config {
+    items {
+      header   = "Cache-Control"
+      value    = "private, no-store"
+      override = true
+    }
+  }
+
+  security_headers_config {
+    content_type_options {
+      override = true
+    }
+
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      override                   = true
+    }
+  }
+}
+
 # The unavailable images and the placeholder (D199): SVGs that may draw, but never run a script or load anything.
 resource "aws_cloudfront_response_headers_policy" "static" {
   name    = "${local.name}-static"

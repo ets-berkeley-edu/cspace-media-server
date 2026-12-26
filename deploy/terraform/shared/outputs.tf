@@ -68,7 +68,7 @@ output "buckets" {
 }
 
 output "secrets" {
-  description = "The secrets ./serena aws sets: each museum's CollectionSpace account, ETL tokens and (where it has signed access) portal signing key."
+  description = "The secrets ./serena aws sets: each museum's CollectionSpace account, ETL tokens and (where it has them) portal signing key and staff keys."
   value       = module.core.secrets
 }
 

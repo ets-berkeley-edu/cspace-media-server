@@ -160,3 +160,9 @@ variable "etl_reader_role_arns" {
   type        = map(string)
   default     = {}
 }
+
+variable "staff_portals" {
+  description = "museum => its portals that may have a staff key, for internal images for signed-in staff (STAFF_PORTALS, MON-129); {}: none, so no internal image is stored or delivered."
+  type        = map(list(string))
+  default     = {}
+}

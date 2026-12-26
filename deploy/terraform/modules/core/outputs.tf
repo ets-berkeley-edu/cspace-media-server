@@ -22,6 +22,7 @@ output "secrets" {
     cspace     = { for m, s in aws_secretsmanager_secret.cspace : m => s.name }
     etl_tokens = { for m, s in aws_secretsmanager_secret.etl_tokens : m => s.name }
     portal_key = { for m, s in aws_secretsmanager_secret.portal_key : m => s.name }
+    staff_key  = { for k, s in aws_secretsmanager_secret.staff_key : k => s.name }
   }
 }
 
@@ -58,6 +59,10 @@ output "test" {
     web_cpu              = aws_ecs_task_definition.web.cpu
     web_memory           = aws_ecs_task_definition.web.memory
     portal_key_museums   = keys(aws_secretsmanager_secret.portal_key)
+    staff_keys           = { for k, s in aws_secretsmanager_secret.staff_key : k => s.name }
+    staff_key_setting    = local.web_environment.SERENA_STAFF_KEY_SECRET_IDS
+    web_internal_files   = [for s in data.aws_iam_policy_document.web.statement : { actions = s.actions, resources = s.resources } if s.sid == "InternalFiles"]
+    cloudfront_reads     = { for m, d in data.aws_iam_policy_document.museum_bucket : m => flatten([for s in d.statement : s.resources if startswith(s.sid, "CloudFront")]) }
     email_protocols      = [for s in aws_sns_topic_subscription.email : s.protocol]
     alarms_enabled = merge(
       { for k, a in aws_cloudwatch_metric_alarm.unserved : k => a.actions_enabled },

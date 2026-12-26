@@ -279,3 +279,24 @@ run "waf" {
     error_message = "WAF on the distribution (D186): AWS's managed rule groups, without Ops's IP sets or Host check (D316)."
   }
 }
+
+run "staff_portals" {
+  command = plan
+
+  variables {
+    staff_portals = { pahma = ["webapps"] }
+    cdn_keys      = true
+  }
+
+  override_data {
+    target = module.files.data.aws_ssm_parameter.cdn_keys
+    values = {
+      insecure_value = "[{\"name\": \"serena-dev-20261020000000\", \"public_key\": \"-----BEGIN PUBLIC KEY-----\\nMOCK\\n-----END PUBLIC KEY-----\\n\"}]"
+    }
+  }
+
+  assert {
+    condition     = keys(module.core.test.staff_keys) == ["pahma/webapps"] && module.files.test.uncached_paths == ["/pahma/internal/objects/*"] && contains(module.files.test.signed_paths, "/pahma/internal/objects/*")
+    error_message = "A portal in STAFF_PORTALS gets a secret for its staff key, and the museum's internal files a signed, uncached path (MON-129)."
+  }
+}

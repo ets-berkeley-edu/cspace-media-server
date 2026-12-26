@@ -75,6 +75,23 @@ variable "allowed_cidrs" {
   }
 }
 
+variable "staff_portals" {
+  description = "museum => its portals that may have a staff key, for internal images for signed-in staff (STAFF_PORTALS, MON-129); {}: none, so no internal image is stored or delivered."
+  type        = map(list(string))
+  default     = {}
+
+  validation {
+    condition     = alltrue([for m in keys(var.staff_portals) : contains(keys(var.tenants), m)])
+    error_message = "Each museum in staff_portals must be one this environment serves (tenants)."
+  }
+
+  # The names Serena accepts (backend/serena/config.py).
+  validation {
+    condition     = alltrue([for portals in values(var.staff_portals) : length(portals) > 0 && length(distinct(portals)) == length(portals) && alltrue([for p in portals : can(regex("^[a-z][a-z0-9-]{0,31}$", p))])])
+    error_message = "Each museum in staff_portals needs at least one portal, each listed once: lowercase letters, digits and hyphens, starting with a letter, at most 32."
+  }
+}
+
 variable "etl_cidrs" {
   description = "Addresses that may also reach /etl/ (the ETL servers; ETL_CIDRS, D185). Empty: only allowed_cidrs."
   type        = list(string)

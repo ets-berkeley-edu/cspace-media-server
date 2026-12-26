@@ -34,6 +34,8 @@ locals {
     SERENA_ETL_TOKEN_SECRET_IDS   = jsonencode({ for m, s in aws_secretsmanager_secret.etl_tokens : m => s.name })
     SERENA_CSPACE_SECRET_IDS      = jsonencode({ for m, s in aws_secretsmanager_secret.cspace : m => s.name })
     SERENA_SIGNING_KEY_SECRET_IDS = jsonencode({ for m, s in aws_secretsmanager_secret.portal_key : m => s.name })
+    SERENA_STAFF_KEY_SECRET_IDS = jsonencode({ for m, portals in var.staff_portals : m =>
+    { for p in portals : p => aws_secretsmanager_secret.staff_key["${m}/${p}"].name } })
     # Every museum's server is the simulator: the admin app's Manual refresh offers an ETL list made from it.
     SERENA_SIMULATED_CSPACE = tostring(var.simulated_cspace)
   }

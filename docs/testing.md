@@ -40,7 +40,7 @@ Written October 25, 2026. Schemes 1 to 6 exist; 7 and 8 are planned and not yet 
   nothing from those environments goes into an issue, a pull request or the repository: no file, no screenshot of
   a collection image, no log line with a record's details.
 - **Never a secret in the repository.** Accounts, tokens and keys go straight to AWS Secrets Manager through
-  `./serena aws cspace-secret`, `etl-token`, `portal-key` and `cdn-key`, which ask for them and never show or save
+  `./serena aws cspace-secret`, `etl-token`, `portal-key`, `staff-key` and `cdn-key`, which ask for them and never show or save
   them. Account numbers, addresses and alert emails go in `deploy/environments/<env>.local.conf`, which git
   ignores.
 - **The AWS tests never run in CI** (D229). Whoever runs them is signed in to that account with `aws sso login`.

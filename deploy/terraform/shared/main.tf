@@ -24,6 +24,8 @@ module "core" {
   worker_cpu          = var.worker_cpu
   worker_memory       = var.worker_memory
 
+  staff_portals = var.staff_portals
+
   etl_reader_role_arns = var.etl_reader_role_arns
 
   # The tasks in Ops's private subnets, out through its NAT gateway (D303). The target group from the listener, so
@@ -51,6 +53,7 @@ module "files" {
   account_id                  = local.account_id
   bucket_domains              = module.core.bucket_domains
   cdn_keys                    = var.cdn_keys
+  staff_museums               = keys(var.staff_portals)
   viewer_request_function_arn = aws_cloudfront_function.files.arn
 }
 
