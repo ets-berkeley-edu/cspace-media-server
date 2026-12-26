@@ -463,7 +463,7 @@ def test_audio_over_its_size_limit(app: Any, client: TestClient, store: Store, r
 
 
 def downloaded(fetcher: fetch.Fetcher, client: Any, out: Any) -> Any:
-    return fetcher._download(client.fetch(MEDIA, None), MEDIA, "pdf", fetch.MB, out, {})
+    return fetcher._download(client.fetch(MEDIA, None), MEDIA, {"application/pdf": fetch.MB}, out, {})
 
 
 def test_too_large_while_streaming(fetch_dir: Path) -> None:
@@ -710,4 +710,4 @@ def test_simultaneous_requests_wait_on_one_fetch(app: Any, store: Store, monkeyp
         thread.join()
     assert len(content_calls()) == 1
     assert len({entry.sha256 for entry in results}) == 1 and all(isinstance(e, cache_index.Entry) for e in results)
-    assert app.state.fetcher._locks._locks == {}  # nothing left behind
+    assert app.state.fetcher.locks._locks == {}  # nothing left behind

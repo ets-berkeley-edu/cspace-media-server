@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
@@ -23,6 +24,7 @@ from . import (
     cspace_check,
     etl_api,
     imageserver,
+    internal_images,
     logs,
     museum,
     requests_log,
@@ -69,6 +71,7 @@ def create_app(settings: Settings | None = None, store: Store | None = None, uns
         try:
             yield
         finally:
+            app.state.staff_threads.shutdown(wait=False, cancel_futures=True)
             app.state.fetcher.clients.close()
 
     # No interactive API documentation here: the ETL API's description is generated into docs/api/ (design: The ETL
@@ -94,6 +97,8 @@ def create_app(settings: Settings | None = None, store: Store | None = None, uns
         CSpaceClients(settings, secret_cache, cspace_http), s3, settings.buckets, app.state.museum_settings, store,
         fetch_dir=settings.fetch_dir, free_margin_mb=settings.fetch_free_margin_mb,
         failure_seconds=settings.fetch_failure_memory_seconds, max_seconds=settings.cspace_fetch_max_seconds)
+    app.state.internal_images = internal_images.InternalImages(app.state.fetcher)
+    app.state.staff_threads = ThreadPoolExecutor(imageserver.STAFF_THREADS, thread_name_prefix="staff")
     for key, configured in museums.items():
         if configured.signed_access_kinds and key not in settings.signing_key_secret_ids:
             log.warning("no signing key secret for a museum with signed access: its restricted files aren't served",

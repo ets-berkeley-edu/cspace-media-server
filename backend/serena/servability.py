@@ -41,7 +41,7 @@ def decide(museum: Museum, request: BlobRequest, store: Store,
     one, the placeholder gets Serena's generic picture (D168).
 
     `staff`: a valid staff link (staff_links.py), which may ask for an original at every museum. It opens nothing else
-    here: only a file listed as public, and not recalled, is servable."""
+    here: only a file listed as public, and not recalled, is servable. For the others, see internal_images.py."""
     record = store.servability(museum.key, request.blob_csid)
     if record is None:
         return Decision(Reason.NOT_LISTED)

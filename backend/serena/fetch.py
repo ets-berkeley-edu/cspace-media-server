@@ -6,7 +6,9 @@ museum's bucket if it isn't there already, and indexed. Within a task, simultane
 one fetch. A failure that would repeat is remembered for a while, so CollectionSpace isn't asked again and again.
 
 The museum's placeholder image may instead come from a Blob, or from an image an admin uploaded, whose copy is kept in
-the museum's bucket under placeholder/ (D329 to D333): see Fetcher._placeholder."""
+the museum's bucket under placeholder/ (D329 to D333): see Fetcher._placeholder.
+
+An internal file, for a staff request (internal_images.py), is fetched and checked the same way, and stored apart."""
 from __future__ import annotations
 
 import hashlib
@@ -50,10 +52,15 @@ ALLOWED_TYPES: dict[str, frozenset[str]] = {
     "audio": frozenset({"audio/mpeg", "audio/mp4", "audio/x-m4a", "audio/aac", "audio/wav", "audio/x-wav",
                         "audio/wave"}),
 }
+# What a content type is, for an internal file: no list gives its kind.
+KIND_OF_TYPE = {content_type: kind for kind, types in ALLOWED_TYPES.items() if kind != "card" for content_type in types}
+# Kept with an internal file's object, so whoever delivers it says so to the browser
+INTERNAL_CACHE_CONTROL = "private, no-store"
 PDF_MARKER, PDF_MARKER_WITHIN = b"%PDF-", 1024  # where PDF readers look for it
 # Failures that would repeat if asked again at once. Not CollectionSpace being unavailable, or a full disk.
 REMEMBERED = frozenset({Reason.MEDIA_GONE, Reason.MEDIA_DELETED, Reason.NO_FILE, Reason.CSPACE_REFUSED,
-                        Reason.CSPACE_ERROR, Reason.WRONG_CONTENT_TYPE, Reason.TOO_LARGE, Reason.NOT_DECODABLE})
+                        Reason.CSPACE_ERROR, Reason.NO_MEDIA_RECORD, Reason.NO_DERIVATIVES_FOR_KIND,
+                        Reason.WRONG_CONTENT_TYPE, Reason.TOO_LARGE, Reason.NOT_DECODABLE})
 
 
 # For the placeholder image: CollectionSpace has no such derivative, so Serena makes it from the original (D333).
@@ -64,7 +71,7 @@ Details = dict[str, Any]
 STEPS = {"the light check": "record", "the fetch": "file"}
 
 
-def _refusal(step: str, status: int | None, context: dict[str, Any], *, answer: Answer | None = None,
+def refusal(step: str, status: int | None, context: dict[str, Any], *, answer: Answer | None = None,
              seconds: float | None = None, media_csid: str | None = None, at: str = "",
              details: Details | None = None) -> Reason:
     """CollectionSpace's unexpected answer to the light check or the fetch. 401 or 403, or none Serena can read (no
@@ -165,7 +172,7 @@ class Fetcher:
         self.clock = clock
         self.disk_free = disk_free or (lambda path: shutil.disk_usage(path).free)
         self.now = now  # the time a remembered failure is written with, for Media look up (MON-64)
-        self._locks = _KeyedLocks()
+        self.locks = _KeyedLocks()
         # A remembered failure: its reason, until when (this task's clock), and, for a cspace error, its details
         self._failures: dict[str, tuple[Reason, float, Details]] = {}
         self._failures_guard = threading.Lock()
@@ -176,12 +183,12 @@ class Fetcher:
         cspace error, `details` (when given) gets what the request's "unserved" line carries (MON-74); one answered
         from a remembered failure gets that failure's, with `remembered`."""
         index_key = cache_index.key(museum.key, record.blob_csid, derivative)
-        with self._locks.hold(index_key) as waited:
+        with self.locks.hold(index_key) as waited:
             if waited:  # another request fetched it (or failed) while this one waited
                 entry = cache_index.lookup(self.store, museum.key, record.blob_csid, derivative)
                 if entry is not None:
                     return entry
-            remembered = self._remembered(index_key)
+            remembered = self.remembered(index_key)
             if remembered is not None:
                 if details is not None and remembered[1]:
                     details.update(remembered[1], remembered=True)
@@ -190,9 +197,7 @@ class Fetcher:
             result = self._fetch(museum, record, derivative, details=found)
             if details is not None:
                 details.update(found)
-            if isinstance(result, Reason) and result in REMEMBERED:
-                with self._failures_guard:
-                    self._failures[index_key] = (result, self.clock() + self.failure_seconds, found)
+            if isinstance(result, Reason) and self.remember(index_key, result, found):
                 fetch_failures.record(self.store, museum.key, record.blob_csid, derivative, result, self.now(),
                                       self.failure_seconds)
             return result
@@ -205,7 +210,7 @@ class Fetcher:
         entries: dict[str | None, cache_index.Entry] = {}
         made: list[str] = []
         for size in sizes:
-            with self._locks.hold(cache_index.key(museum.key, record.blob_csid, size)):
+            with self.locks.hold(cache_index.key(museum.key, record.blob_csid, size)):
                 result = self._fetch(museum, record, size, index=False, made=made)
             if isinstance(result, Reason):
                 return size, result
@@ -225,7 +230,15 @@ class Fetcher:
         self.s3.upload_file(path, self.buckets[tenant], f"placeholder/{sha256}",
                             ExtraArgs={"ContentType": content_type})
 
-    def _remembered(self, index_key: str) -> tuple[Reason, Details] | None:
+    def remember(self, index_key: str, reason: Reason, details: Details) -> bool:
+        """Keeps a failure that would repeat, for this task. False for one that wouldn't."""
+        if reason not in REMEMBERED:
+            return False
+        with self._failures_guard:
+            self._failures[index_key] = (reason, self.clock() + self.failure_seconds, details)
+        return True
+
+    def remembered(self, index_key: str) -> tuple[Reason, Details] | None:
         with self._failures_guard:
             found = self._failures.get(index_key)
             if found is None:
@@ -255,6 +268,26 @@ class Fetcher:
                 cache_index.record(self.store, museum.key, record.blob_csid, derivative, entry)
             # The disk's figure is taken with this file (and any other being fetched) still on it (D336).
             log.info("fetched", extra={**context, "kind": record.kind, "size": size,
+                                       "seconds": round(time.monotonic() - started, 3),
+                                       "disk_used_percent": self._disk_used_percent()})
+            return entry
+
+    def fetch_internal(self, museum: Museum, blob_csid: str, media_csid: str, derivative: str | None,
+                       context: dict[str, Any], details: Details) -> cache_index.Entry | Reason:
+        """Fetches, checks, stores and indexes an internal file (internal_images.py, which has just checked its Media
+        record and holds the file's lock). Its kind comes from its content type."""
+        started = time.monotonic()
+        with self._local_file() as path:
+            opening = self.clients.get(museum.key).fetch(media_csid, derivative)
+            result = self._file(museum, opening, media_csid, None, derivative, path, context, details)
+            if isinstance(result, Reason):
+                return result
+            sha256, size, content_type = result
+            self._upload(museum.key, path, sha256, content_type, context, internal=True)
+            entry = cache_index.Entry(sha256, content_type, size, cache_index.now_stamp(), internal=True,
+                                      media_csid=media_csid)
+            cache_index.record(self.store, museum.key, blob_csid, derivative, entry)
+            log.info("fetched", extra={**context, "kind": KIND_OF_TYPE[content_type], "size": size,
                                        "seconds": round(time.monotonic() - started, 3),
                                        "disk_used_percent": self._disk_used_percent()})
             return entry
@@ -329,25 +362,38 @@ class Fetcher:
         except CSpaceUnavailable:
             return Reason.CSPACE_UNAVAILABLE
         except CSpaceError as error:
-            return _refusal("the light check", error.status, context, answer=error.answer,
-                            seconds=time.monotonic() - asked if error.status else None,
-                            media_csid=record.media_csid, at=self._stamp(), details=details)
+            return refusal("the light check", error.status, context, answer=error.answer,
+                           seconds=time.monotonic() - asked if error.status else None,
+                           media_csid=record.media_csid, at=self._stamp(), details=details)
         if state is MediaState.GONE:
             return Reason.MEDIA_GONE
         if state is MediaState.DELETED:
             return Reason.MEDIA_DELETED
 
-        limit = self.museum_settings.get(museum).size_limit_mb[kind] * MB  # type: ignore[index]
-        if self.disk_free(self.fetch_dir) < limit + self.free_margin:
+        opening = client.fetch_blob(blob, derivative) if blob else client.fetch(record.media_csid or "", derivative)
+        return self._file(museum, opening, record.media_csid, kind, derivative, path, context, details)
+
+    def _file(self, museum: Museum, opening: AbstractContextManager[Fetched], media_csid: str | None,
+              kind: str | None, derivative: str | None, path: str, context: dict[str, Any],
+              details: Details | None) -> tuple[str, int, str] | Reason:
+        """The file (`opening`: the client's call for it, not made yet) written to `path` and checked for its kind.
+        `kind` None: an internal file, whose kind its content type gives; there must be room for the largest."""
+        limits = self.museum_settings.get(museum).size_limit_mb
+        most = limits[kind] if kind is not None else max(limits.values())  # type: ignore[index]
+        if self.disk_free(self.fetch_dir) < most * MB + self.free_margin:
             log.warning("not enough local disk to fetch",
                         extra={**context, "disk_used_percent": self._disk_used_percent()})
             return Reason.FETCH_BUSY
-
-        opening = client.fetch_blob(blob, derivative) if blob else client.fetch(record.media_csid or "", derivative)
+        allowed = ({t: limits[kind] * MB for t in ALLOWED_TYPES[kind]} if kind is not None  # type: ignore[index]
+                   else {t: limits[k] * MB for t, k in KIND_OF_TYPE.items()})  # type: ignore[index]
         with open(path, "wb") as out:
-            result = self._download(opening, record.media_csid, kind, limit, out, context, details)
+            result = self._download(opening, media_csid, allowed, out, context, details)
         if isinstance(result, Reason):
             return result
+        if kind is None:
+            kind = KIND_OF_TYPE[result[2]]
+            if derivative is not None and kind != "image":
+                return Reason.NO_DERIVATIVES_FOR_KIND
         if kind == "pdf" and not is_pdf(path):
             log.info("refused: not a PDF", extra=context)
             return Reason.WRONG_CONTENT_TYPE
@@ -359,10 +405,11 @@ class Fetcher:
     def _stamp(self) -> str:
         return self.now().strftime(cache_index.STAMP)
 
-    def _download(self, opening: AbstractContextManager[Fetched], media_csid: str | None, kind: str, limit: int,
-                  out: Any, context: dict[str, Any],
+    def _download(self, opening: AbstractContextManager[Fetched], media_csid: str | None,
+                  allowed: dict[str, int], out: Any, context: dict[str, Any],
                   details: Details | None = None) -> tuple[str, int, str] | Reason:
         """Streams the file (`opening`: the client's call for it, not made yet) to `out`, hashing and counting it.
+        `allowed`: the content types it may have, each with its size limit in bytes.
         Returns (sha256, size, content type) or a reason.
 
         The read timeout counts only the wait between bytes, so a file that arrives slowly but steadily is stopped
@@ -382,9 +429,10 @@ class Fetcher:
                             answer = fetched.answer()
                         except httpx.HTTPError:  # the error answer broke off: the status is enough
                             answer = None
-                    return _refusal("the fetch", fetched.status, context, answer=answer, seconds=seconds,
-                                    media_csid=media_csid, at=self._stamp(), details=details)
-                if fetched.content_type not in ALLOWED_TYPES[kind]:
+                    return refusal("the fetch", fetched.status, context, answer=answer, seconds=seconds,
+                                   media_csid=media_csid, at=self._stamp(), details=details)
+                limit = allowed.get(fetched.content_type)
+                if limit is None:
                     log.info("refused: content type", extra={**context, "content_type": fetched.content_type})
                     return Reason.WRONG_CONTENT_TYPE
                 if fetched.content_length is not None and fetched.content_length > limit:
@@ -409,9 +457,11 @@ class Fetcher:
             log.warning("the fetch broke off", extra={**context, "error": type(error).__name__})
             return Reason.CSPACE_UNAVAILABLE
 
-    def _upload(self, tenant: str, path: str, sha256: str, content_type: str, context: dict[str, Any]) -> None:
-        """objects/<sha256>, unless it's there already (the same bytes, fetched for another Blob or by another task)."""
-        bucket, key = self.buckets[tenant], f"objects/{sha256}"
+    def _upload(self, tenant: str, path: str, sha256: str, content_type: str, context: dict[str, Any],
+                internal: bool = False) -> None:
+        """objects/<sha256>, or internal/objects/<sha256> for an internal file, unless it's there already (the same
+        bytes, fetched for another Blob or by another task)."""
+        bucket, key = self.buckets[tenant], cache_index.object_key(sha256, internal)
         try:
             self.s3.head_object(Bucket=bucket, Key=key)
         except ClientError as error:
@@ -421,4 +471,5 @@ class Fetcher:
             log.info("already stored", extra=context)
             return
         # upload_file switches to a multipart upload for large files. The bucket's default encryption applies.
-        self.s3.upload_file(path, bucket, key, ExtraArgs={"ContentType": content_type})
+        extra = {"ContentType": content_type, **({"CacheControl": INTERNAL_CACHE_CONTROL} if internal else {})}
+        self.s3.upload_file(path, bucket, key, ExtraArgs=extra)

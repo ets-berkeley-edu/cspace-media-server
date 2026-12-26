@@ -1,6 +1,7 @@
-"""Staff links and the staff paths (design: Internal images for signed-in staff; MON-129). For now a valid staff link
-opens only what the public may see: every internal file is refused, on both paths."""
+"""Staff links and the staff paths (design: Internal images for signed-in staff; MON-129): the signature, then what a
+valid staff link opens, public and internal."""
 import json
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -12,9 +13,10 @@ from fakecspace.app import USERS, stores
 from fakecspace.app import app as fake_app
 from fastapi.testclient import TestClient
 
-from serena import signed_links
+from serena import cache_index, fetch, signed_links
 from serena.app import create_app
 from serena.config import Settings
+from serena.cspace.client import ADMIN_CONCURRENCY, STAFF_CONCURRENCY, CSpaceClient
 from serena.museum import DERIVATIVES
 from serena.signed_links import SigningKeysUnavailable
 from serena.staff_links import StaffKeys, StaffVerdict, signature, verify
@@ -303,23 +305,6 @@ def test_a_bad_csid_and_an_unknown_size(client: TestClient, recorder: MemoryReco
     assert refused(client, recorder, url(path("medium"))) == Reason.DERIVATIVE_NOT_SERVED
 
 
-def test_internal_files_are_refused_at_both_doors(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
-    """Until MON-129's next pull requests serve them to staff; the public door refuses them always."""
-    stores["pahma"].add(MEDIA)
-    calls = len(stores["pahma"].calls)
-    public = f"/pahma/imageserver/{path()}"
-    assert refused(client, recorder, url(path())) == Reason.NOT_LISTED
-    assert refused(client, recorder, public) == Reason.NOT_LISTED
-    add_blob(store, "pahma", BLOB, MEDIA, access="restricted")
-    assert refused(client, recorder, url(path())) == Reason.RESTRICTED
-    assert refused(client, recorder, public) == Reason.RESTRICTED
-    add_blob(store, "pahma", BLOB, MEDIA)
-    recall(store, "pahma", MEDIA)
-    assert refused(client, recorder, url(path())) == Reason.RECALLED
-    assert refused(client, recorder, public) == Reason.RECALLED
-    assert len(stores["pahma"].calls) == calls  # CollectionSpace is never asked
-
-
 def test_the_public_door_never_accepts_a_staff_link(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
     """Cinefiles' restricted PDFs open with version 1's links only, and version 1's open nothing at the staff door."""
     add(store, "cinefiles", "pdf", "restricted")
@@ -345,3 +330,215 @@ def test_a_staff_key_that_cant_be_read_fails_closed(client: TestClient, store: S
     add(store)
     secretsmanager.delete_secret(SecretId=WEBAPPS, ForceDeleteWithoutRecovery=True)
     assert refused(client, recorder, url(path())) == Reason.INTERNAL_ERROR
+
+
+# --- internal files
+
+PUBLIC = f"/pahma/imageserver/{path()}"
+OTHER_MEDIA = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e"
+SEARCH, RECORD = "/cspace-services/media", f"/cspace-services/media/{MEDIA}"
+FILE = f"{RECORD}/blob/derivatives/Medium/content"
+
+
+def internal(kind: str = "image", tenant: str = "pahma", shade: int = 128) -> Any:
+    """A Media record with a file that the ETL list doesn't have."""
+    return stores[tenant].add(MEDIA, kind=kind, blob=BLOB, shade=shade)
+
+
+def served(client: TestClient, address: str, prefix: str = "/local-cdn/pahma/internal/objects/") -> str:
+    response = client.get(address)
+    assert response.status_code == 302 and response.headers["location"].startswith(prefix), response.headers["location"]
+    assert response.headers["cache-control"] == "private, no-store"
+    return str(response.headers["location"])
+
+
+def calls() -> list[str]:
+    """What CollectionSpace was asked since the last time."""
+    asked = list(stores["pahma"].calls)
+    stores["pahma"].calls.clear()
+    return asked
+
+
+def test_an_internal_image_is_served_to_staff_only(client: TestClient, store: Store, s3: Any,
+                                                   recorder: MemoryRecorder, log_file: Path) -> None:
+    media = internal()
+    assert refused(client, recorder, PUBLIC) == Reason.NOT_LISTED
+    assert calls() == []  # the public door never asks
+    location = served(client, url(path()))
+    assert calls() == [SEARCH, RECORD, FILE]
+    expires = int(location.split("Expires=")[1].split("&")[0])
+    assert 290 <= expires - time.time() <= 300
+    file = client.get(location)
+    assert file.status_code == 200 and file.content == media.files["Medium"][0]
+    assert file.headers["cache-control"] == "private, no-store"
+
+    served(client, url(path()))  # stored now; the record is checked again, without another search or fetch
+    assert calls() == [RECORD]
+    assert refused(client, recorder, PUBLIC) == Reason.NOT_LISTED
+    assert cache_index.lookup(store, "pahma", BLOB, "Medium") is None
+    keys = [found["Key"] for found in s3.list_objects_v2(Bucket="b-pahma")["Contents"]]
+    assert len(keys) == 1 and keys[0].startswith("internal/objects/")
+    entry = cache_index.lookup(store, "pahma", BLOB, "Medium", internal=True)
+    assert entry is not None and (entry.key, entry.media_csid) == (keys[0], MEDIA)
+
+    lines, text = log_lines(log_file, "served")
+    assert [(line["cache"], line["internal"], line["staff"], line["kind"]) for line in lines] == [
+        ("miss", True, True, "image"), ("hit", True, True, "image")]
+    assert PERSON not in text
+
+
+def test_an_internal_url_opens_only_its_own_file(client: TestClient) -> None:
+    internal()
+    location = served(client, url(path()))
+    assert client.get(location.replace("/internal/objects/", "/objects/")).status_code == 403
+    assert client.get(location.replace("Expires=", "Expires=1")).status_code == 403
+
+
+@pytest.mark.parametrize("why", ["restricted", "recalled"])
+def test_a_listed_file_that_isnt_public_is_served_as_internal(client: TestClient, store: Store, s3: Any,
+                                                              recorder: MemoryRecorder, why: str) -> None:
+    """From a copy of its own, even when the same file was stored while it was public."""
+    internal()
+    add_blob(store, "pahma", BLOB, MEDIA)
+    served(client, url(path()), "/local-cdn/pahma/objects/")
+    calls()
+    if why == "recalled":
+        recall(store, "pahma", MEDIA)
+    else:
+        add_blob(store, "pahma", BLOB, MEDIA, access="restricted")
+    served(client, url(path()))
+    assert calls() == [RECORD, FILE]  # the list names the record: no search
+    assert refused(client, recorder, PUBLIC) == Reason(why)
+    assert len(s3.list_objects_v2(Bucket="b-pahma")["Contents"]) == 2
+
+
+def test_an_internal_file_that_becomes_public_is_fetched_again(client: TestClient, store: Store) -> None:
+    internal()
+    served(client, url(path()))
+    add_blob(store, "pahma", BLOB, MEDIA)
+    calls()
+    served(client, url(path()), "/local-cdn/pahma/objects/")
+    assert FILE in calls()
+
+
+def test_a_record_deleted_or_replaced_since_stops_the_image(client: TestClient, s3: Any,
+                                                            recorder: MemoryRecorder) -> None:
+    """On the next request; the stored copy stays."""
+    media = internal()
+    served(client, url(path()))
+    media.state = "deleted"
+    assert refused(client, recorder, url(path())) == Reason.MEDIA_DELETED
+    media.state, media.blob = "project", OTHER_BLOB
+    served(client, url(path(blob=OTHER_BLOB)))
+    client.app.state.fetcher.clock = lambda: time.monotonic() + 700  # type: ignore[attr-defined]
+    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
+    assert len(s3.list_objects_v2(Bucket="b-pahma")["Contents"]) == 1  # the same sample bytes for both Blobs
+
+
+def test_a_record_that_isnt_there_or_is_deleted(client: TestClient, recorder: MemoryRecorder, store: Store) -> None:
+    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
+    assert calls() == [SEARCH]
+    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
+    assert calls() == []  # remembered
+    internal().state = "deleted"
+    assert refused(client, recorder, url(path("Small"))) == Reason.MEDIA_DELETED
+    stores["pahma"].add(OTHER_MEDIA, blob=BLOB)  # another record names the same Blob
+    served(client, url(path("Thumbnail")))
+
+
+def test_a_recalled_records_new_image_isnt_served_for_the_old_blob(client: TestClient, store: Store,
+                                                                   recorder: MemoryRecorder) -> None:
+    """The Media service gives a record's current file, so the record must still name the Blob asked for."""
+    internal().blob = OTHER_BLOB
+    add_blob(store, "pahma", BLOB, MEDIA)
+    recall(store, "pahma", MEDIA, BLOB)
+    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
+    assert FILE not in calls()
+
+
+def test_an_internal_files_kind_comes_from_its_type(client: TestClient, recorder: MemoryRecorder,
+                                                    log_file: Path) -> None:
+    media = internal("3D")
+    served(client, url(path(None)))
+    assert log_lines(log_file, "served")[0][-1]["kind"] == "3D"
+    media.files["Medium"] = media.files["content"]
+    assert refused(client, recorder, url(path())) == Reason.NO_DERIVATIVES_FOR_KIND
+    media.files["Small"] = (b"<svg/>", "image/svg+xml")
+    assert refused(client, recorder, url(path("Small"))) == Reason.WRONG_CONTENT_TYPE
+    media.files["Thumbnail"] = (b"not an image", "image/png")
+    assert refused(client, recorder, url(path("Thumbnail"))) == Reason.NOT_DECODABLE
+    assert refused(client, recorder, url(path("FullHD"))) == Reason.NO_FILE
+
+
+def test_an_internal_file_has_its_kinds_size_limit(client: TestClient, store: Store, recorder: MemoryRecorder,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    media = internal("pdf")
+    media.files["content"] = (b"%PDF-" + b"0" * 5000, "application/pdf")
+    monkeypatch.setattr(fetch, "MB", 10)  # so PAHMA's PDF limit is a few thousand bytes, and its 3D limit more
+    limits = client.app.state.museum_settings.get(client.app.state.museums["pahma"]).size_limit_mb  # type: ignore[attr-defined]
+    assert limits["pdf"] * 10 < 5005 < limits["3D"] * 10
+    assert refused(client, recorder, url(path(None))) == Reason.TOO_LARGE
+
+
+def test_video_and_watermarked_sizes_stay_refused(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+    internal()
+    add_blob(store, "pahma", BLOB, MEDIA, kind="video", access="restricted")
+    assert refused(client, recorder, url(path())) == Reason.KIND_NOT_SERVED
+    internal(tenant="botgarden")
+    assert refused(client, recorder, url(path(), "botgarden"), "botgarden") == Reason.WATERMARK_NOT_BUILT
+    assert stores["botgarden"].calls == []
+
+
+def test_when_collectionspace_cant_be_asked_nothing_is_served(client: TestClient, recorder: MemoryRecorder,
+                                                              log_file: Path) -> None:
+    internal()
+    served(client, url(path()))
+    stores["pahma"].unreachable = True
+    assert refused(client, recorder, url(path())) == Reason.CSPACE_UNAVAILABLE  # though it's stored
+    stores["pahma"].unreachable = False
+    served(client, url(path()))  # not remembered
+    stores["pahma"].fail(RECORD, 500)
+    assert refused(client, recorder, url(path())) == Reason.CSPACE_ERROR
+    line = log_lines(log_file, "unserved")[0][-1]
+    assert (line["staff"], line["cspace_step"], line["cspace_status"], line["media"]) == (True, "record", 500, MEDIA)
+
+
+def test_staff_and_recalls_always_leave_a_call_for_the_public() -> None:
+    http: Any = None
+    client = CSpaceClient("pahma", "https://pahma.cspace.test", lambda: ("", ""), http, concurrency=4)
+    inside = threading.Semaphore(0)
+    leave = threading.Event()
+
+    def work(share: Any) -> None:
+        with share:
+            inside.release()
+            leave.wait(10)
+
+    shares = [client.admin_slots] * (ADMIN_CONCURRENCY + 1) + [client.staff_slots] * (STAFF_CONCURRENCY + 1)
+    threads = [threading.Thread(target=work, args=(share,)) for share in shares]
+    for thread in threads:
+        thread.start()
+    entered = 0
+    while inside.acquire(timeout=0.3):
+        entered += 1
+    leave.set()
+    for thread in threads:
+        thread.join()
+    assert entered == 3
+
+
+def test_staff_requests_have_threads_of_their_own(client: TestClient, store: Store,
+                                                  monkeypatch: pytest.MonkeyPatch) -> None:
+    add(store)
+    names = []
+    fetcher = client.app.state.fetcher  # type: ignore[attr-defined]
+    get = fetcher.get
+
+    def noted(*args: Any) -> Any:
+        names.append(threading.current_thread().name)
+        return get(*args)
+
+    monkeypatch.setattr(fetcher, "get", noted)
+    client.get(url(path()))
+    client.get(f"/pahma/imageserver/{path('Small')}")
+    assert names[0].startswith("staff") and not names[1].startswith("staff")

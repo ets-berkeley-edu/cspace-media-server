@@ -43,8 +43,8 @@ Key decisions:
   restricted; Serena serves a restricted file only with a valid link the portal signed, and only for kinds the museum
   allows (today Cinefiles' PDFs, signed by Glimmer). Decided October 9, 2026.
 - **Internal images only for staff a portal vouches for.** Being built (D342, D343, MON-129): images outside the
-  public core, at an address of their own, with a link the portal signs for each image. The address and the signature
-  are built, and open only public files so far. See Internal images for signed-in staff.
+  public core, at an address of their own, with a link the portal signs for each image. Built for images with a Media
+  record, and turned on nowhere yet. See Internal images for signed-in staff.
 - **Watermarks are made once.** For a museum that watermarks, Serena makes the watermarked copy the first time it's
   needed, stores it like any other file, and never serves an unwatermarked copy of a size it watermarks.
 - **An admin web app from the start.** Museum and team admins see refreshes, alerts and why a file is or isn't served;
@@ -307,7 +307,7 @@ restricted is decided by the ETL, with each museum's own rules; Serena never enc
 
 | In the ETL list | Meaning | Serena |
 | --- | --- | --- |
-| Not listed | Not in the public core | Never serves it (`not_listed`); planned, only to signed-in staff (D342) |
+| Not listed | Not in the public core | Never serves it to the public (`not_listed`); only to signed-in staff, where a museum has a staff key (D342) |
 | `access` restricted | In the public core, but only for readers a portal vouches for | Serves it only with a valid signed link, for a kind the museum allows signed access to; otherwise never |
 | `access` public | Public | Serves it to anyone |
 
@@ -406,21 +406,22 @@ on: that takes a staff key, and no museum has one.
 | | What | State |
 | --- | --- | --- |
 | 1 | The signature, the staff keys and the staff path, which serves only files listed as public and not recalled (step 1 of Finding the file) | Built |
-| 2 | Internal images with a Media record: the search, their own storage and cache index entries, five-minute URLs, the staff share of the concurrency limit; recalled files served as internal | Planned |
+| 2 | Internal images with a Media record: the search, their own storage and cache index entries, five-minute URLs, the staff share of the concurrency limit; recalled files served as internal | Built |
 | 3 | The daily check, and files with no Media record | Planned |
-| 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy and the address rules | Planned |
+| 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy, the app's permission to store under `internal/objects/`, and the address rules | Planned |
 | 5 | The admin app's recall wording and staff mark in Past requests; tests that `fill-cache` and `replay` skip staff requests | Planned |
 | 6 | The viewing record | Planned |
 
-Until the second, nothing outside the public core is served: a valid staff link for an internal file gets the
-unavailable image, with the reason the public address gives (`not_listed`, `restricted` or `recalled`). That pull
-request and the third update `CLAUDE.md`'s rules on what may be served and fetched.
+Until the third, the Media record is checked on every request for an internal image, not once a day, and a Blob that no
+Media record names is refused (`no_media_record`). The third updates `CLAUDE.md`'s rule on what is fetched from the Blobs
+service.
 
 Museum staff use portals that also show files that aren't in the public core: the internal portals and PAHMA's 3D
 viewer, both in the webapps. An **internal image** here means any file of a kind Serena serves that isn't listed as
-public, 3D models included. Serena will serve these to staff whom a portal vouches for. The rules for the public don't
-change: the ETL list decides what is public, and a public address never serves an internal image. Every signed-in staff
-user of a museum's portal may see every internal image of that museum, so Serena has no permission to work out.
+public, 3D models included: not in the ETL list, listed as restricted, or recalled. Serena serves these to staff whom a
+portal vouches for. The rules for the public don't change: the ETL list decides what is public, and a public address
+never serves an internal image. Every signed-in staff user of a museum's portal may see every internal image of that
+museum, so Serena has no permission to work out.
 
 #### A staff request
 
@@ -490,16 +491,29 @@ first time (D342). The steps for a valid staff request:
    see them today. This is the second exception to "every call goes through the Media service", after D330, and is for
    valid staff requests only. A Blob whose Media record is soft-deleted is refused, not served this way.
 
+In step 3, a record Serena already knows of is asked first: the one an internal copy was fetched through, or the one the
+ETL list gives for a restricted or recalled file. Only if it no longer names the Blob does Serena search. Naming the Blob
+matters because the Media service returns the record's current file: without that check, staff asking for a recalled
+image's old Blob would get its replacement. If several records name the Blob, any that isn't soft-deleted will do; if
+all are soft-deleted, the answer is `media_deleted`.
+
 No list gives the kind of a file found by steps 3 and 4, so it comes from the file's content type, by the lists in Image
-fetch; a type on none of them is refused. The size limits are the museum's own.
+fetch; a type on none of them is refused (`wrong_content_type`), and so is a derivative that isn't an image
+(`no_derivatives_for_kind`). The size limits are the museum's own, by kind. A failure that would repeat is remembered as
+a public file's is, but apart from it, and isn't shown in Media look up.
 
 **Why once a day.** No daily list says that an internal record was deleted or its image replaced. Checking again when
 24 hours have passed limits how long staff could still see it to a day.
 
 **The search is fast enough, in QA.** Timed on December 25, 2026 against PAHMA QA's 1.1 million Media records, with a
 different Blob each time: 100 searches one at a time took 0.24 seconds at the median and 0.36 at most; 100 more, four at
-once, took 0.51 and 0.65. Production wasn't timed. Staff fetches get their own share of the concurrency limit, as
-recalls do, so staff browsing never slows the public portals.
+once, took 0.51 and 0.65. Production wasn't timed.
+
+**Staff browsing never holds up the public portals.** Staff requests that need CollectionSpace take at most 2 of the
+museum's 4 simultaneous calls per task (`STAFF_CONCURRENCY`), as recalls do, and the two together at most 3, so one is
+always left for the public. A public file that staff are the first to ask for counts too. Staff requests are also
+answered on 16 threads of their own per task, so a page of images waiting for those calls doesn't hold the threads that
+answer the public.
 
 **Considered and not chosen:**
 
@@ -514,10 +528,10 @@ recalls do, so staff browsing never slows the public portals.
 | Where | What keeps them out |
 | --- | --- |
 | Public addresses | They read only the ETL list. An internal image gets the same unavailable image as a CSID that doesn't exist |
-| Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries that say so. A file that is both public and internal is stored twice, never shared. The bucket policy lets CloudFront read this prefix too |
-| CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off and signed URLs good for five minutes |
-| Browsers | `Cache-Control: private, no-store` on both redirects and on the file |
-| Logs | The usual line, marked as a staff request (`staff: true`), with the portal and key ID of a valid link: never the signature or the `uid` |
+| Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries of their own, `<tenant>#internal#<blob CSID>#<derivative>`, which a public request never reads. A file that is both public and internal is stored twice, never shared. The bucket policy will let CloudFront read this prefix too (the fourth pull request) |
+| CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off (the fourth pull request) and signed URLs good for five minutes from the request |
+| Browsers | `Cache-Control: private, no-store` on both redirects and on the file, kept with the stored object |
+| Logs | The usual line, marked as a staff request (`staff: true`), with the portal and key ID of a valid link, and `internal: true` when the file served is internal: never the signature or the `uid` |
 | QA | `fill-cache` and `replay` read production's log, and skip lines with that mark |
 
 Staff answers carry `Access-Control-Allow-Origin: *`, as public ones do (D205), for the 3D viewer. It opens nothing:
@@ -660,7 +674,8 @@ its own reason, so the admin app can say why a file isn't served:
 | `placeholder_not_set` | The museum's placeholder image while no picture is chosen for it: Serena's generic picture, not the unavailable image |
 | `watermark_not_built` | Temporary: a size the museum watermarks, until watermarking is built (pull request 16) |
 | `media_gone` | A miss: the Media record isn't in CollectionSpace (404 on the light check) |
-| `media_deleted` | A miss: the Media record is soft-deleted |
+| `media_deleted` | A miss: the Media record is soft-deleted. For an internal image, on any request |
+| `no_media_record` | A valid staff link for a file that isn't public, and no Media record names the Blob |
 | `no_file` | A miss: the Media record exists, but CollectionSpace has no such file or size (404) |
 | `cspace_unavailable` | A miss: CollectionSpace didn't answer, or answered 429, 502, 503 or 504 after the retries, or the file broke off part-way or took longer than the limit on a whole fetch |
 | `cspace_refused` | A miss: CollectionSpace answered 401 or 403, or Serena has no account for the museum, or no answer it can read: a problem with Serena's account or configuration |
@@ -1457,8 +1472,8 @@ records, and the admin chooses which.
     "More than 100 identification numbers: give Media CSIDs for the rest, or recall them in parts." CSIDs keep the
     limit of 1,000. Numbers are searched for the preview and again when confirming.
   - The recall form's calls to CollectionSpace (searches, records and thumbnails) take at most 2 of the museum's 4
-    simultaneous calls per task (`ADMIN_CONCURRENCY`), the other 2 being left for public fetches: a big recall never
-    holds back a visitor's image. Each search waits at most 15 seconds.
+    simultaneous calls per task (`ADMIN_CONCURRENCY`), and with staff requests at most 3, so one is always left for
+    public fetches: a big recall never holds back a visitor's image. Each search waits at most 15 seconds.
   - The limit of 100 numbers (decided December 21, 2026, as the starting value, to adjust after the search was timed in
     QA) stays: in PAHMA QA, against its copy of production's records, one search took 0.22 to 0.51 seconds (December
     21, 2026; once 1.2 seconds, the first search for the number with the most records), so 100 numbers at 2 at a time
@@ -1633,7 +1648,8 @@ Those decisions still hold, for all three sources:
   `SERENA_CSPACE_SECRET_IDS`. Serena reads it through the same 5-minute secret cache as the ETL tokens, so a rotated
   password is picked up without a restart; it's held only in memory, never logged and never stored anywhere else.
 - **Calls.** All through the Media service, by the Media CSID from the servability record (decided October 9, 2026),
-  except for a placeholder image given by its Blob CSID (D330, see Placeholder image), and the recall form's searches
+  except for a placeholder image given by its Blob CSID (D330, see Placeholder image), an internal image's Media record,
+  found by searching for its `blobCsid` (see Internal images for signed-in staff), and the recall form's searches
   of the Media service (by `blobCsid`, and by `identificationNumber`, MON-118; see Recalling by
   identification number), which only find which records an admin means:
   `GET /cspace-services/media/<media CSID>` (the light check: exists, not soft-deleted), then
@@ -1714,7 +1730,8 @@ Those decisions still hold, for all three sources:
   only by CloudFront's origin access control and the app's task role. Versioning on; no lifecycle rule deletes
   anything. S3 Intelligent-Tiering for cost.
 - **Keys.** `objects/<sha256>`, like Nuxeo's content-addressed store, so identical bytes are stored once. The object
-  records its content type.
+  records its content type. Internal images are apart, at `internal/objects/<sha256>` (see Internal images for signed-in
+  staff).
 - **Cache index.** `<tenant>#<blob CSID>#<derivative>` (`original` for the original file) → hash, content type,
   size, fetched-at, and last served, to the day (D142; see Admin web app, Media look up). Watermarked copies have
   their own entries, with the hash they were made from; how they are keyed is open (F1). Files served by Media CSID share

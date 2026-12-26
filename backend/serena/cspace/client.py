@@ -14,6 +14,9 @@ servability table doesn't know, and to show a thumbnail of a file Serena hasn't 
     GET /cspace-services/media?as=media_common:blobCsid="<csid>"                   the Media record of a Blob
     GET /cspace-services/media?as=media_common:identificationNumber="<number>"     the Media records with a number
 
+For a valid staff request for a file that isn't public (design: Internal images for signed-in staff), the search by
+blobCsid also finds the Media record to check and fetch through, and that record must still name the Blob.
+
 The last (MON-118) finds which records an admin means, never what is served. The number is what an admin typed, so it's
 never logged and never in an error's text.
 
@@ -173,10 +176,32 @@ class NumberSearch:
 # The most simultaneous calls the recall form makes to one museum's CollectionSpace, within the client's own cap, so a
 # big recall never holds back a visitor's image (MON-118).
 ADMIN_CONCURRENCY = 2
+# The same for staff requests (design: Internal images for signed-in staff). The two together never take every call: at
+# least one is always left for the public.
+STAFF_CONCURRENCY = 2
+# More Media records than could reasonably name one Blob
+MEDIA_OF_BLOB_MAX = 10
 # How long a search by number waits for each answer: PAHMA QA's took 0.2 to 1.2 seconds (December 21, 2026).
 SEARCH_TIMEOUT = 15.0
 
 Credentials = Callable[[], tuple[str, str]]
+
+
+class _Share:
+    """Some of the museum's simultaneous calls, for work that isn't the public's: at most `most` at once, and within
+    `together`, which every such share takes from. Taken before a slot, never after."""
+
+    def __init__(self, most: int, together: threading.BoundedSemaphore):
+        self._own = threading.BoundedSemaphore(most)
+        self._together = together
+
+    def __enter__(self) -> None:
+        self._own.acquire()
+        self._together.acquire()
+
+    def __exit__(self, *error: object) -> None:
+        self._together.release()
+        self._own.release()
 
 
 class CSpaceClient:
@@ -187,7 +212,9 @@ class CSpaceClient:
         self.credentials = credentials
         self.http = http
         self.slots = threading.BoundedSemaphore(concurrency)
-        self.admin_slots = threading.BoundedSemaphore(ADMIN_CONCURRENCY)  # taken before a slot, never after
+        not_public = threading.BoundedSemaphore(max(concurrency - 1, 1))
+        self.admin_slots = _Share(ADMIN_CONCURRENCY, not_public)
+        self.staff_slots = _Share(STAFF_CONCURRENCY, not_public)
         self.retries = retries
         self.sleep = sleep
 
@@ -245,14 +272,15 @@ class CSpaceClient:
         return MediaState.EXISTS
 
     def media_blob(self, media_csid: str) -> tuple[MediaState, str | None]:
-        """For the recall form: whether a Media record exists, and its Blob CSID (its blobCsid)."""
+        """For the recall form and internal images: whether a Media record exists, and its Blob CSID (its blobCsid)."""
         path = f"/media/{media_csid}"
         with self.slots:
             response = self._send(path, stream=False)
         if response.status_code == 404:
             return MediaState.GONE, None
         if response.status_code != 200:
-            raise CSpaceError(f"GET {path} returned {response.status_code}", response.status_code)
+            raise CSpaceError(f"GET {path} returned {response.status_code}", response.status_code,
+                              describe(response.headers, response.content))
         root = _xml(response.content, path)
         states = [el.text or "" for el in root.iter() if _local(el.tag) == "workflowState"]
         blob = next((el.text.strip() for el in root.iter() if _local(el.tag) == "blobCsid" and el.text), None)
@@ -299,21 +327,21 @@ class CSpaceClient:
 
     def media_of_blob(self, blob_csid: str) -> str | None:
         """The CSID of the Media record whose blobCsid is this Blob's, if any."""
+        return next(iter(self.media_records_of_blob(blob_csid, 2)), None)
+
+    def media_records_of_blob(self, blob_csid: str, most: int = MEDIA_OF_BLOB_MAX) -> list[str]:
+        """The CSIDs of the Media records whose blobCsid is this Blob's, soft-deleted ones included."""
         query = quote(f'media_common:blobCsid="{blob_csid}"', safe="")
-        path = f"/media?as={query}&pgSz=2"
+        path = f"/media?as={query}&pgSz={most}"
         with self.slots:
             response = self._send(path, stream=False)
         if response.status_code != 200:
             raise CSpaceError(f"GET /media (search by blobCsid) returned {response.status_code}",
-                              response.status_code)
+                              response.status_code, describe(response.headers, response.content))
         root = _xml(response.content, "/media (search)")
-        for item in root.iter():
-            if _local(item.tag) == "list-item":
-                csid: str | None = next((el.text.strip() for el in item if _local(el.tag) == "csid" and el.text),
-                                        None)
-                if csid:
-                    return csid
-        return None
+        found = [next((el.text.strip() for el in item if _local(el.tag) == "csid" and el.text), "")
+                 for item in root.iter() if _local(item.tag) == "list-item"]
+        return [csid for csid in found if csid]
 
     def media_with_number(self, number: str, *, most: int, live_only: bool = False, timeout: float = SEARCH_TIMEOUT,
                           retries: int | None = None) -> NumberSearch:
