@@ -43,8 +43,10 @@ to read it.
 sent which internal image has a policy of its own, so that nobody but its reader's role can read it, the deployer
 included. The deployer may set, read and remove the policy of tables named `serena-*-viewing-record` only
 (`dynamodb:PutResourcePolicy`, `GetResourcePolicy`, `DeleteResourcePolicy`). The statement is now the policies' last.
-Until a permission set has it, everything works but a deploy of an environment that names a portal in `STAFF_PORTALS`
-or a reader in `VIEWING_RECORD_READERS`.
+Until a role has it, everything works but its deploys of an environment that names a portal in `STAFF_PORTALS` or a
+reader in `VIEWING_RECORD_READERS`. Two roles need it: the deployer's, from Operations, and, where there's a pipeline, its
+build role, which does the usual deploys and has a copy of this policy of its own. The administrator brings that copy up
+to date with `./serena aws pipeline --env <env>`; adding the statement to the deployer's role doesn't.
 
 ## Where the policies can't be narrower
 

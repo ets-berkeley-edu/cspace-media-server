@@ -310,8 +310,12 @@ With the simulator, the deploy sets the keys itself, and `./serena aws staff-lin
 Serena records which staff member was sent which internal image, for 90 days (`docs/design.md`, The viewing record). These
 are personal data: ask for them only when there's a reason to, and don't paste them into Jira, chat or email.
 
-1. **Before the first portal, Operations' part:** the deployer needs the `ViewingRecordLock` statement
-   (`deploy/iam/README.md`), or the deploy that names a portal fails at the table's policy.
+1. **Before the first portal or reader, the permission.** Each role that deploys the environment needs the
+   `ViewingRecordLock` statement (`deploy/iam/README.md`), or the deploy that names one fails at the table's policy:
+   - **The pipeline's build role,** where the environment has a pipeline (ucb-qa, ucb-prod): the account's administrator
+     runs `./serena aws pipeline --env <env>` again, from an up-to-date `main`. Its plan should change only the last
+     part of the build role's policy.
+   - **The deployer's role,** for deploys from a laptop, break-glass ones included: Operations adds the statement.
 2. **Name the readers,** then deploy. Each person signs in as they will to read, and runs
    `aws sts get-caller-identity --profile <theirs>`; the `Arn` it shows goes in `VIEWING_RECORD_READERS`, separated by
    spaces. The setting is private: never commit it. It takes a person's own session, not a role's name. A profile that
