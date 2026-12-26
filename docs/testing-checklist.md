@@ -6373,6 +6373,9 @@ record stops an image. Nothing to check on ucb-qa or ucb-prod yet: no museum has
 (`backend/tests/test_staff_links.py`) cover what can't be done by hand in ten minutes: the check after 24 hours, a
 replaced image, and a Blob that gets a Media record later.
 
+Result, December 25, 2026: all five steps passed on the local stack, run by Claude from the pull request's branch before
+it was merged.
+
 Start the stack from this pull request's branch, then add a synthetic Blob with no Media record, and a Media record that
 the ETL list doesn't have:
 
@@ -6388,7 +6391,7 @@ curl -s localhost:8380/_fake/blobs --json '{"museum": "pahma", "csid": "0a1b2c3d
 curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "blob": "0a1b2c3d-1111-2222-3333-444455556666", "kind": "image"}'
 ```
 
-- [ ] **1. A file with no Media record, for staff.**
+- [x] **1. A file with no Media record, for staff.**
 
   ```bash
   curl -sI "$(./serena staff-link /pahma/staffimages/blobs/0a1b2c3d-1111-2222-3333-444455556677/content)" | grep -iE '^(HTTP|location|cache-control)'
@@ -6396,10 +6399,10 @@ curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d
 
   Expected: `302`, a `location` under `/local-cdn/pahma/internal/objects/`, and `cache-control: private, no-store`. In a
   browser, a new link shows the image (a tiny gray square).
-- [ ] **2. The same file at the public address.** Open
+- [x] **2. The same file at the public address.** Open
   `http://localhost:8300/pahma/imageserver/blobs/0a1b2c3d-1111-2222-3333-444455556677/content`. Expected: the gray
   unavailable image.
-- [ ] **3. A stored image isn't checked again the same day.** Open the other file's Medium, soft-delete its record, then
+- [x] **3. A stored image isn't checked again the same day.** Open the other file's Medium, soft-delete its record, then
   open Medium again:
 
   ```bash
@@ -6411,9 +6414,9 @@ curl -s localhost:8380/_fake/media --json '{"museum": "pahma", "csid": "1a2b3c4d
   ```
 
   Expected: a `location` under `/local-cdn/pahma/internal/objects/` both times.
-- [ ] **4. A new size is checked, and stops them all.** Repeat step 3's first command with `Small` in place of `Medium`,
+- [x] **4. A new size is checked, and stops them all.** Repeat step 3's first command with `Small` in place of `Medium`,
   then with `Medium`. Expected: `/unavailable/pahma.svg` both times.
-- [ ] **5. The log.** Expected: steps 1 and 3 are `served` with `"staff": true` and `"internal": true`, step 2 is
+- [x] **5. The log.** Expected: steps 1 and 3 are `served` with `"staff": true` and `"internal": true`, step 2 is
   `unserved` with `not_listed`, and step 4 is `unserved` with `media_deleted`, twice. No line has `sig=` or `uid=`.
 
   ```bash
