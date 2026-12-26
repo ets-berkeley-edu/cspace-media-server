@@ -34,10 +34,17 @@ the policy's last, so adding it moved no other statement between parts; only the
 
 **The dashboard** (`Dashboard`, D328, decided December 14, 2026). Each environment has a CloudWatch dashboard,
 `serena-<env>`. The deployer may create, read and delete dashboards named `serena-*` only
-(`cloudwatch:PutDashboard`, `GetDashboard`, `DeleteDashboards`); a dashboard's ARN has no region. The statement is
-now the policy's last, after `WafOpsIpSets`, so only the third part changed (and, in stage 1's policy, only its
+(`cloudwatch:PutDashboard`, `GetDashboard`, `DeleteDashboards`); a dashboard's ARN has no region. The statement
+came after `WafOpsIpSets`, so only the third part changed (and, in stage 1's policy, only its
 second part). Until a permission set has it, a deploy fails to create the dashboard, and once it exists a plan fails
 to read it.
+
+**The viewing record's lock** (`ViewingRecordLock`, D345, decided December 25, 2026). The table of which staff member was
+sent which internal image has a policy of its own, so that nobody but its reader's role can read it, the deployer
+included. The deployer may set, read and remove the policy of tables named `serena-*-viewing-record` only
+(`dynamodb:PutResourcePolicy`, `GetResourcePolicy`, `DeleteResourcePolicy`). The statement is now the policies' last.
+Until a permission set has it, everything works but a deploy of an environment that names a portal in `STAFF_PORTALS`
+or a reader in `VIEWING_RECORD_READERS`.
 
 ## Where the policies can't be narrower
 

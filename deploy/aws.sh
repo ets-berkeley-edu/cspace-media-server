@@ -43,6 +43,9 @@
 #                              first key turns internal images on for its signed-in staff, so it asks first
 #   ./serena aws staff-link PATH   with the simulator only: a staff link to PATH (/<museum>/staffimages/blobs/...),
 #                              good for a minute, to try internal images by hand
+#   ./serena aws viewing-record MUSEUM --blob CSID [--people FILE] | --person | --code CODE   [--profile NAME]
+#                              who was sent an internal image, or which ones a person was sent, in the last 90 days
+#                              (MON-129). Only for the people in VIEWING_RECORD_READERS, as themselves (--profile)
 #   ./serena aws cdn-key       make a new CloudFront signing key for the museums' files (the first deploy makes the
 #                              first one); the old one stays trusted until the next. Nothing is shown
 #   ./serena aws confirm-alerts   confirm the alert email's subscription (paste the link from AWS's email; don't click
@@ -87,6 +90,8 @@
 # DP15): the deploy lets that role read that museum's token secret, and nothing else.
 # STAFF_PORTALS names the portals that may ask for a museum's internal images for signed-in staff, and so may have a
 # staff key ("pahma=webapps", or "pahma=webapps,other cinefiles=webapps"; MON-129). Empty: none.
+# VIEWING_RECORD_READERS names the people who may read the viewing record, who was sent which internal image (MON-129):
+# each one's Arn from aws sts get-caller-identity, separated by spaces. Never committed. Empty: nobody.
 # With SIMULATED_CSPACE=true the environment runs the simulated CollectionSpace instead, for the museums in
 # SIMULATED_MUSEUMS, and ./serena aws etl runs the fake ETL; deploy then sets every secret itself (the simulator's
 # account, random ETL tokens and portal keys). Never with data that matters.
@@ -131,6 +136,7 @@ load_env() {
   TERRAFORM_ROOT="" APACHE_CIDRS="" VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" DOMAIN_NAME=""
   CERTIFICATE_ARN="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS="" REAL_DATA_ACCOUNT="" ETL_READER_ROLE_ARNS="" ALLOW_SELF_REVIEW=""
   PREPRODUCTION="" WAF_ALLOW_IP_SETS="" WAF_HOST_SUFFIX="" CSPACE_ERRORS_ALARM="" STAFF_PORTALS=""
+  VIEWING_RECORD_READERS=""
   # shellcheck disable=SC1090
   . "$CONF"
   # shellcheck disable=SC1090
@@ -207,6 +213,7 @@ load_env() {
   [ -n "$ENV_LABEL" ] || ENV_LABEL="AWS · $ENV"
   read_etl_readers
   read_staff_portals
+  check_viewing_readers
   case "${WEB_COUNT:=1}" in [1-9]|[1-9][0-9]) ;; *) die "WEB_COUNT must be a number of web tasks, such as 2 ($CONF, $LOCAL)." ;; esac
   command -v python3 >/dev/null || die "python3 isn't installed (it comes with the Xcode command line tools on a Mac)."
   export AWS_PAGER="" AWS_REGION
@@ -373,6 +380,27 @@ portals_of() {  # portals_of MUSEUM: its portals that may have a staff key, one 
   for entry in $STAFF_KEYS; do [ "${entry%%/*}" != "$1" ] || echo "${entry#*/}"; done
 }
 
+# Who may read the viewing record (MON-129): people, never a whole role or account. The setting is private.
+check_viewing_readers() {
+  local arn
+  for arn in $VIEWING_RECORD_READERS; do
+    echo "$arn" | grep -Eq '^arn:aws:(iam::[0-9]{12}:user/[A-Za-z0-9+=,.@_/-]+|sts::[0-9]{12}:assumed-role/[A-Za-z0-9+=,.@_-]+/[A-Za-z0-9+=,.@_-]+)$' ||
+      die "VIEWING_RECORD_READERS: each must be one person, an IAM user's ARN or the Arn that aws sts get-caller-identity shows them ($(settings_home))."
+  done
+}
+
+viewing_record() {  # viewing_record MUSEUM [--profile NAME] --blob CSID [--people FILE] | --person | --code CODE
+  local profile="${AWS_PROFILE:-}" args=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --profile) [ $# -ge 2 ] || die "--profile needs a name"; profile="$2"; shift 2 ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  python3 deploy/viewing_record.py "${args[@]}" --table "$NAME-viewing-record" --region "$AWS_REGION" \
+    --profile "$profile" --role-arn "arn:aws:iam::$ACCOUNT_ID:role/$NAME-viewing-record-reader"
+}
+
 staff_portals_var() {  # STAFF_KEYS as a Terraform map: {"pahma"=["webapps"]}
   local museum out=""
   for museum in $(museum_names); do
@@ -436,7 +464,8 @@ remove_local() {  # remove_local KEY: remove one setting from the environment's 
 # (before the document) is read as before; settings migrate moves it.
 SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS ETL_CIDRS ADMIN_CIDRS SIMULATED_CSPACE SIMULATED_MUSEUMS ENV_LABEL CSPACE_TENANTS
   OPEN_IMAGES WAF PROTECT_DATA WEB_COUNT ALERT_EMAIL TERRAFORM_ROOT APACHE_CIDRS VPC_ID APP_SUBNET_IDS LB_SUBNET_IDS
-  CREATE_GATEWAY_ENDPOINTS DOMAIN_NAME CERTIFICATE_ARN REHEARSAL ETL_READER_ROLE_ARNS STAFF_PORTALS"
+  CREATE_GATEWAY_ENDPOINTS DOMAIN_NAME CERTIFICATE_ARN REHEARSAL ETL_READER_ROLE_ARNS STAFF_PORTALS
+  VIEWING_RECORD_READERS"
 # Always from the files: what says how to reach the account, and SETTINGS itself.
 FILE_SETTINGS="AWS_PROFILE AWS_REGION SERENA_ENV_NAME ADMIN_PROFILE SETTINGS ALLOW_SELF_REVIEW PREPRODUCTION
   WAF_ALLOW_IP_SETS WAF_HOST_SUFFIX CSPACE_ERRORS_ALARM"
@@ -1005,6 +1034,7 @@ app_vars() {
     -var "simulated_cspace=$SIMULATED_CSPACE" -var "devtools_image_uri=${3:-}" -var "web_count=$WEB_COUNT"
     -var "cdn_keys=$(cdn_keys_exist)" -var "alert_email=$ALERT_EMAIL" -var "cspace_errors_alarm=$CSPACE_ERRORS_ALARM"
     -var "staff_portals=$(staff_portals_var)"
+    -var "viewing_record_readers=$(cidr_list "$(printf '%s' "$VIEWING_RECORD_READERS" | tr -s ' ' ,)")"
   )
   if [ "$ROOT" = shared ]; then
     TF_VARS+=(
@@ -2595,6 +2625,7 @@ case "$CMD" in
   portal-key) load_env; need_museum "${1:-}" portal-key; check_account; portal_key "$1" ;;
   staff-key) load_env; need_museum "${1:-}" "staff-key"; [ $# -eq 2 ] || die "./serena aws staff-key MUSEUM PORTAL"
              check_account; staff_key "$1" "$2" ;;
+  viewing-record) load_env; need_museum "${1:-}" viewing-record; viewing_record "$@" ;;
   staff-link) look; need_deployed; staff_link "${1:-}" ;;
   cdn-key) prepare; tf_init "$ROOT"; need_deployed
            if has_pipeline; then cdn_key_pipeline; else check_museums ask; cdn_key; fi ;;

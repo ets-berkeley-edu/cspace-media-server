@@ -10,7 +10,7 @@ import contextlib
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib import resources
 
@@ -30,6 +30,7 @@ from . import (
     signed_links,
     signing,
     staff_links,
+    viewing,
 )
 from .cspace.client import CSpaceError
 from .museum import Museum
@@ -75,9 +76,10 @@ INTERNAL = frozenset({Reason.NOT_LISTED, Reason.RESTRICTED, Reason.RECALLED})
 @dataclass(frozen=True)
 class Staff:
     """A request on the staff paths. Its log lines say so ("staff": true), with the portal and key of a valid link;
-    never the signature or the person's code."""
+    never the signature or the person's code, which only the viewing record gets."""
     kid: str | None = None
     portal: str | None = None
+    person: str | None = field(default=None, repr=False)
 
     @property
     def mark(self) -> dict[str, object]:
@@ -123,13 +125,15 @@ def _unavailable(request: Request, tenant: str | None, reason: Reason, kind: str
 
 def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_kid: str | None = None,
               kind: str | None = None, cache: str = "hit", size: str = "original",
-              staff: Staff | None = None) -> Response:
+              staff: Staff | None = None, record: Callable[[datetime], bool] | None = None) -> Response:
     """302 to a signed URL for the stored object (design: Signed URLs, Responses). The URL is never logged. A restricted
     file served on a portal's signed link gets Cache-Control: no-store, so the browser asks again next time.
 
     The "served" line is what the admin app's Past requests page reads (D103): the path (from paths.log_path(), so
     without the PDF link suffix or a query string), the size (a derivative, or "original"), the kind, the cache (hit,
-    or miss when it was just fetched) and whether a signed link was used, and where the request came from (MON-74)."""
+    or miss when it was just fetched) and whether a signed link was used, and where the request came from (MON-74).
+
+    `record` saves the viewing record of an internal file, which isn't sent without one (MON-129)."""
     signer: signing.Signer | None = request.app.state.signer
     if signer is None:
         log.warning("no signer configured: set SERENA_CDN_BASE_URL and SERENA_CLOUDFRONT_KEY_SECRET_ID")
@@ -141,6 +145,8 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
     except signing.KeyNotReady:
         log.warning("the CloudFront signing key has no key ID yet: ./serena aws cdn-key finishes it")
         return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind, staff=staff)
+    if entry.internal and (record is None or not record(now)):  # no internal image without its viewing record
+        return _unavailable(request, tenant, Reason.INTERNAL_ERROR, kind, staff=staff)
     served = {**request_origin.origin(request.headers), "museum": tenant, "path": _log_path(request),
               "size": size, "kind": kind, "cache": cache, "signed": signed_kid is not None or staff is not None}
     if staff is not None:
@@ -289,8 +295,15 @@ def _deliver_internal(request: Request, museum: Museum, parsed: paths.BlobReques
     if found.cache == "hit":
         cache_index.served(request.app.state.store, museum.key, parsed.blob_csid, parsed.derivative, found.entry,
                            datetime.now(UTC))
+    size, media_csid = parsed.derivative or "original", found.media_csid
+
+    def record(now: datetime) -> bool:
+        return staff.portal is not None and staff.person is not None and viewing.save(
+            request.app.state.store, museum.key, staff.portal, staff.person, parsed.blob_csid, media_csid, size, now,
+            request.app.state.settings.viewing_record_days)
+
     return _redirect(request, museum.key, found.entry, kind=kind or fetch.KIND_OF_TYPE.get(found.entry.content_type),
-                     cache=found.cache, size=parsed.derivative or "original", staff=staff)
+                     cache=found.cache, size=size, staff=staff, record=record)
 
 
 def _answer_staff(request: Request, tenant: str, rest: str) -> Response:
@@ -310,7 +323,7 @@ def _answer_staff(request: Request, tenant: str, rest: str) -> Response:
                                      int(datetime.now(UTC).timestamp()))
         if verdict.reason is not None:
             return _unavailable(request, tenant, verdict.reason, staff=staff)
-        staff = Staff(verdict.kid, verdict.portal)
+        staff = Staff(verdict.kid, verdict.portal, verdict.person)
         placeholder = request.app.state.museum_settings.get(museum).placeholder
         decision = servability.decide(museum, parsed, request.app.state.store, placeholder=placeholder, staff=True)
         if decision.reason in INTERNAL:

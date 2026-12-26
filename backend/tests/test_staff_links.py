@@ -18,7 +18,7 @@ from fakecspace.app import app as fake_app
 from fastapi.testclient import TestClient
 from moto import mock_aws
 
-from serena import cache_index, fetch, signed_links
+from serena import cache_index, fetch, signed_links, tables
 from serena.app import create_app
 from serena.config import Settings
 from serena.cspace.client import ADMIN_CONCURRENCY, STAFF_CONCURRENCY, CSpaceClient
@@ -85,9 +85,9 @@ def test_the_designs_test_vector() -> None:
 
 
 def test_a_valid_link_names_its_portal() -> None:
-    assert check(link(NOW + 60)) == StaffVerdict(None, KID, "webapps")
-    assert check(link(NOW + 60, kid=OLD_KID, key=OLD_KEY)) == StaffVerdict(None, OLD_KID, "webapps")
-    assert check(link(NOW + 60, kid=GLIMMER_KID, key=GLIMMER_KEY)) == StaffVerdict(None, GLIMMER_KID, "glimmer")
+    assert check(link(NOW + 60)) == StaffVerdict(None, KID, "webapps", PERSON)
+    assert check(link(NOW + 60, kid=OLD_KID, key=OLD_KEY)) == StaffVerdict(None, OLD_KID, "webapps", PERSON)
+    assert check(link(NOW + 60, kid=GLIMMER_KID, key=GLIMMER_KEY)) == StaffVerdict(None, GLIMMER_KID, "glimmer", PERSON)
 
 
 @pytest.mark.parametrize("signed_path", [
@@ -668,3 +668,67 @@ def test_the_qa_tools_skip_what_serena_logs_for_staff(client: TestClient, store:
     assert log_lines(log_file, "served")[0][0]["internal"] is True
     assert not served_files(lines, "pahma")
     assert requests_for(lines, "pahma", {(BLOB, "Medium")}) == ([], 0)
+
+
+# --- the viewing record
+
+def records(store: Store) -> list[dict[str, str]]:
+    items = store.client.scan(TableName=store.table(tables.VIEWING_RECORD))["Items"]
+    return sorted(({name: next(iter(value.values())) for name, value in item.items()} for item in items),
+                  key=lambda item: item["sk"])
+
+
+def test_every_internal_image_sent_has_a_viewing_record(client: TestClient, store: Store, log_file: Path) -> None:
+    internal()
+    before = time.time()
+    served(client, url(path()))
+    served(client, url(path()))  # the stored copy: a record of its own
+    assert client.head(url(path("Small")), follow_redirects=False).status_code == 302  # its answer opens the file too
+    found = records(store)
+    assert [(r["pk"], r["person"], r["portal"], r["size"], r["media_csid"]) for r in found] == [
+        (f"pahma#{BLOB}", f"pahma#{PERSON}", "webapps", size, MEDIA) for size in ("Medium", "Medium", "Small")]
+    assert all(r["sk"].startswith(r["at"] + "#") for r in found) and len({r["sk"] for r in found}) == 3
+    assert all(-1 <= int(r["expires_at"]) - before - 90 * 86400 < 60 for r in found)
+    assert PERSON not in log_file.read_text()
+
+
+def test_a_public_image_or_a_refused_request_has_no_viewing_record(client: TestClient, store: Store,
+                                                                    recorder: MemoryRecorder) -> None:
+    internal()
+    refused(client, recorder, PUBLIC)
+    refused(client, recorder, f"/pahma/staffimages/{path()}")  # no link
+    assert records(store) == []
+    add_blob(store, "pahma", BLOB, MEDIA)
+    served(client, url(path()), "/local-cdn/pahma/objects/")
+    assert records(store) == []
+    recall(store, "pahma", MEDIA)  # until it's recalled
+    served(client, url(path()))
+    assert len(records(store)) == 1
+
+
+@pytest.mark.parametrize("stored", [True, False])
+def test_no_internal_image_without_its_viewing_record(client: TestClient, store: Store, recorder: MemoryRecorder,
+                                                      log_file: Path, monkeypatch: pytest.MonkeyPatch,
+                                                      stored: bool) -> None:
+    internal()
+    if stored:
+        served(client, url(path()))
+    put_item = store.client.put_item
+
+    def refuse(**call: Any) -> Any:
+        if call["TableName"] == store.table(tables.VIEWING_RECORD):
+            raise ClientError({"Error": {"Code": "AccessDeniedException", "Message": f"no {PERSON}"}}, "PutItem")
+        return put_item(**call)
+
+    monkeypatch.setattr(client.app.state.store.client, "put_item", refuse)  # type: ignore[attr-defined]
+    assert refused(client, recorder, url(path())) == Reason.INTERNAL_ERROR
+    lines, text = log_lines(log_file, "viewing record not saved: the image isn't sent")
+    assert [line["error"] for line in lines] == ["AccessDeniedException"] and PERSON not in text
+    assert len(log_lines(log_file, "served")[0]) == int(stored)
+    add_blob(store, "pahma", BLOB, MEDIA)
+    served(client, url(path()), "/local-cdn/pahma/objects/")  # a public one needs none
+
+
+def test_the_persons_code_isnt_in_a_verdicts_text() -> None:
+    verdict = check(link(NOW + 60))
+    assert verdict.person == PERSON and PERSON not in repr(verdict)

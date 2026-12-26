@@ -35,9 +35,12 @@ REQUEST_COUNTS = Table("request-counts", sort_key="sk")
 # pk <tenant>#<blob CSID>#<derivative>, as the cache index: a fetch failure a web task remembers, for Media look up
 # (MON-64)
 FETCH_FAILURES = Table("fetch-failures", ttl_attribute="expires_at")
+# pk <tenant>#<blob CSID>, sk <time>#<random>; indexed by <tenant>#<person's code>: which staff member was sent which
+# internal image (viewing.py, MON-129). Personal data: only the app may add to it, and only its own role may read it.
+VIEWING_RECORD = Table("viewing-record", sort_key="sk", indexes={"by_person": "person"}, ttl_attribute="expires_at")
 
 ALL = (SERVABILITY, RECALLS, REFRESHES, SETTINGS, ALERTS, CACHE_INDEX, AUDIT, ADMIN_SESSIONS, REQUEST_COUNTS,
-       FETCH_FAILURES)
+       FETCH_FAILURES, VIEWING_RECORD)
 
 
 def full_name(prefix: str, table: Table) -> str:

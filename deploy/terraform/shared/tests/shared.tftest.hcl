@@ -367,6 +367,30 @@ run "staff_portals" {
   }
 
   override_resource {
+    target          = module.core.aws_dynamodb_table.main["viewing-record"]
+    override_during = plan
+    values = {
+      arn = "arn:aws:dynamodb:us-west-2:111111111111:table/serena-qa-viewing-record"
+    }
+  }
+
+  override_resource {
+    target          = module.core.aws_kms_key.viewing
+    override_during = plan
+    values = {
+      arn = "arn:aws:kms:us-west-2:111111111111:key/viewing"
+    }
+  }
+
+  override_resource {
+    target          = module.core.aws_kms_key.main
+    override_during = plan
+    values = {
+      arn = "arn:aws:kms:us-west-2:111111111111:key/main"
+    }
+  }
+
+  override_resource {
     target          = module.core.aws_s3_bucket.museum["pahma"]
     override_during = plan
     values = {
@@ -406,10 +430,82 @@ run "staff_portals" {
     condition     = length(module.core.test.web_internal_files) == 1 && module.core.test.web_internal_files[0].resources == toset(["arn:aws:s3:::pahma-files/internal/objects/*"]) && !contains(module.core.test.web_internal_files[0].actions, "s3:DeleteObject")
     error_message = "The app stores internal files only in that museum's bucket, and can't delete them."
   }
+
+  assert {
+    condition     = module.core.test.viewing.app == [toset(["dynamodb:PutItem"])]
+    error_message = "The app adds viewing records (test_deploy.py: and does nothing else with them)."
+  }
+
+  assert {
+    condition     = module.core.test.viewing.locks == 1 && length(module.core.test.viewing.reader) == 0 && !module.core.test.viewing.recovery
+    error_message = "The viewing record is locked before anyone is named to read it, and has no recovery."
+  }
+
+  assert {
+    condition     = module.core.test.viewing.own_key
+    error_message = "The viewing record has its own key, not the other tables'."
+  }
+}
+
+run "viewing_record_readers" {
+  command = plan
+
+  variables {
+    viewing_record_readers = ["arn:aws:sts::111111111111:assumed-role/Example/one-person"]
+  }
+
+  override_resource {
+    target          = module.core.aws_dynamodb_table.main["viewing-record"]
+    override_during = plan
+    values = {
+      arn = "arn:aws:dynamodb:us-west-2:111111111111:table/serena-qa-viewing-record"
+    }
+  }
+
+  override_resource {
+    target          = module.core.aws_kms_key.viewing
+    override_during = plan
+    values = {
+      arn = "arn:aws:kms:us-west-2:111111111111:key/viewing"
+    }
+  }
+
+  override_resource {
+    target          = module.core.aws_kms_key.main
+    override_during = plan
+    values = {
+      arn = "arn:aws:kms:us-west-2:111111111111:key/main"
+    }
+  }
+
+  assert {
+    condition     = module.core.test.viewing.locks == 1 && module.core.test.viewing.reader == ["serena-qa-viewing-record-reader"] && module.core.test.viewing.trusted == ["arn:aws:sts::111111111111:assumed-role/Example/one-person"] && length(module.core.test.viewing.app) == 0
+    error_message = "The people named, and only they, may take the reader's role; the lock stays with no portal."
+  }
+
+  assert {
+    condition     = alltrue([for s in module.core.test.viewing.lock : s.effect == "Deny"]) && [for s in module.core.test.viewing.lock : [for arn in s.but : element(split("/", arn), 1)]] == [["serena-qa-viewing-record-reader"], ["serena-qa-web"], []]
+    error_message = "Only the reader reads, only the app adds, and nobody changes or copies."
+  }
+}
+
+run "a_viewing_record_reader_who_isnt_one_person" {
+  command = plan
+
+  variables {
+    viewing_record_readers = ["arn:aws:iam::111111111111:role/Everyone"]
+  }
+
+  expect_failures = [var.viewing_record_readers]
 }
 
 run "no_staff_portals" {
   command = plan
+
+  assert {
+    condition     = length(module.core.test.viewing.app) == 0 && module.core.test.viewing.locks == 0 && length(module.core.test.viewing.reader) == 0
+    error_message = "Without a portal or a reader, nothing that needs the new permission is made."
+  }
 
   assert {
     condition     = length(module.core.test.staff_keys) == 0 && module.core.test.staff_key_setting == "{}" && length(module.core.test.web_internal_files) == 0 && length(module.files.test.uncached_paths) == 0 && length(module.files.test.internal_cache) == 0

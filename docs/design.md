@@ -43,14 +43,14 @@ Key decisions:
 - **Restricted files only with a portal's signature.** The ETL decides, with each museum's rules, which files are
   restricted; Serena serves a restricted file only with a valid link the portal signed, and only for kinds the museum
   allows (today Cinefiles' PDFs, signed by Glimmer). Decided October 9, 2026.
-- **Internal images only for staff a portal vouches for.** Being built (D342, D343, MON-129): images outside the
+- **Internal images only for staff a portal vouches for.** Decided December 25, 2026 (D342 to D345, MON-129): images outside the
   public core, at an address of their own, with a link the portal signs for each image. Built, and turned on
   nowhere yet. See Internal images for signed-in staff.
 - **Watermarks are made once.** For a museum that watermarks, Serena makes the watermarked copy the first time it's
   needed, stores it like any other file, and never serves an unwatermarked copy of a size it watermarks.
 - **An admin web app from the start.** Museum and team admins see refreshes, alerts and why a file is or isn't served;
   they take files down, change settings and recover from failed refreshes.
-- **No personal data in logs.**
+- **No personal data in logs.** Which staff member was sent an internal image is kept apart (see The viewing record).
 
 ## Serena and its clients
 
@@ -399,10 +399,10 @@ that it was signed and the key ID, so the team can tell when a previous key is n
 **Timeline.** Glimmer's change is a story in the HMP project. Cinefiles moves to Serena only once Glimmer signs its
 links in production (see Migration).
 
-### Internal images for signed-in staff (decided December 25, 2026, D342 and D343; MON-129)
+### Internal images for signed-in staff (decided December 25, 2026, D342 to D345; MON-129)
 
-**Partly built.** It's built in six pull requests (the order approved by Richard, December 25, 2026), and none turns it
-on: that takes a staff key, and no museum has one.
+**Built, and off.** It was built in six pull requests (the order approved by Richard, December 25, 2026), and none turned
+it on: that takes a staff key, and no museum has one.
 
 | | What | State |
 | --- | --- | --- |
@@ -411,7 +411,7 @@ on: that takes a staff key, and no museum has one.
 | 3 | The daily check, and files with no Media record | Built |
 | 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy, the app's permission to store under `internal/objects/`, and the address rules | Built |
 | 5 | The admin app's recall wording and staff mark in Past requests; tests that `fill-cache` and `replay` skip staff requests | Built |
-| 6 | The viewing record | Planned |
+| 6 | The viewing record (D345) | Built |
 
 Museum staff use portals that also show files that aren't in the public core: the internal portals and PAHMA's 3D
 viewer, both in the webapps. An **internal image** here means any file of a kind Serena serves that isn't listed as
@@ -572,7 +572,7 @@ later question; the prefix, the path and the setting keep it possible.
 - **It's deleted in CollectionSpace.** Staff stop seeing it within a day. As with public files, Serena keeps its copy.
   There is no quicker way to hide an image from staff; a museum that needs one would need a new action.
 
-#### The viewing record (D343)
+#### The viewing record (D343, D345)
 
 Serena records who was given which internal image. The portal knows the person but not whether the image is internal;
 Serena knows the opposite, so the portal puts a code for the person in the signed link, and Serena writes the record.
@@ -585,13 +585,27 @@ Serena knows the opposite, so the portal puts a code for the person in the signe
   since every code would change.
 - **Reading it.** To see what a person opened, the DevOps team makes the code from the username. To see who opened an
   image, it makes the codes of the museum's users and compares.
-- **Kept apart** from Serena's logs, encrypted, readable by a few named people and deleted after a set time. The logs
-  still hold no personal data.
+- **No record, no image** (D345). The record is saved before the image's address is given. If it can't be saved, the
+  staff member gets the unavailable image (`internal_error`), and the log says so, without the code. Public images don't
+  need one.
+- **Where** (D345). A DynamoDB table of its own, `serena-<env>-viewing-record`, apart from Serena's logs, which still
+  hold no personal data. It has its own encryption key.
+- **Kept 90 days** (D345; `SERENA_VIEWING_RECORD_DAYS`), then deleted by DynamoDB, which can take a few days more; the
+  command below leaves out a record whose time is up. It has no point-in-time recovery, which could bring back deleted
+  records for another 35 days.
+- **Who may read it** (D345). Only the DevOps people named in the private setting `VIEWING_RECORD_READERS`, through an
+  AWS role of its own, with `./serena aws viewing-record`. Nothing of it is in the admin app: a museum asks DevOps. The
+  table's own policy refuses everyone else in the account, administrators and the deployer included: only that role
+  reads, only the app adds, and nobody changes, deletes or copies a record. An administrator could remove that policy,
+  or give themselves the role; CloudTrail records both, and each time the role is taken.
 - **What it can't say.** It shows what a page asked for, thumbnails included, not what someone looked at, and nothing
   about images seen in CollectionSpace itself or through a link passed on within its few minutes.
 
-These records are personal data about staff. Before they are turned on at any museum: settle who may read them and for
-how long they are kept, and tell the staff (see Open questions and findings).
+These records are personal data about staff. Before they are turned on at any museum: tell the staff, and name the
+readers (see Open questions and findings).
+
+The table and its key are in every environment, so that taking a portal out of `STAFF_PORTALS` deletes no records. The
+table's policy, and the app's permission to add, come with the first portal, and the role with the first reader.
 
 ### The steps
 
@@ -884,6 +898,7 @@ where the table is read as a list, a sort key:
 | Audit log | `<tenant>` | `<time>#<admin>#<random>` (the random part keeps two actions in the same microsecond apart) | the admin action, its target, details (before and after, for a setting); kept for the museum's audit retention (90 days to start; an admin's setting: 90 days, or 6, 12, 18, 24 or 36 months), the worker removing older entries once a day by the setting then in force (decided October 12, 2026, D97, D98) |
 | Admin sessions | SHA-256 of the session's token | | museum, admin, started, last seen; expire by TTL after 8 hours |
 | Fetch failures | `<tenant>#<blob CSID>#<derivative>`, as the cache index | | the reason, when the fetch failed, and until when the task that tried won't ask CollectionSpace again; written by the fetcher, read by Media look up; expire by TTL (MON-64) |
+| Viewing record | `<tenant>#<blob CSID>` | `<time>#<random>` | who was sent an internal image: the time, the portal, the person's code, the Media CSID and the size; indexed by person; deleted after 90 days; its own key, and locked to one reader's role (see The viewing record, MON-129) |
 | Request counts | `<tenant>` | `<YYYY-MM-DD>` (a UTC day) | the day's served requests that were cache hits and misses, its unserved requests by reason, and when the worker counted them; kept for good (see The Past requests page, Daily request counts; issue #96) |
 
 A Blob is servable when its servability record exists, its kind is served, its access is public (or restricted, with a
@@ -2725,7 +2740,7 @@ their hashed names, with no CDN (D296).
     production's `PREPRODUCTION` was changed to `ucb-qa` then.
 - **Protecting data (D192).** Where the data matters (QA, production), tables can't be deleted, a destroy won't
   empty the buckets, and deleted secrets and the key wait 30 days; personal-dev can be thrown away. Everywhere:
-  point-in-time recovery on every table but the admin sessions and the fetch failures, bucket versioning, no
+  point-in-time recovery on every table but the admin sessions, the fetch failures and the viewing record, bucket versioning, no
   lifecycle rule that deletes,
   and key rotation.
 - **The simulator in AWS (D189).** An environment can run the CollectionSpace simulator instead of a real one
@@ -3000,8 +3015,9 @@ The F numbers follow the team's list of follow-ups.
   originals).
 - **Sensitive derivatives.** Check that the ETL treats every derivative of a sensitive image as sensitive, and that
   catalog cards (`card_ss`) are handled as each museum expects.
-- **Internal images for staff** (D342, D343). Who may read the viewing record, how long it's kept, where it's stored,
-  and whether an image is still served when its record can't be written: before it's turned on at any museum. Whether
+- **Internal images for staff** (D342 to D345). Before it's turned on at any museum: who is in `VIEWING_RECORD_READERS`;
+  telling the museum's staff about the viewing record; and Operations adding `ViewingRecordLock` to the deployer's policy
+  (`deploy/iam/README.md`), without which a deploy that names a portal fails. Whether
   staff at the Botanical Garden should see the watermark: before the Garden gets a staff key. How fast the search by
   Blob CSID is in production.
 - **Unavailable images.** One per museum, or different ones for "recalled" and "not found"?

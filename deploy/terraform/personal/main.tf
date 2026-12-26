@@ -24,7 +24,8 @@ module "core" {
   worker_cpu          = var.worker_cpu
   worker_memory       = var.worker_memory
 
-  staff_portals = var.staff_portals
+  staff_portals          = var.staff_portals
+  viewing_record_readers = var.viewing_record_readers
 
   # Tasks in the public subnets with public addresses, no NAT gateway (D187). Taken from the route table associations,
   # so the services start only once the subnets have their route out, and from the listener, so the app's service is

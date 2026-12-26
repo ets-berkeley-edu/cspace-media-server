@@ -10,6 +10,8 @@
 #   alerts           read and write                              read and write
 #   audit log        read and add                                read, add and delete (removing ended entries)
 #   admin sessions   read and write                              -
+#   viewing record   add only, for museums in STAFF_PORTALS       -
+#     (viewing.tf)
 #   S3 objects/      read and put (fetched files)                -
 #   S3 internal/     read and put (internal images, only     -
 #     objects/       for museums in STAFF_PORTALS)
@@ -129,6 +131,33 @@ data "aws_iam_policy_document" "web" {
       sid       = "InternalFiles"
       actions   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]
       resources = local.internal_object_arns
+    }
+  }
+
+  # Who was sent an internal image (MON-129; viewing.tf): the app adds a record before it sends one, and can't read any.
+  dynamic "statement" {
+    for_each = length(var.staff_portals) > 0 ? [1] : []
+
+    content {
+      sid       = "ViewingRecordAdd"
+      actions   = ["dynamodb:PutItem"]
+      resources = [local.viewing_table.arn]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.staff_portals) > 0 ? [1] : []
+
+    content {
+      sid       = "ViewingRecordKey"
+      actions   = ["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"]
+      resources = [aws_kms_key.viewing.arn]
+
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["dynamodb.${var.region}.amazonaws.com"]
+      }
     }
   }
 

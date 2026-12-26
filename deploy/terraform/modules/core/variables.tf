@@ -166,3 +166,9 @@ variable "staff_portals" {
   type        = map(list(string))
   default     = {}
 }
+
+variable "viewing_record_readers" {
+  description = "The people who may read the viewing record (VIEWING_RECORD_READERS, MON-129): each an IAM user's ARN, or one person's own session of a role (arn:aws:sts::<account>:assumed-role/<role>/<session>); []: nobody."
+  type        = list(string)
+  default     = []
+}
