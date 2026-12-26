@@ -42,6 +42,9 @@ Key decisions:
 - **Restricted files only with a portal's signature.** The ETL decides, with each museum's rules, which files are
   restricted; Serena serves a restricted file only with a valid link the portal signed, and only for kinds the museum
   allows (today Cinefiles' PDFs, signed by Glimmer). Decided October 9, 2026.
+- **Internal images only for staff a portal vouches for.** Planned, not built (D342, D343, MON-129): images outside the
+  public core, at an address of their own, with a link the portal signs for each image. See Internal images for
+  signed-in staff.
 - **Watermarks are made once.** For a museum that watermarks, Serena makes the watermarked copy the first time it's
   needed, stores it like any other file, and never serves an unwatermarked copy of a size it watermarks.
 - **An admin web app from the start.** Museum and team admins see refreshes, alerts and why a file is or isn't served;
@@ -61,7 +64,8 @@ Three things are easy to blur, and this design keeps them apart:
 
 Glimmer is the client we know; others may read the public cores, and this design assumes they do. Serena depends
 only on the public core, through the ETL list, never on Glimmer. Changes on Glimmer's side (new URL
-shapes, a move to Media CSIDs) follow Glimmer's own timeline.
+shapes, a move to Media CSIDs) follow Glimmer's own timeline. The one planned exception is internal images for
+signed-in staff, which aren't in the public core (D342).
 
 Two rules follow (decided October 9, 2026):
 
@@ -133,7 +137,8 @@ instance, which holds a recent copy of production's records but not their files,
 Goals:
 
 - Serve every URL shape and kind Serena's clients build today, unchanged, for all five museums.
-- Serve only what the ETL lists as public and Serena hasn't recalled.
+- Serve the public only what the ETL lists as public and Serena hasn't recalled.
+- Serve internal images to signed-in museum staff, and to no one else (planned, D342).
 - Make a repeated request cheap: CollectionSpace is normally asked for a given file only once, ever.
 - Watermark for any museum that wants it, now or later, at no per-request cost.
 - Scale horizontally; keep all state outside the app's tasks, apart from short-lived caches and counts that a task
@@ -302,7 +307,7 @@ restricted is decided by the ETL, with each museum's own rules; Serena never enc
 
 | In the ETL list | Meaning | Serena |
 | --- | --- | --- |
-| Not listed | Not in the public core | Never serves it (`not_listed`) |
+| Not listed | Not in the public core | Never serves it (`not_listed`); planned, only to signed-in staff (D342) |
 | `access` restricted | In the public core, but only for readers a portal vouches for | Serves it only with a valid signed link, for a kind the museum allows signed access to; otherwise never |
 | `access` public | Public | Serves it to anyone |
 
@@ -392,6 +397,131 @@ that it was signed and the key ID, so the team can tell when a previous key is n
 
 **Timeline.** Glimmer's change is a story in the HMP project. Cinefiles moves to Serena only once Glimmer signs its
 links in production (see Migration).
+
+### Internal images for signed-in staff (decided December 25, 2026, D342 and D343; MON-129)
+
+**Not built yet.** This section is the plan. Until the pull request that builds it, nothing outside the public core is
+served, and `CLAUDE.md`'s rules stand as written; that pull request updates them.
+
+Museum staff use portals that also show files that aren't in the public core: the internal portals and PAHMA's 3D
+viewer, both in the webapps. An **internal image** here means any file of a kind Serena serves that isn't listed as
+public, 3D models included. Serena will serve these to staff whom a portal vouches for. The rules for the public don't
+change: the ETL list decides what is public, and a public address never serves an internal image. Every signed-in staff
+user of a museum's portal may see every internal image of that museum, so Serena has no permission to work out.
+
+#### A staff request
+
+1. The page asks the portal for `/<tenant>/staffimages/blobs/<blob CSID>/…`, the address the internal portals use
+   today, so no page changes.
+2. The portal checks the sign-in, on every image, and answers `302` to the same path on Serena, signed for one minute.
+   Signing out therefore takes effect on the next image.
+3. Serena checks the signature, finds the file, and answers `302` to a CloudFront signed URL good for five minutes.
+
+The portal never carries the file. Serena doesn't know or care how the portal signs its staff in; it trusts only the
+signature. A portal that anyone can make an account on must never hold a staff key, so a staff Glimmer would be a site
+of its own, with staff-only sign-in and its own key.
+
+**The path.** `…/<tenant>/staffimages/blobs/<blob CSID>/derivatives/<derivative>/content` and
+`…/staffimages/blobs/<blob CSID>/content`. Originals are allowed at every museum, because the 3D viewer needs them, and
+so is every derivative name in the Derivatives table under URLs, whatever the museum's own list. The path refuses
+everything without a valid staff signature, and `imageserver/` never accepts one.
+
+**The signature, version 2.** Like a signed link to a restricted file (see Signed links): HMAC-SHA256, the parameters
+`exp`, `uid`, `kid` and `sig`, a current and a previous key. The differences:
+
+| | Version 1, restricted files | Version 2, staff |
+| --- | --- | --- |
+| Signed text, joined by newlines | `v1`, tenant, Blob CSID, `exp`, `uid` | `v2`, `staff`, tenant, the path from `blobs/` on, `exp`, `uid` |
+| Covers the size asked for | No | Yes |
+| `uid` | The portal's account ID, digits | A code for the person (see The viewing record): 43 characters of base64url |
+| Link's life | 15 minutes; Serena refuses over 60 | 1 minute; Serena refuses over 5 |
+| Keys | One per museum | One per museum and portal, never shared with version 1 |
+
+The clock difference allowed stays 60 seconds at both ends. A link of one version is never accepted as the other. Keys
+are kept as version 1's are: a Secrets Manager secret on Serena's side, the portal's own secret store on the other. **A
+museum with no staff key has no staff images,** which is how this is turned on, and off, for each museum.
+
+#### Finding the file
+
+The ETL list gives a Media CSID only for what is in the public core. For anything else, Serena asks CollectionSpace the
+first time (D342). The steps for a valid staff request:
+
+1. **Listed as public, and not recalled:** served as the public file, from the same stored copy. Most images on an
+   internal portal are public too.
+2. **Known as internal:** Serena has the file, and checked its record in the last 24 hours. Served.
+3. **Otherwise, look it up.** Search the Media service for the record whose `blobCsid` is this Blob, as the recall form
+   does. The record must exist, not be soft-deleted, and still name this Blob. Then fetch the file through the Media
+   service, check it as in Image fetch, store it, and remember the pair and the time.
+4. **No Media record names the Blob:** check that the Blob exists and isn't deleted, then fetch the file from the Blobs
+   service. In PAHMA QA more than half of the 3D models have no Media record (counted December 25, 2026), and staff
+   see them today. This is the second exception to "every call goes through the Media service", after D330, and is for
+   valid staff requests only. A Blob whose Media record is soft-deleted is refused, not served this way.
+
+No list gives the kind of a file found by steps 3 and 4, so it comes from the file's content type, by the lists in Image
+fetch; a type on none of them is refused. The size limits are the museum's own.
+
+**Why once a day.** No daily list says that an internal record was deleted or its image replaced. Checking again when
+24 hours have passed limits how long staff could still see it to a day.
+
+**The search is fast enough, in QA.** Timed on December 25, 2026 against PAHMA QA's 1.1 million Media records, with a
+different Blob each time: 100 searches one at a time took 0.24 seconds at the median and 0.36 at most; 100 more, four at
+once, took 0.51 and 0.65. Production wasn't timed. Staff fetches get their own share of the concurrency limit, as
+recalls do, so staff browsing never slows the public portals.
+
+**Considered and not chosen:**
+
+- **A second ETL list, made from the internal core.** It would need work at every museum's ETL and miss new uploads
+  until the next day, as well as files in neither core. It's the fallback if the search proves too slow in production,
+  behind the same address: it would fill in the pairs ahead of time.
+- **One ETL list with internal files marked restricted.** One wrong field would make an internal image public.
+- **A second Serena for staff.** Two of everything to run, for few users.
+
+#### Keeping internal images out of public places
+
+| Where | What keeps them out |
+| --- | --- |
+| Public addresses | They read only the ETL list. An internal image gets the same unavailable image as a CSID that doesn't exist |
+| Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries that say so. A file that is both public and internal is stored twice, never shared. The bucket policy lets CloudFront read this prefix too |
+| CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off and signed URLs good for five minutes |
+| Browsers | `Cache-Control: private, no-store` on both redirects and on the file |
+| Logs | The usual line, marked as a staff request: never the signature or the `uid` |
+| QA | `fill-cache` and `replay` read production's log, and skip lines with that mark |
+
+Staff answers carry `Access-Control-Allow-Origin: *`, as public ones do (D205), for the 3D viewer. It opens nothing:
+the signature is what authorizes a file, and no cookie is sent. To test in a browser before the viewer moves.
+
+Which bucket holds internal files is a setting per museum, the museum's own bucket at first. A separate bucket is a
+later question; the prefix, the path and the setting keep it possible.
+
+**When an image changes:**
+
+- **It stops being public.** The next ETL list drops it, public addresses refuse it, and staff still see it.
+- **It becomes public.** The next ETL list adds it, and it's fetched again as a public file.
+- **It's recalled.** A recall is for the public only: staff still see the image, served as an internal one while the
+  recall is active. The recall form says so.
+- **It's deleted in CollectionSpace.** Staff stop seeing it within a day. As with public files, Serena keeps its copy.
+  There is no quicker way to hide an image from staff; a museum that needs one would need a new action.
+
+#### The viewing record (D343)
+
+Serena records who was given which internal image. The portal knows the person but not whether the image is internal;
+Serena knows the opposite, so the portal puts a code for the person in the signed link, and Serena writes the record.
+
+- **One record for each internal image served:** the time, the museum, the portal, the person's code, the Media and
+  Blob CSIDs and the size. A public image isn't recorded, unless it's recalled at the time.
+- **The code** is the HMAC-SHA256 of the person's CollectionSpace username, in base64url, made by the portal. Serena
+  never receives the username. A portal's own account number wouldn't do: a portal may number its accounts afresh, and
+  the same number would then mean someone else. The key is separate from the signing keys and isn't rotated with them,
+  since every code would change.
+- **Reading it.** To see what a person opened, the DevOps team makes the code from the username. To see who opened an
+  image, it makes the codes of the museum's users and compares.
+- **Kept apart** from Serena's logs, encrypted, readable by a few named people and deleted after a set time. The logs
+  still hold no personal data.
+- **What it can't say.** It shows what a page asked for, thumbnails included, not what someone looked at, and nothing
+  about images seen in CollectionSpace itself or through a link passed on within its few minutes.
+
+These records are personal data about staff. Before they are turned on at any museum: settle who may read them and for
+how long they are kept, ask the campus privacy office, and tell the staff (see Open questions and findings).
 
 ### The steps
 
@@ -1493,8 +1623,9 @@ Those decisions still hold, for all three sources:
   MON-35.)
 - **Concurrency limit.** A cap on simultaneous calls per museum, per task (`SERENA_CSPACE_CONCURRENCY`, 4 by default),
   with no shared state. Tasks times the cap
-  stays within what Lyrasis agrees to. Decided October 8, 2026; to revisit once Lyrasis confirms (a per-second rate
-  shared across tasks would need more building).
+  stays within what Lyrasis agrees to (decided October 8, 2026). **Lyrasis agreed on December 25, 2026** to up to eight
+  calls at a time per museum in production: two web tasks at four each (D344, MON-43). Raising the cap, or running more
+  than two web tasks, needs asking Lyrasis again.
 - **Duplicate first fetches.** Within a task, simultaneous requests for the same missing file wait on one fetch.
   Across tasks, duplicates can happen; they cost one extra fetch, store nothing twice (same hash), and are logged.
 - **Checks.** The response must be 200, with a content type allowed for the Blob's kind, within the museum's size
@@ -2632,7 +2763,8 @@ their hashed names, with no CDN (D296).
 4. Move the other museums one at a time. Cinefiles moves once Glimmer signs its PDF links in production (see
    Restricted files) and its staff have confirmed the rest of F8; the Botanical Garden once watermarking is built.
    The steps for each museum, in QA and then production, are in `deploy/README.md`, Adding a museum.
-5. Decommission the legacy imageserver and remove it from cspace-webapps-common.
+5. Move the staff address, one museum at a time, once internal images are built (D342).
+6. Decommission the legacy imageserver and remove it from cspace-webapps-common.
 
 ## How we got here
 
@@ -2787,8 +2919,10 @@ The F numbers follow the team's list of follow-ups.
   originals).
 - **Sensitive derivatives.** Check that the ETL treats every derivative of a sensitive image as sensitive, and that
   catalog cards (`card_ss`) are handled as each museum expects.
-- **Rate limit.** Agree a fetch rate with Lyrasis.
-- **Images beyond the public core.** Do any internal apps need files that aren't in the public core?
+- **Internal images for staff** (D342, D343). Who may read the viewing record, how long it's kept, where it's stored,
+  and whether an image is still served when its record can't be written: before it's turned on at any museum. Whether
+  staff at the Botanical Garden should see the watermark: before the Garden gets a staff key. How fast the search by
+  Blob CSID is in production.
 - **Unavailable images.** One per museum, or different ones for "recalled" and "not found"?
 - **Tighter signed URLs.** Single-use URLs were assessed and not adopted (October 20, 2026; see Signed URLs).
   Whether to shorten a signed URL's life (15 to 30 minutes today) and whether to tie it to the requester's IP
@@ -2834,7 +2968,8 @@ The F numbers follow the team's list of follow-ups.
 Settled since October 8 and recorded above: the placeholder image (from a Media record, a Blob or an upload, chosen in the admin app), 3D files (served),
 audio files (served, December 7, 2026),
 the delta threshold (5%, counting changed rows), admin sign-in (CollectionSpace account and role), restricted
-Cinefiles PDFs (signed links), admin actions on refreshes (F5).
+Cinefiles PDFs (signed links), admin actions on refreshes (F5), images beyond the public core (for signed-in staff,
+December 25, 2026, D342) and the fetch rate agreed with Lyrasis (December 25, 2026, D344).
 
 ## Testing
 
