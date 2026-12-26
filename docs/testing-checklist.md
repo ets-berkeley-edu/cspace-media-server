@@ -6429,6 +6429,10 @@ What it checks: with the simulator, CloudFront delivers an internal file from it
 never caches it. `terraform test` and `backend/tests/test_deploy.py` check the configuration, but not that AWS accepts
 it. Nothing to check on ucb-qa or ucb-prod: with `STAFF_PORTALS` empty there, a deploy makes nothing for staff.
 
+Result, December 25, 2026: steps 1 to 4 passed on personal-dev, run by Claude from the pull request's branch before it
+was merged; the owner approved the deploy. The same signed URL opened twice also came from the bucket both times.
+Step 5 waits for ucb-qa's next deploy.
+
 Add `STAFF_PORTALS="pahma=webapps"` to `deploy/environments/personal-dev.local.conf`, then deploy and run an ETL:
 
 ```bash
@@ -6438,11 +6442,11 @@ Add `STAFF_PORTALS="pahma=webapps"` to `deploy/environments/personal-dev.local.c
 Take the address of an image from the ETL's output. Replace `imageserver` with `staffimages`, keep only the path (from
 `/pahma/`), and recall that image in the admin app, so that it's internal.
 
-- [ ] **1. The plan and `status`.** Expected: the plan adds a secret, a response headers policy and a CloudFront path
+- [x] **1. The plan and `status`.** Expected: the plan adds a secret, a response headers policy and a CloudFront path
   for `/pahma/internal/objects/*`, changes the bucket's and the app's policies, and destroys nothing but the old task
   definitions. `./serena aws status` shows
   `staff key, webapps: set` under PAHMA.
-- [ ] **2. The recalled image, for staff and for the public.**
+- [x] **2. The recalled image, for staff and for the public.**
 
   ```bash
   curl -sIL "$(./serena aws staff-link <path>)" | grep -iE '^(HTTP|location|cache-control|x-cache)'
@@ -6451,8 +6455,8 @@ Take the address of an image from the ETL's output. Replace `imageserver` with `
   Expected: `302` to a CloudFront address under `/pahma/internal/objects/`, then `200` with
   `cache-control: private, no-store` and `x-cache: Miss from cloudfront`. The same path with `imageserver` gives the
   unavailable image.
-- [ ] **3. Never cached.** Run step 2's command again. Expected: `Miss from cloudfront` again, never `Hit`.
-- [ ] **4. Only with a signature.** Open step 2's `location` without its `?` and what follows. Expected: `403`.
+- [x] **3. Never cached.** Run step 2's command again. Expected: `Miss from cloudfront` again, never `Hit`.
+- [x] **4. Only with a signature.** Open step 2's `location` without its `?` and what follows. Expected: `403`.
 - [ ] **5. Not turned on elsewhere.** On ucb-qa, after its next deploy: `./serena aws status --env ucb-qa` shows no
   staff key. The pipeline's plan changes only CloudFront's function (it knows the internal files' address now) and the
   task definitions: no new secret, CloudFront path or bucket policy.
