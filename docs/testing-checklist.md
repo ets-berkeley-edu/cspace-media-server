@@ -6431,7 +6431,11 @@ it. Nothing to check on ucb-qa or ucb-prod: with `STAFF_PORTALS` empty there, a 
 
 Result, December 25, 2026: steps 1 to 4 passed on personal-dev, run by Claude from the pull request's branch before it
 was merged; the owner approved the deploy. The same signed URL opened twice also came from the bucket both times.
-Step 5 waits for ucb-qa's next deploy.
+
+Result, December 26, 2026: step 5 passed on ucb-qa (run 52001858147, `f7e0768`), checked by Claude, reading only; the
+owner started and approved the deploy. "5 added, 3 changed, 2 destroyed": it also made the viewing record's empty table,
+its key and the key's alias (section 111), which every environment has, without a table policy or a reader's role. A
+staff address gave the unavailable image, and images already stored were served as before.
 
 Add `STAFF_PORTALS="pahma=webapps"` to `deploy/environments/personal-dev.local.conf`, then deploy and run an ETL:
 
@@ -6457,9 +6461,9 @@ Take the address of an image from the ETL's output. Replace `imageserver` with `
   unavailable image.
 - [x] **3. Never cached.** Run step 2's command again. Expected: `Miss from cloudfront` again, never `Hit`.
 - [x] **4. Only with a signature.** Open step 2's `location` without its `?` and what follows. Expected: `403`.
-- [ ] **5. Not turned on elsewhere.** On ucb-qa, after its next deploy: `./serena aws status --env ucb-qa` shows no
+- [x] **5. Not turned on elsewhere.** On ucb-qa, after its next deploy: `./serena aws status --env ucb-qa` shows no
   staff key. The pipeline's plan changes only CloudFront's function (it knows the internal files' address now) and the
-  task definitions: no new secret, CloudFront path or bucket policy.
+  task definitions, and adds the viewing record's table, key and alias: no new secret, CloudFront path or bucket policy.
 
 ## 110. Staff requests and recalls in the admin app, locally (10 minutes, before merging the pull request; MON-129)
 
