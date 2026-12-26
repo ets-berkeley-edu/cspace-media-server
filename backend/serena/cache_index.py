@@ -6,8 +6,9 @@ last served, to the day (decided October 13, 2026, D142): written when it's fetc
 day, so a file requested months apart still shows when, without a write on every request.
 
 An internal file's entry (design: Internal images for signed-in staff) is keyed <tenant>#internal#<blob
-CSID>#<derivative> and says "internal", with its Media CSID; its object is internal/objects/<sha256>. A public request
-never looks one up."""
+CSID>#<derivative> and says "internal"; its object is internal/objects/<sha256>. Beside a Blob's entries is what
+CollectionSpace last said of it (KnownBlob), <tenant>#internal#<blob CSID>#record. A public request never looks one
+up."""
 from __future__ import annotations
 
 import logging
@@ -32,7 +33,6 @@ class Entry:
     fetched_at: str
     last_served: str | None = None
     internal: bool = False
-    media_csid: str | None = None  # an internal file's only: the record that named its Blob when it was fetched
 
     @property
     def key(self) -> str:
@@ -58,7 +58,6 @@ def record(store: Store, tenant: str, blob_csid: str, derivative: str | None, en
         "fetched_at": {"S": entry.fetched_at}, "last_served": {"S": entry.last_served or entry.fetched_at}}
     if entry.internal:
         item["internal"] = {"BOOL": True}
-        item["media_csid"] = {"S": entry.media_csid or ""}
     store.client.put_item(TableName=store.table(tables.CACHE_INDEX), Item=item)
 
 
@@ -68,7 +67,31 @@ def lookup(store: Store, tenant: str, blob_csid: str, derivative: str | None, in
     if item is None:
         return None
     return Entry(item["sha256"]["S"], item["content_type"]["S"], int(item["size"]["N"]), item["fetched_at"]["S"],
-                 item.get("last_served", {}).get("S"), internal, item.get("media_csid", {}).get("S") or None)
+                 item.get("last_served", {}).get("S"), internal)
+
+
+RECORD = "record"  # in a derivative's place: no derivative has this name
+
+
+@dataclass(frozen=True)
+class KnownBlob:
+    """What CollectionSpace last said of an internal file's Blob."""
+    media_csid: str | None  # the Media record that named it; None: it never had one, as far as Serena knows
+    checked_at: str | None  # None: it said no, so ask again before serving any size
+
+
+def known_blob(store: Store, tenant: str, blob_csid: str) -> KnownBlob | None:
+    item = store.client.get_item(TableName=store.table(tables.CACHE_INDEX),
+                                 Key={"pk": {"S": key(tenant, blob_csid, RECORD, internal=True)}}).get("Item")
+    if item is None:
+        return None
+    return KnownBlob(item["media_csid"]["S"] or None, item["checked_at"]["S"] or None)
+
+
+def record_known_blob(store: Store, tenant: str, blob_csid: str, known: KnownBlob) -> None:
+    store.client.put_item(TableName=store.table(tables.CACHE_INDEX), Item={
+        "pk": {"S": key(tenant, blob_csid, RECORD, internal=True)}, "internal": {"BOOL": True},
+        "media_csid": {"S": known.media_csid or ""}, "checked_at": {"S": known.checked_at or ""}})
 
 
 def served(store: Store, tenant: str, blob_csid: str, derivative: str | None, entry: Entry, now: datetime) -> None:

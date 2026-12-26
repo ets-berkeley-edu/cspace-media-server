@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -372,14 +373,15 @@ def test_an_internal_image_is_served_to_staff_only(client: TestClient, store: St
     assert file.status_code == 200 and file.content == media.files["Medium"][0]
     assert file.headers["cache-control"] == "private, no-store"
 
-    served(client, url(path()))  # stored now; the record is checked again, without another search or fetch
-    assert calls() == [RECORD]
+    served(client, url(path()))  # stored now, and checked less than a day ago
+    assert calls() == []
     assert refused(client, recorder, PUBLIC) == Reason.NOT_LISTED
     assert cache_index.lookup(store, "pahma", BLOB, "Medium") is None
     keys = [found["Key"] for found in s3.list_objects_v2(Bucket="b-pahma")["Contents"]]
     assert len(keys) == 1 and keys[0].startswith("internal/objects/")
     entry = cache_index.lookup(store, "pahma", BLOB, "Medium", internal=True)
-    assert entry is not None and (entry.key, entry.media_csid) == (keys[0], MEDIA)
+    known = cache_index.known_blob(store, "pahma", BLOB)
+    assert entry is not None and known is not None and (entry.key, known.media_csid) == (keys[0], MEDIA)
 
     lines, text = log_lines(log_file, "served")
     assert [(line["cache"], line["internal"], line["staff"], line["kind"]) for line in lines] == [
@@ -421,27 +423,111 @@ def test_an_internal_file_that_becomes_public_is_fetched_again(client: TestClien
     assert FILE in calls()
 
 
-def test_a_record_deleted_or_replaced_since_stops_the_image(client: TestClient, s3: Any,
-                                                            recorder: MemoryRecorder) -> None:
-    """On the next request; the stored copy stays."""
+def later(client: TestClient, **how_long: int) -> None:
+    """Moves the clock on for the daily check, and past every remembered failure."""
+    fetcher = client.app.state.fetcher  # type: ignore[attr-defined]
+    now, clock = fetcher.now(), fetcher.clock()
+    fetcher.now = lambda: now + timedelta(**how_long)
+    fetcher.clock = lambda: clock + timedelta(**how_long).total_seconds()
+
+
+def test_a_stored_image_is_checked_once_a_day(client: TestClient) -> None:
+    internal()
+    served(client, url(path()))
+    calls()
+    later(client, hours=23)
+    served(client, url(path()))
+    assert calls() == []
+    served(client, url(path("Small")))  # a size Serena doesn't have: checked first, and that renews every size
+    assert calls() == [RECORD, FILE.replace("Medium", "Small")]
+    later(client, hours=23)
+    served(client, url(path()))
+    assert calls() == []
+    later(client, hours=2)
+    served(client, url(path()))
+    assert calls() == [RECORD]  # the record only: no search, no fetch
+    served(client, url(path()))
+    assert calls() == []
+
+
+def test_a_record_deleted_since_stops_every_size(client: TestClient, s3: Any, recorder: MemoryRecorder) -> None:
+    """Within a day, or as soon as any size is checked. The stored copies stay, and serve again if it's restored."""
     media = internal()
     served(client, url(path()))
     media.state = "deleted"
+    served(client, url(path()))  # checked less than a day ago
+    assert refused(client, recorder, url(path("Small"))) == Reason.MEDIA_DELETED
     assert refused(client, recorder, url(path())) == Reason.MEDIA_DELETED
-    media.state, media.blob = "project", OTHER_BLOB
+    assert len(s3.list_objects_v2(Bucket="b-pahma")["Contents"]) == 1
+    media.state = "project"
+    later(client, minutes=11)
+    calls()
+    served(client, url(path()))
+    assert calls() == [RECORD]
+
+
+def test_a_replaced_image_isnt_taken_for_one_without_a_record(client: TestClient, recorder: MemoryRecorder) -> None:
+    """Its Blob is still in CollectionSpace, as a Blob that never had a Media record is."""
+    media = internal()
+    served(client, url(path()))
+    media.blob = OTHER_BLOB
+    stores["pahma"].add_blob(BLOB)
+    later(client, hours=25)
+    for size in ("Medium", "Small", None):
+        assert refused(client, recorder, url(path(size))) == Reason.NO_MEDIA_RECORD
+    later(client, hours=25)
+    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
     served(client, url(path(blob=OTHER_BLOB)))
-    client.app.state.fetcher.clock = lambda: time.monotonic() + 700  # type: ignore[attr-defined]
-    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
-    assert len(s3.list_objects_v2(Bucket="b-pahma")["Contents"]) == 1  # the same sample bytes for both Blobs
 
 
-def test_a_record_that_isnt_there_or_is_deleted(client: TestClient, recorder: MemoryRecorder, store: Store) -> None:
-    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
-    assert calls() == [SEARCH]
-    assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
+BLOB_RECORD = f"/cspace-services/blobs/{BLOB}"
+
+
+def test_a_file_with_no_media_record_is_fetched_by_blob(client: TestClient, recorder: MemoryRecorder,
+                                                        log_file: Path) -> None:
+    """As more than half of PAHMA QA's 3D models are."""
+    blob = stores["pahma"].add_blob(BLOB)
+    blob.files["content"] = (b"<X3D/>", "model/x3d+xml")
+    assert refused(client, recorder, PUBLIC) == Reason.NOT_LISTED
+    assert calls() == []
+    location = served(client, url(path(None)))
+    assert calls() == [SEARCH, BLOB_RECORD, f"{BLOB_RECORD}/content"]
+    assert client.get(location).content == b"<X3D/>"
+    served(client, url(path(None)))
+    assert calls() == []
+    assert [line["kind"] for line in log_lines(log_file, "served")[0]] == ["3D", "3D"]
+    assert refused(client, recorder, PUBLIC) == Reason.NOT_LISTED
+    later(client, hours=25)
+    served(client, url(path(None)))
+    assert calls() == [SEARCH, BLOB_RECORD]
+    blob.state = "deleted"
+    later(client, hours=25)
+    assert refused(client, recorder, url(path(None))) == Reason.MEDIA_DELETED
+
+
+def test_a_blob_that_gets_a_media_record_later_follows_it(client: TestClient, recorder: MemoryRecorder) -> None:
+    stores["pahma"].add_blob(BLOB)
+    served(client, url(path()))
+    media = internal()
+    later(client, hours=25)
+    calls()
+    served(client, url(path()))
+    assert calls() == [SEARCH, RECORD]
+    media.state = "deleted"
+    later(client, hours=25)
+    assert refused(client, recorder, url(path())) == Reason.MEDIA_DELETED
+
+
+def test_a_blob_that_isnt_there_or_whose_record_is_deleted(client: TestClient, recorder: MemoryRecorder) -> None:
+    assert refused(client, recorder, url(path())) == Reason.NO_FILE
+    assert calls() == [SEARCH, BLOB_RECORD]
+    assert refused(client, recorder, url(path())) == Reason.NO_FILE
     assert calls() == []  # remembered
     internal().state = "deleted"
+    stores["pahma"].add_blob(BLOB)  # the Blob itself is there: not served that way
     assert refused(client, recorder, url(path("Small"))) == Reason.MEDIA_DELETED
+    del stores["pahma"].media[MEDIA]
+    assert refused(client, recorder, url(path("FullHD"))) == Reason.NO_MEDIA_RECORD
     stores["pahma"].add(OTHER_MEDIA, blob=BLOB)  # another record names the same Blob
     served(client, url(path("Thumbnail")))
 
@@ -452,6 +538,7 @@ def test_a_recalled_records_new_image_isnt_served_for_the_old_blob(client: TestC
     internal().blob = OTHER_BLOB
     add_blob(store, "pahma", BLOB, MEDIA)
     recall(store, "pahma", MEDIA, BLOB)
+    stores["pahma"].add_blob(BLOB)
     assert refused(client, recorder, url(path())) == Reason.NO_MEDIA_RECORD
     assert FILE not in calls()
 
@@ -494,9 +581,12 @@ def test_when_collectionspace_cant_be_asked_nothing_is_served(client: TestClient
     internal()
     served(client, url(path()))
     stores["pahma"].unreachable = True
+    served(client, url(path()))  # stored, and checked less than a day ago
+    later(client, hours=25)
     assert refused(client, recorder, url(path())) == Reason.CSPACE_UNAVAILABLE  # though it's stored
     stores["pahma"].unreachable = False
     served(client, url(path()))  # not remembered
+    later(client, hours=25)
     stores["pahma"].fail(RECORD, 500)
     assert refused(client, recorder, url(path())) == Reason.CSPACE_ERROR
     line = log_lines(log_file, "unserved")[0][-1]
