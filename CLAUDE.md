@@ -16,12 +16,14 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
   (`ets-berkeley-edu/cspace-solr-ucb`) does. Serena uses the CollectionSpace API, with a read-only service account
   per museum: HTTP Basic, its password a secret in AWS Secrets Manager, never stored anywhere else and never logged.
   Every call to CollectionSpace goes through the Media service, by Media CSID. The one exception (D330, December 16,
-  2026): a placeholder image an admin gives by its Blob CSID is read from the Blobs service.
+  2026): a placeholder image an admin gives by its Blob CSID is read from the Blobs service. For an internal image, a
+  staff request finds the Media CSID by searching the Media service for the Blob (D342).
 - **The ETL's daily output is the first source of what may be served.** Each day the ETL job hands Serena, through
   Serena's ETL API, a servable list of every Blob in the museum's public Solr core (`blob_ss`, `card_ss`,
   the primary image field, the audio, video, 3D and 3D texture CSID fields, and `pdf_ss`) with its Media CSID, kind
   and access. A Blob CSID is servable only if that file lists it as public, its kind is one Serena serves, and its
-  Media record has no active recall in Serena. Recalls are the only override. Serena never changes the ETL's output,
+  Media record has no active recall in Serena. Recalls are the only override. Anything else is internal: served only
+  to staff, on the staff path (below), never on a public one. Serena never changes the ETL's output,
   and never reads Solr.
 - **Serena depends on the public core, not on Glimmer.** Glimmer is one client of the public core; assume there are
   others. Changes on Glimmer's side follow Glimmer's own timeline.
@@ -31,7 +33,8 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
   unavailable image (not to be confused with the placeholder image, a real Blob that Serena serves).
 - **The light check on a cache miss.** GET the Media record (its Media CSID comes from the ETL's file) and fetch only
   if it exists and isn't soft-deleted; then fetch through the Media service, which returns the record's current file.
-  Never compare the record's `blobCsid` with the Blob asked for.
+  Never compare the record's `blobCsid` with the Blob asked for. The one exception is an internal image, whose record
+  must still name the Blob, on every request.
 - **Cached files are never deleted.** A recall stops serving them; it doesn't remove them.
 - **UC Berkeley data only in UC Berkeley AWS accounts.** An environment with a real CollectionSpace (production or
   QA) never runs in a personal AWS account; `./serena aws deploy` asks the person deploying to confirm the account.
@@ -46,8 +49,9 @@ at a time, following the plan; the design is `docs/design.md`. `README.md` descr
 - **`…/<tenant>/staffimages/…` answers only a portal's staff link** (signature version 2, `staff_links.py`; "Internal
   images for signed-in staff" in the design, MON-129), with keys apart from version 1's, per museum and portal. The
   public paths never accept one. Every log line for it carries `staff: true`, never the signature or the `uid`, a code
-  for a person. A museum with no staff key serves nothing there; never give one a key to try something out. So far a
-  valid link opens only public files: serving internal ones comes in later pull requests, listed in the design.
+  for a person. A museum with no staff key serves nothing there; never give one a key to try something out.
+- **Internal files stay apart from public ones** (`internal_images.py`): objects under `internal/objects/`, cache index
+  entries of their own, URLs good for five minutes, and never a cacheable answer. A public path never reads them.
 - **Don't describe security weaknesses of the legacy imageserver in this repository** (it's public). Describe Serena's
   own rules instead.
 - **Never commit to `main`.** Work on a feature branch and open a pull request. Before committing to a branch,

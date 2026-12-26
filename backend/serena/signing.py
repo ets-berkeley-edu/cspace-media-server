@@ -1,8 +1,9 @@
 """Signed URLs for stored files (design: Signed URLs).
 
 A URL's expiry is the end of the 15-minute window after the current one, so every request for an object in the same
-window gets the same URL (the browser can reuse it) and each URL lives between 15 and 30 minutes. Signed URLs are
-never logged."""
+window gets the same URL (the browser can reuse it) and each URL lives between 15 and 30 minutes. An internal file's
+URL (design: Internal images for signed-in staff) lives five minutes from its request. Signed URLs are never
+logged."""
 from __future__ import annotations
 
 import base64
@@ -20,12 +21,17 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from .secret_cache import SecretCache
 
 WINDOW = 900  # seconds
+INTERNAL_LIFE = 300  # seconds
 
 
 def expiry(now: datetime) -> int:
     """Unix seconds: the end of the window after the current one."""
     start = int(now.timestamp()) // WINDOW * WINDOW
     return start + 2 * WINDOW
+
+
+def internal_expiry(now: datetime) -> int:
+    return int(now.timestamp()) + INTERNAL_LIFE
 
 
 class Signer(Protocol):

@@ -5,6 +5,8 @@ Every request is answered with a 302: to a signed URL when the file may be serve
 unavailable image with Cache-Control: no-store. Never an error page: when Serena can't decide, it doesn't serve."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import Callable
@@ -17,7 +19,19 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response, StreamingResponse
 from starlette.convertors import Convertor, register_url_convertor
 
-from . import cache_index, logs, paths, request_origin, servability, signed_links, signing, staff_links
+from . import (
+    cache_index,
+    fetch,
+    internal_images,
+    logs,
+    paths,
+    request_origin,
+    servability,
+    signed_links,
+    signing,
+    staff_links,
+)
+from .cspace.client import CSpaceError
 from .museum import Museum
 from .unserved import Reason, Recorder, report
 
@@ -51,6 +65,11 @@ _PLACEHOLDER_SVG = resources.files("serena.static").joinpath("placeholder.svg").
 CORS = {"Access-Control-Allow-Origin": "*"}
 NO_STORE = "no-store"
 STAFF_NO_STORE = "private, no-store"  # every answer on the staff paths
+# Staff requests are answered on threads of their own: one that isn't public waits for CollectionSpace each time, and a
+# page of them must not hold the threads that answer the public.
+STAFF_THREADS = 16
+# Why a file isn't public, though staff may see it: not in the ETL list, listed as restricted, or recalled.
+INTERNAL = frozenset({Reason.NOT_LISTED, Reason.RESTRICTED, Reason.RECALLED})
 
 
 @dataclass(frozen=True)
@@ -116,7 +135,7 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
         log.warning("no signer configured: set SERENA_CDN_BASE_URL and SERENA_CLOUDFRONT_KEY_SECRET_ID")
         return _unavailable(request, tenant, Reason.DELIVERY_NOT_SET_UP, kind, staff=staff)
     now = datetime.now(UTC)
-    expires = signing.expiry(now)
+    expires = signing.internal_expiry(now) if entry.internal else signing.expiry(now)
     try:
         url = signer.url(tenant, entry.key, expires)
     except signing.KeyNotReady:
@@ -125,7 +144,8 @@ def _redirect(request: Request, tenant: str, entry: cache_index.Entry, signed_ki
     served = {**request_origin.origin(request.headers), "museum": tenant, "path": _log_path(request),
               "size": size, "kind": kind, "cache": cache, "signed": signed_kid is not None or staff is not None}
     if staff is not None:
-        log.info("served", extra={**served, **staff.mark, "kid": staff.kid})
+        log.info("served", extra={**served, **staff.mark, "kid": staff.kid,
+                                  **({"internal": True} if entry.internal else {})})
         return RedirectResponse(url, status_code=302, headers={"Cache-Control": STAFF_NO_STORE, **CORS})
     if signed_kid is not None:
         log.info("served", extra={**served, "kid": signed_kid})
@@ -165,7 +185,12 @@ def imageserver(request: Request, tenant: str, rest: str) -> Response:
 
 
 @router.api_route("/{tenant}/staffimages/{rest:anypath}", methods=["GET", "HEAD"], include_in_schema=False)
-def staffimages(request: Request, tenant: str, rest: str) -> Response:
+async def staffimages(request: Request, tenant: str, rest: str) -> Response:
+    return await asyncio.get_running_loop().run_in_executor(request.app.state.staff_threads, _staffimages, request,
+                                                            tenant, rest)
+
+
+def _staffimages(request: Request, tenant: str, rest: str) -> Response:
     token = logs.REQUEST_ID.set(request_origin.request_id(request.headers))
     try:
         return _answer_staff(request, tenant, rest)
@@ -222,7 +247,9 @@ def _deliver(request: Request, museum: Museum, parsed: paths.BlobRequest, decisi
         # A miss: the light check, then fetch, check and store (design: The steps, steps 4 and 5).
         build = request.app.state.settings.build  # for a cspace error's line (MON-74)
         details: dict[str, object] = {"build": build} if build else {}
-        fetched = request.app.state.fetcher.get(museum, decision.record, parsed.derivative, details)
+        share = _staff_share(request, tenant) if staff is not None else contextlib.nullcontext()
+        with share:
+            fetched = request.app.state.fetcher.get(museum, decision.record, parsed.derivative, details)
         if isinstance(fetched, Reason):
             return _unavailable(request, tenant, fetched, kind, details if fetched is Reason.CSPACE_ERROR else None,
                                 staff)
@@ -237,9 +264,38 @@ def _deliver(request: Request, museum: Museum, parsed: paths.BlobRequest, decisi
                      staff)
 
 
+def _staff_share(request: Request, tenant: str) -> contextlib.AbstractContextManager[None]:
+    """The staff's share of the museum's CollectionSpace calls, for a public file staff ask for first too."""
+    try:
+        share: contextlib.AbstractContextManager[None] = request.app.state.fetcher.clients.get(tenant).staff_slots
+    except CSpaceError:  # the fetch says so
+        return contextlib.nullcontext()
+    return share
+
+
+def _deliver_internal(request: Request, museum: Museum, parsed: paths.BlobRequest, decision: servability.Decision,
+                      staff: Staff) -> Response:
+    """A file that isn't public, for a valid staff request (design: Finding the file, steps 2 and 3)."""
+    listed = decision.record
+    kind = listed.kind if listed is not None else None
+    if parsed.derivative in museum.watermark_sizes:
+        return _unavailable(request, museum.key, Reason.WATERMARK_NOT_BUILT, kind, staff=staff)
+    build = request.app.state.settings.build
+    details: dict[str, object] = {"build": build} if build else {}
+    images: internal_images.InternalImages = request.app.state.internal_images
+    found = images.get(museum, parsed, listed.media_csid if listed is not None else None, details)
+    if isinstance(found, Reason):
+        return _unavailable(request, museum.key, found, kind, details if found is Reason.CSPACE_ERROR else None, staff)
+    if found.cache == "hit":
+        cache_index.served(request.app.state.store, museum.key, parsed.blob_csid, parsed.derivative, found.entry,
+                           datetime.now(UTC))
+    return _redirect(request, museum.key, found.entry, kind=kind or fetch.KIND_OF_TYPE.get(found.entry.content_type),
+                     cache=found.cache, size=parsed.derivative or "original", staff=staff)
+
+
 def _answer_staff(request: Request, tenant: str, rest: str) -> Response:
-    """A staff request: nothing without a valid staff link, and with one, for now, only what the public may see
-    (design: Finding the file, step 1). Internal images come with MON-129's next pull requests."""
+    """A staff request: nothing without a valid staff link (design: Internal images for signed-in staff). With one, a
+    public file as the public gets it, from the same stored copy, and otherwise an internal one."""
     museums: dict[str, Museum] = request.app.state.museums
     museum = museums.get(tenant)
     staff = Staff()
@@ -257,6 +313,8 @@ def _answer_staff(request: Request, tenant: str, rest: str) -> Response:
         staff = Staff(verdict.kid, verdict.portal)
         placeholder = request.app.state.museum_settings.get(museum).placeholder
         decision = servability.decide(museum, parsed, request.app.state.store, placeholder=placeholder, staff=True)
+        if decision.reason in INTERNAL:
+            return _deliver_internal(request, museum, parsed, decision, staff)
         if decision.reason is not None:
             kind = decision.record.kind if decision.record is not None else None
             return _unavailable(request, tenant, decision.reason, kind, staff=staff)
@@ -283,14 +341,25 @@ def placeholder_image() -> Response:
                     headers={"Cache-Control": "public, max-age=300", **_SVG_HEADERS})
 
 
+@router.get(signing.LocalSigner.PREFIX + "/{tenant}/internal/objects/{sha256}", include_in_schema=False)
+def local_cdn_internal(request: Request, tenant: str, sha256: str, Expires: int = 0, Signature: str = "") -> Response:
+    """local_cdn, for an internal file."""
+    return local_cdn(request, tenant, sha256, Expires, Signature, internal=True)
+
+
 @router.get(signing.LocalSigner.PREFIX + "/{tenant}/objects/{sha256}", include_in_schema=False)
-def local_cdn(request: Request, tenant: str, sha256: str, Expires: int = 0, Signature: str = "") -> Response:
+def local_cdn_public(request: Request, tenant: str, sha256: str, Expires: int = 0, Signature: str = "") -> Response:
+    return local_cdn(request, tenant, sha256, Expires, Signature)
+
+
+def local_cdn(request: Request, tenant: str, sha256: str, Expires: int, Signature: str,
+              internal: bool = False) -> Response:
     """Local development only (SERENA_LOCAL_CDN, which needs DynamoDB Local): stands in for CloudFront, checking
     the local signature and serving the object from the museum's bucket. In AWS this route answers 404."""
     signer = request.app.state.signer
     if not isinstance(signer, signing.LocalSigner) or tenant not in request.app.state.museums:
         raise HTTPException(404)
-    key = f"objects/{sha256}"
+    key = cache_index.object_key(sha256, internal)
     if not signer.valid(tenant, key, Expires, Signature, datetime.now(UTC)):
         return Response(status_code=403)
     wanted = _byte_range(request.headers.get("range"))
@@ -301,7 +370,7 @@ def local_cdn(request: Request, tenant: str, sha256: str, Expires: int = 0, Sign
         if error.response.get("Error", {}).get("Code") == "InvalidRange":
             return Response(status_code=416, headers={"Accept-Ranges": "bytes", **CORS})
         raise
-    headers = {"Cache-Control": "private, max-age=900", "Accept-Ranges": "bytes",
+    headers = {"Cache-Control": obj.get("CacheControl") or "private, max-age=900", "Accept-Ranges": "bytes",
                "Content-Length": str(obj["ContentLength"]), **CORS}
     if wanted and obj.get("ContentRange"):
         return StreamingResponse(obj["Body"].iter_chunks(), status_code=206, media_type=obj.get("ContentType"),
