@@ -44,13 +44,15 @@ and alarms (pull request 18). The simulated CollectionSpace and the fake ETL, as
 | `./serena aws cspace-secret <museum>` | Sets the museum's read-only CollectionSpace service account. It asks for the user name and password and passes them straight to Secrets Manager. Not with the simulator, whose account deploy sets. |
 | `./serena aws etl-token <museum> [--show]` | Makes a new random ETL token. The old one becomes "previous" and keeps working until the next rotation. Shows the new token once, for the ETL's token file (Jira CSW-1027). Where the museum's ETL server reads its token with its own role (`ETL_READER_ROLE_ARNS`), the token isn't shown unless `--show`. |
 | `./serena aws portal-key <museum>` | For a museum with signed access (Cinefiles): makes a new signing key for its signed links, keeping the old one as "previous". Shows the key and its ID once, for the portal (Glimmer). |
+| `./serena aws staff-key <museum> <portal>` | For a portal named in `STAFF_PORTALS`: makes a new key for its staff links (MON-129), keeping the old one as "previous". Shows the key and its ID once, for the portal. A portal's first key turns internal images on for its signed-in staff, so it asks for the museum's name first. See "Internal images for signed-in staff". |
+| `./serena aws staff-link <path>` | With the simulator only: prints a staff link to `/<museum>/staffimages/blobs/...`, good for a minute, to try internal images by hand. |
 | `./serena aws cdn-key` | Makes a new CloudFront signing key for the museums' files (D200): the private key goes straight to Secrets Manager, CloudFront is told to trust the new public key (Terraform shows a small plan), then the app signs with it within 5 minutes. The key before it stays trusted until the next rotation. Nothing is shown. The first deploy makes the first key. |
 | `./serena aws confirm-alerts` | Confirms the alert email's subscription (D201): paste the link from AWS's "Subscription Confirmation" email. Don't click the link: confirmed here, unsubscribing needs an AWS sign-in. |
 | `./serena aws destroy` | Deletes everything in AWS for the environment, data included. It asks for the environment's name first. |
 | `./serena aws init` | Points Terraform at the environment's state, to run `terraform` commands yourself. |
 | `./serena aws rehearsal-vpc [destroy]` | For a stage 2 rehearsal in your own account only (`REHEARSAL=true`): makes, as the account's administrator, what Ops provides for stage 2 (a VPC and a deployer role with only the stage 2 policy), and a stand-in for an ETL server's role, or deletes them once the environment is destroyed. See "Rehearsing stage 2 in your own account". |
 | `./serena aws pipeline [destroy]` | As the account's administrator (`ADMIN_PROFILE`), for an environment on the shared root with `SETTINGS=ssm`: makes (or deletes) its deploy pipeline, `terraform/pipeline`. Checks its GitHub environments first, asks for the account's number where there is real data, shows Terraform's plan and asks, then offers to set the GitHub environments' secrets with `gh`. See "The deploy pipeline". |
-| `./serena aws sim-secrets` | With the simulator, in an environment the pipeline deploys: sets what `deploy` sets itself from a laptop (the simulator's account, random ETL tokens and portal keys), where they aren't set. Nothing is shown. |
+| `./serena aws sim-secrets` | With the simulator, in an environment the pipeline deploys: sets what `deploy` sets itself from a laptop (the simulator's account, random ETL tokens, portal keys and staff keys), where they aren't set. Nothing is shown. |
 | `./serena aws pipeline-plan` / `pipeline-apply` | Only in the pipeline's builds (`pipeline/`): they refuse to run anywhere else. |
 | `./serena aws settings push` / `set` / `pull` / `show` / `migrate` / `delete` | For an environment with `SETTINGS=ssm` (D273), where one SSM parameter, the settings document `/serena-<SERENA_ENV_NAME>/settings/all`, holds the settings: `push` adds the settings SSM doesn't have yet from its files (it shows them and asks); `set SETTING [VALUE]` changes one (no value removes it) in SSM and in the files here, after asking; `pull` brings the files here up to date with SSM; `show` lists them, marking any the files here disagree with; `migrate` moves an environment from one parameter per setting into the document; `delete`, once the environment is destroyed, deletes them (it asks for the environment's name). `push`, `set`, `migrate` and `delete` ask even with `SERENA_AWS_YES=1`. See [Settings in SSM Parameter Store](#settings-in-ssm-parameter-store). |
 
@@ -276,6 +278,27 @@ next deploy would fail until the setting is removed.
 Proven in the same account on personal-stage2 (`docs/testing-checklist.md`, section 57), with a stand-in role that has
 no policy of its own; across accounts, on stage 2.
 
+## Internal images for signed-in staff (MON-129)
+
+Off everywhere until both steps below are done for a portal (`docs/design.md`, Internal images for signed-in staff,
+which also lists what must be settled first).
+
+1. **The setting,** then a deploy: `STAFF_PORTALS="pahma=webapps"`, each museum with its portals, separated by commas
+   (`"pahma=webapps,other cinefiles=webapps"`). Where the settings are in SSM, `./serena aws settings set`. The deploy
+   makes an empty secret for each portal, and the museum's CloudFront path for internal files, which is never cached. It
+   changes the distribution, which takes a few minutes.
+2. **The key:** `./serena aws staff-key pahma webapps`. Give the key ID and key to whoever runs the portal, with a
+   one-time secret link. No deploy is needed: Serena accepts the key within 5 minutes.
+
+`status` shows each portal's key under its museum. To rotate, run `staff-key` again; the old key works until the next
+rotation. **To turn a portal off, run `staff-key` twice** and give nobody the new keys: within 5 minutes none of its
+links work. Then take it out of `STAFF_PORTALS` and deploy, which deletes its secret. Where data is protected, AWS keeps
+a deleted secret for 30 days, and a deploy that names the same portal again fails until then unless the secret is
+restored (`aws secretsmanager restore-secret`) and imported into Terraform's state. The files already stored stay in the
+bucket, where neither the app nor CloudFront can read them.
+
+With the simulator, the deploy sets the keys itself, and `./serena aws staff-link` makes a link to try.
+
 ## The simulated CollectionSpace and the fake ETL (D189)
 
 - **The simulator** runs as its own service, reachable only by the app, the worker and the fake ETL, at
@@ -482,7 +505,7 @@ account, and Terraform runs only there, so its plans and logs never reach the pu
    started the run approves, and the apply job starts the apply build (`./serena aws pipeline-apply`), which applies
    exactly those plans. A run with no changes ends after the plan.
 5. **What stays an admin's** (the build can't read or set a secret's value, D274, DP12): `./serena aws sim-secrets`
-   after the first deploy with the simulator; `cspace-secret`, `etl-token` and `portal-key`; and the CloudFront signing
+   after the first deploy with the simulator; `cspace-secret`, `etl-token`, `portal-key` and `staff-key`; and the CloudFront signing
    key: `./serena aws cdn-key` makes it and stops, the next pipeline run has CloudFront trust it, and `cdn-key` again
    has the app sign with it. Until then the app answers files with the unavailable image.
 

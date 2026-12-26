@@ -24,6 +24,8 @@ output "test" {
     default_origin = aws_cloudfront_distribution.main.default_cache_behavior[0].target_origin_id
     behavior_paths = [for b in aws_cloudfront_distribution.main.ordered_cache_behavior : b.path_pattern]
     signed_paths   = [for b in aws_cloudfront_distribution.main.ordered_cache_behavior : b.path_pattern if try(length(b.trusted_key_groups), 0) > 0]
+    uncached_paths = [for b in aws_cloudfront_distribution.main.ordered_cache_behavior : b.path_pattern if b.cache_policy_id == local.cloudfront_policy.caching_disabled]
+    internal_cache = [for p in aws_cloudfront_response_headers_policy.internal : one(p.custom_headers_config[0].items).value]
     static_files   = keys(aws_s3_object.static)
     static_cache   = distinct([for o in aws_s3_object.static : o.cache_control])
     cors_origins = {

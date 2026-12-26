@@ -11,9 +11,12 @@
 #   audit log        read and add                                read, add and delete (removing ended entries)
 #   admin sessions   read and write                              -
 #   S3 objects/      read and put (fetched files)                -
+#   S3 internal/     read and put (internal images, only     -
+#     objects/       for museums in STAFF_PORTALS)
 #   S3 servable-list put (uploads)                               read and put
 #   secrets          its own: CollectionSpace accounts, ETL      -
-#                    tokens, portal signing keys, CloudFront key
+#                    tokens, portal signing keys, staff keys,
+#                    CloudFront key
 #   logs             Logs Insights on its own log group (D110)   -
 #   alert topic      -                                           publish (D201)
 #
@@ -71,10 +74,11 @@ locals {
   # A table and its indexes.
   table_arns = { for t, table in aws_dynamodb_table.main : t => [table.arn, "${table.arn}/index/*"] }
 
-  bucket_arns       = [for b in aws_s3_bucket.museum : b.arn]
-  object_arns       = [for b in aws_s3_bucket.museum : "${b.arn}/objects/*"]
-  servable_list_arn = [for b in aws_s3_bucket.museum : "${b.arn}/servable-list/*"]
-  placeholder_arns  = [for b in aws_s3_bucket.museum : "${b.arn}/placeholder/*"]
+  bucket_arns          = [for b in aws_s3_bucket.museum : b.arn]
+  object_arns          = [for b in aws_s3_bucket.museum : "${b.arn}/objects/*"]
+  internal_object_arns = [for m in keys(var.staff_portals) : "${aws_s3_bucket.museum[m].arn}/internal/objects/*"]
+  servable_list_arn    = [for b in aws_s3_bucket.museum : "${b.arn}/servable-list/*"]
+  placeholder_arns     = [for b in aws_s3_bucket.museum : "${b.arn}/placeholder/*"]
 }
 
 data "aws_iam_policy_document" "web" {
@@ -117,6 +121,17 @@ data "aws_iam_policy_document" "web" {
     resources = local.object_arns
   }
 
+  # Internal images, for museums whose portals may have a staff key (MON-129).
+  dynamic "statement" {
+    for_each = length(local.internal_object_arns) > 0 ? [1] : []
+
+    content {
+      sid       = "InternalFiles"
+      actions   = ["s3:GetObject", "s3:PutObject", "s3:AbortMultipartUpload"]
+      resources = local.internal_object_arns
+    }
+  }
+
   # Serena's copy of an image an admin uploaded for a museum's placeholder (D332), which every size is made from.
   statement {
     sid       = "UploadedPlaceholders"
@@ -136,7 +151,8 @@ data "aws_iam_policy_document" "web" {
     sid     = "OwnSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = concat([for s in aws_secretsmanager_secret.cspace : s.arn], [for s in aws_secretsmanager_secret.etl_tokens : s.arn],
-    [for s in aws_secretsmanager_secret.portal_key : s.arn], [aws_secretsmanager_secret.cdn_key.arn])
+      [for s in aws_secretsmanager_secret.portal_key : s.arn], [for s in aws_secretsmanager_secret.staff_key : s.arn],
+    [aws_secretsmanager_secret.cdn_key.arn])
   }
 
   statement {

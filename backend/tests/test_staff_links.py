@@ -8,11 +8,14 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import boto3
 import pytest
+from botocore.exceptions import ClientError
 from conftest import TENANTS, add_blob, recall
 from fakecspace.app import USERS, stores
 from fakecspace.app import app as fake_app
 from fastapi.testclient import TestClient
+from moto import mock_aws
 
 from serena import cache_index, fetch, signed_links
 from serena.app import create_app
@@ -151,6 +154,23 @@ def test_a_secret_that_cant_be_read_stops_only_its_own_portal(caplog: pytest.Log
     with pytest.raises(SigningKeysUnavailable):
         check(link(NOW + 60), staff_keys(RuntimeError(), RuntimeError()))
     assert GLIMMER_KEY not in caplog.text
+
+
+@mock_aws
+def test_a_secret_with_no_key_yet_is_not_set_up() -> None:
+    """A deploy makes the secret empty; ./serena aws staff-key puts the first key in it."""
+    boto = boto3.client("secretsmanager", region_name="us-west-2")
+    boto.create_secret(Name="empty")
+    with pytest.raises(ClientError) as raised:
+        boto.get_secret_value(SecretId="empty")
+    empty = raised.value
+    denied = ClientError({"Error": {"Code": "AccessDeniedException"}}, "GetSecretValue")
+    assert check(link(NOW + 60), staff_keys(empty, empty)).reason == Reason.SIGNING_NOT_SET_UP
+    assert check(link(NOW + 60), staff_keys(glimmer=empty)).reason is None
+    glimmers = link(NOW + 60, kid=GLIMMER_KID, key=GLIMMER_KEY)
+    assert check(glimmers, staff_keys(glimmer=empty)).reason == Reason.SIGNATURE_INVALID
+    with pytest.raises(SigningKeysUnavailable):
+        check(link(NOW + 60), staff_keys(empty, denied))
 
 
 @pytest.mark.parametrize("ids", [

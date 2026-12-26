@@ -45,6 +45,13 @@ def signature(key: str, tenant: str, path: str, exp: str, uid: str) -> str:
     return signed_links.encoded(hmac.new(key.encode(), signed_string(tenant, path, exp, uid), hashlib.sha256))
 
 
+def _no_key_yet(error: SigningKeysUnavailable) -> bool:
+    """Whether the secret is there without a value, as a deploy makes it: ./serena aws staff-key sets the first one. A
+    missing secret has the same code, but only an empty one's message names the staging label it has no value for."""
+    answer = getattr(error.__cause__, "response", {}).get("Error", {})
+    return answer.get("Code") == "ResourceNotFoundException" and "staging label" in answer.get("Message", "")
+
+
 class StaffKeys:
     def __init__(self, secrets: SecretCache, secret_ids: Mapping[str, Mapping[str, str]]):
         self.secrets = secrets
@@ -60,8 +67,8 @@ class StaffKeys:
         for portal, secret_id in sorted(self.secret_ids.get(tenant, {}).items()):
             try:
                 keys = signed_links.read_keys(self.secrets, secret_id, {"museum": tenant, "portal": portal})
-            except SigningKeysUnavailable:  # already logged
-                unread = True
+            except SigningKeysUnavailable as error:  # already logged
+                unread = unread or not _no_key_yet(error)
                 continue
             for kid, key in keys.items():
                 if kid in found:

@@ -10,12 +10,15 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from serena import tables
 from serena.config import Settings
+from serena.staff_links import StaffKeys, verify
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
 
@@ -1123,3 +1126,122 @@ def test_waf_descriptions_are_ones_waf_accepts() -> None:
         for block in blocks:
             for description in re.findall(r'^  description\s*=\s*"([^"]*)"', block, re.MULTILINE):
                 assert allowed.match(description), f"{tf.name}: {description!r}"
+
+
+# ---- staff keys (MON-129) --------------------------------------------------------------------------------------------
+STAFF_FUNCTIONS = ("die", "museum_names", "server_of", "read_staff_portals", "portals_of", "staff_portals_var",
+                   "cidr_list", "secret_id", "secret_versions", "put_secret", "need_secret", "rotate", "new_token",
+                   "staff_key", "staff_link", "settings_home")
+# A stand-in for Secrets Manager, one file a secret (empty: made by a deploy, with no value yet).
+STAFF_FAKES = """set -euo pipefail
+ENV=t NAME=serena-t SETTINGS=files LOCAL=t.local.conf SIMULATED_CSPACE="${SIMULATED_CSPACE:-false}"
+MUSEUMS="pahma=https://p.test cinefiles=https://c.test"
+app_url() { echo https://serena.test; }
+aws_() {
+  local file="$SECRETS/$(printf '%s' "$4" | tr / _)"
+  case "$2" in
+    describe-secret) [ -f "$file" ] || return 1; if [ -s "$file" ]; then echo 1; else echo 0; fi ;;
+    get-secret-value) [ -s "$file" ] || return 1; cat "$file" ;;
+    put-secret-value) cat > "$file.new"; mv "$file.new" "$file" ;;
+    *) echo "unexpected: $*" >&2; return 9 ;;
+  esac
+}
+"""
+STAFF_FILE = "serena-t_pahma_staff-key-webapps"
+
+
+def run_staff(tmp_path: Path, body: str, answers: str = "", portals: str = "pahma=webapps",
+              **env: str) -> subprocess.CompletedProcess[str]:
+    aws_sh = (DEPLOY / "aws.sh").read_text()
+    script = "\n".join([STAFF_FAKES, *(shell_function(aws_sh, name) for name in STAFF_FUNCTIONS),
+                        "read_staff_portals", body])
+    return subprocess.run(["bash", "-c", script], input=answers, capture_output=True, text=True,  # noqa: S603, S607
+                          env={"PATH": os.environ["PATH"], "SECRETS": str(tmp_path), "STAFF_PORTALS": portals, **env})
+
+
+@pytest.mark.parametrize(("portals", "expected"), [
+    ("", "{}"),
+    ("pahma=webapps", '{"pahma"=["webapps"]}'),
+    ("pahma=webapps,other cinefiles=webapps", '{"pahma"=["webapps","other"],"cinefiles"=["webapps"]}'),
+])
+def test_staff_portals_reach_terraform_as_a_map(tmp_path: Path, portals: str, expected: str) -> None:
+    result = run_staff(tmp_path, "staff_portals_var", portals=portals)
+    assert (result.returncode, result.stdout) == (0, expected), result.stderr
+
+
+@pytest.mark.parametrize(("portals", "message"), [
+    ("pahma", "isn't museum=portal"),
+    ("pahma=", "isn't museum=portal"),
+    ("bampfa=webapps", "doesn't serve"),
+    ("pahma=Web_Apps", "isn't a portal's name"),
+    ("pahma=webapps,webapps", "twice"),
+])
+def test_staff_portals_are_checked(tmp_path: Path, portals: str, message: str) -> None:
+    result = run_staff(tmp_path, "staff_portals_var", portals=portals)
+    assert result.returncode == 1 and message in result.stderr
+
+
+def test_a_portals_first_staff_key_asks_first(tmp_path: Path) -> None:
+    """It turns internal images on for the museum's staff, so nothing is made unless the museum's name is typed."""
+    secret = tmp_path / STAFF_FILE
+    secret.touch()
+    stopped = run_staff(tmp_path, "staff_key pahma webapps", answers="yes\n")
+    assert stopped.returncode == 1 and "nothing was changed" in stopped.stderr and secret.read_text() == ""
+    made = run_staff(tmp_path, "staff_key pahma webapps", answers="pahma\n")
+    first = json.loads(secret.read_text())
+    assert made.returncode == 0 and first["previous"] is None
+    assert first["current"]["key"] in made.stdout and first["current"]["kid"].startswith("pahma-webapps-")
+    rotated = run_staff(tmp_path, "staff_key pahma webapps")  # a rotation doesn't ask
+    second = json.loads(secret.read_text())
+    assert rotated.returncode == 0 and second["previous"] == first["current"]
+    assert second["current"]["key"] != first["current"]["key"] and first["current"]["key"] not in rotated.stdout
+
+
+def test_a_staff_key_only_for_a_portal_in_the_settings_and_deployed(tmp_path: Path) -> None:
+    for args, message in (("pahma other", "STAFF_PORTALS"), ("cinefiles webapps", "STAFF_PORTALS"),
+                          ("pahma webapps", "./serena aws deploy creates it")):
+        result = run_staff(tmp_path, f"staff_key {args}", answers="pahma\n")
+        assert result.returncode == 1 and message in result.stderr
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_staff_link_from_aws_sh_is_one_serena_accepts(tmp_path: Path) -> None:
+    (tmp_path / STAFF_FILE).touch()
+    path = "blobs/0a1b2c3d-1111-2222-3333-444455556666/derivatives/Medium/content"
+    body = f"staff_key pahma webapps quiet; staff_link /pahma/staffimages/{path}"
+    result = run_staff(tmp_path, body, SIMULATED_CSPACE="true")
+    assert result.returncode == 0, result.stderr
+    address = urlparse(result.stdout.strip())
+    assert f"{address.scheme}://{address.netloc}{address.path}" == f"https://serena.test/pahma/staffimages/{path}"
+    key = json.loads((tmp_path / STAFF_FILE).read_text())["current"]
+
+    class Keys(StaffKeys):
+        def __init__(self) -> None:
+            pass
+
+        def keys(self, tenant: str) -> tuple[dict[str, tuple[str, str]], bool]:
+            return {key["kid"]: ("webapps", key["key"])}, False
+
+    verdict = verify(Keys(), "pahma", path, parse_qs(address.query), int(time.time()))
+    assert (verdict.reason, verdict.portal) == (None, "webapps")
+
+
+def test_no_staff_link_where_collectionspace_is_real(tmp_path: Path) -> None:
+    result = run_staff(tmp_path, "staff_link /pahma/staffimages/blobs/x/content")
+    assert result.returncode == 1 and "only a portal makes staff links" in result.stderr
+
+
+@pytest.mark.parametrize("source", ["shared/cloudfront.tf", "personal/allowlist.js.tftpl"])
+def test_cloudfront_finds_only_a_museums_files(source: str) -> None:
+    """The function that turns a file's address into its key in the bucket. Anything else is left as it is, and no key
+    in the bucket starts with a museum's name."""
+    found = re.search(r"var FILE = /(.+)/;", (DEPLOY / "terraform" / source).read_text())
+    assert found
+    file = re.compile(re.sub(r"\$\{.*?\}(?=\))", "cinefiles|pahma", found.group(1)))
+    sha = "0a" * 32
+    for key in (f"/objects/{sha}", f"/internal/objects/{sha}"):
+        match = file.match(f"/pahma{key}")
+        assert match and match.group(2) == key
+    for uri in (f"/bampfa/objects/{sha}", f"/pahma/objects/../internal/objects/{sha}", f"/pahma/internal/{sha}",
+                f"/pahma/internal/objects/{sha}/x", f"/pahma/objects/internal/objects/{sha}", "/pahma/servable-list/x"):
+        assert file.match(uri) is None, uri

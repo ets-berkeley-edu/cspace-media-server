@@ -41,7 +41,8 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
-  # Each museum's bucket (D195, D196): only its objects/ are reachable, with a signed URL.
+  # Each museum's bucket (D195, D196): only its objects/ (and, for staff, internal/objects/) are
+  # reachable, with a signed URL.
   dynamic "origin" {
     for_each = toset(local.museums)
 
@@ -111,6 +112,28 @@ resource "aws_cloudfront_distribution" "main" {
       compress                   = false
       cache_policy_id            = local.cloudfront_policy.caching_optimized
       response_headers_policy_id = aws_cloudfront_response_headers_policy.files.id
+      trusted_key_groups         = [aws_cloudfront_key_group.cdn[0].id]
+
+      function_association {
+        event_type   = "viewer-request"
+        function_arn = var.viewer_request_function_arn
+      }
+    }
+  }
+
+  # Internal files, for signed-in staff (MON-129): a valid signed URL too, but never kept at the edge.
+  dynamic "ordered_cache_behavior" {
+    for_each = local.delivery ? sort(var.staff_museums) : []
+
+    content {
+      path_pattern               = "/${ordered_cache_behavior.value}/internal/objects/*"
+      target_origin_id           = "museum-${ordered_cache_behavior.value}"
+      viewer_protocol_policy     = "redirect-to-https"
+      allowed_methods            = ["GET", "HEAD"]
+      cached_methods             = ["GET", "HEAD"]
+      compress                   = false
+      cache_policy_id            = local.cloudfront_policy.caching_disabled
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.internal[0].id
       trusted_key_groups         = [aws_cloudfront_key_group.cdn[0].id]
 
       function_association {

@@ -24,6 +24,8 @@ module "core" {
   worker_cpu          = var.worker_cpu
   worker_memory       = var.worker_memory
 
+  staff_portals = var.staff_portals
+
   # Tasks in the public subnets with public addresses, no NAT gateway (D187). Taken from the route table associations,
   # so the services start only once the subnets have their route out, and from the listener, so the app's service is
   # created after it.
@@ -49,6 +51,7 @@ module "files" {
   account_id     = local.account_id
   bucket_domains = module.core.bucket_domains
   cdn_keys       = var.cdn_keys
+  staff_museums  = keys(var.staff_portals)
 
   # Here the distribution is the app's front door too (D183), with the address rules on every path (D185).
   viewer_request_function_arn = aws_cloudfront_function.allowlist.arn

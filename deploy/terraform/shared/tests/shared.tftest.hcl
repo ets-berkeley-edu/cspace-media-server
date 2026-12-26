@@ -354,3 +354,85 @@ run "a_subnet_outside_the_vpc" {
 
   expect_failures = [data.aws_subnet.lb]
 }
+
+run "staff_portals" {
+  command = plan
+
+  variables {
+    tenants = {
+      pahma     = "https://pahma.qa.collectionspace.org"
+      cinefiles = "https://cinefiles.qa.collectionspace.org"
+    }
+    staff_portals = { pahma = ["webapps", "other"] }
+  }
+
+  override_resource {
+    target          = module.core.aws_s3_bucket.museum["pahma"]
+    override_during = plan
+    values = {
+      arn = "arn:aws:s3:::pahma-files"
+    }
+  }
+
+  override_resource {
+    target          = module.core.aws_s3_bucket.museum["cinefiles"]
+    override_during = plan
+    values = {
+      arn = "arn:aws:s3:::cinefiles-files"
+    }
+  }
+
+  assert {
+    condition     = module.core.test.staff_keys == { "pahma/webapps" = "serena-qa/pahma/staff-key-webapps", "pahma/other" = "serena-qa/pahma/staff-key-other" }
+    error_message = "One secret for each portal in STAFF_PORTALS (MON-129)."
+  }
+
+  assert {
+    condition     = jsondecode(module.core.test.staff_key_setting) == { pahma = { webapps = "serena-qa/pahma/staff-key-webapps", other = "serena-qa/pahma/staff-key-other" } }
+    error_message = "The app is told each portal's secret, by museum and portal."
+  }
+
+  assert {
+    condition     = sort(module.files.test.signed_paths) == tolist(["/cinefiles/objects/*", "/pahma/internal/objects/*", "/pahma/objects/*"]) && module.files.test.uncached_paths == ["/pahma/internal/objects/*"] && module.files.test.internal_cache == ["private, no-store"]
+    error_message = "Only that museum's internal files get a path: a signed URL only, never cached at the edge or in the browser."
+  }
+
+  assert {
+    condition     = module.core.test.cloudfront_reads == { pahma = ["arn:aws:s3:::pahma-files/objects/*", "arn:aws:s3:::pahma-files/internal/objects/*"], cinefiles = ["arn:aws:s3:::cinefiles-files/objects/*"] }
+    error_message = "CloudFront reads internal files only from that museum's bucket."
+  }
+
+  assert {
+    condition     = length(module.core.test.web_internal_files) == 1 && module.core.test.web_internal_files[0].resources == toset(["arn:aws:s3:::pahma-files/internal/objects/*"]) && !contains(module.core.test.web_internal_files[0].actions, "s3:DeleteObject")
+    error_message = "The app stores internal files only in that museum's bucket, and can't delete them."
+  }
+}
+
+run "no_staff_portals" {
+  command = plan
+
+  assert {
+    condition     = length(module.core.test.staff_keys) == 0 && module.core.test.staff_key_setting == "{}" && length(module.core.test.web_internal_files) == 0 && length(module.files.test.uncached_paths) == 0 && length(module.files.test.internal_cache) == 0
+    error_message = "Without STAFF_PORTALS there's no staff key, no path and no permission for internal files."
+  }
+}
+
+run "a_staff_portal_for_a_museum_not_served" {
+  command = plan
+
+  variables {
+    staff_portals = { cinefiles = ["webapps"] }
+  }
+
+  expect_failures = [var.staff_portals]
+}
+
+run "a_staff_portal_serena_refuses" {
+  command = plan
+
+  variables {
+    staff_portals = { pahma = ["Web_Apps"] }
+  }
+
+  expect_failures = [var.staff_portals]
+}

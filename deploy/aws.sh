@@ -38,6 +38,11 @@
 #                              with its own role (ETL_READER_ROLE_ARNS), it isn't shown unless --show
 #   ./serena aws portal-key MUSEUM      make a new signing key for a museum's signed links (the old one keeps working
 #                              until the next); shows it once, for the portal
+#   ./serena aws staff-key MUSEUM PORTAL   make a new key for a portal (one in STAFF_PORTALS) to sign staff links with
+#                              (the old one keeps working until the next); shows it once, for the portal. A portal's
+#                              first key turns internal images on for its signed-in staff, so it asks first
+#   ./serena aws staff-link PATH   with the simulator only: a staff link to PATH (/<museum>/staffimages/blobs/...),
+#                              good for a minute, to try internal images by hand
 #   ./serena aws cdn-key       make a new CloudFront signing key for the museums' files (the first deploy makes the
 #                              first one); the old one stays trusted until the next. Nothing is shown
 #   ./serena aws confirm-alerts   confirm the alert email's subscription (paste the link from AWS's email; don't click
@@ -80,12 +85,14 @@
 # ("pahma=https://... cinefiles=https://..."). On the shared root, ETL_READER_ROLE_ARNS names the IAM role with which a
 # museum's ETL server reads its token itself, in this account or another ("pahma=arn:aws:iam::...:role/... ..."; D275,
 # DP15): the deploy lets that role read that museum's token secret, and nothing else.
+# STAFF_PORTALS names the portals that may ask for a museum's internal images for signed-in staff, and so may have a
+# staff key ("pahma=webapps", or "pahma=webapps,other cinefiles=webapps"; MON-129). Empty: none.
 # With SIMULATED_CSPACE=true the environment runs the simulated CollectionSpace instead, for the museums in
 # SIMULATED_MUSEUMS, and ./serena aws etl runs the fake ETL; deploy then sets every secret itself (the simulator's
 # account, random ETL tokens and portal keys). Never with data that matters.
 # Sign in first with aws sso login: for a profile that takes a role from another (source_profile, as in UC Berkeley's
 # account), through that profile's SSO session (sign_in_hint names it). Nothing here handles a password, token or key
-# except cspace-secret, etl-token, portal-key and cdn-key, which pass them straight to AWS Secrets Manager.
+# except cspace-secret, etl-token, portal-key, staff-key and cdn-key, which pass them straight to AWS Secrets Manager.
 # ALERT_EMAIL (in NAME.local.conf, never committed) is where alerts and alarms are emailed (D201).
 # Terraform (deploy/terraform) creates everything; its state is in an S3 bucket in the same account, which the first
 # deploy creates. SERENA_AWS_YES=1 skips Terraform's "yes" prompt. Works with the macOS bash (3.2) and needs python3.
@@ -123,7 +130,7 @@ load_env() {
   CSPACE_TENANTS="" OPEN_IMAGES="" WAF="" PROTECT_DATA="" WEB_COUNT="" ALERT_EMAIL=""
   TERRAFORM_ROOT="" APACHE_CIDRS="" VPC_ID="" APP_SUBNET_IDS="" LB_SUBNET_IDS="" CREATE_GATEWAY_ENDPOINTS="" DOMAIN_NAME=""
   CERTIFICATE_ARN="" REHEARSAL="" ADMIN_PROFILE="" SETTINGS="" REAL_DATA_ACCOUNT="" ETL_READER_ROLE_ARNS="" ALLOW_SELF_REVIEW=""
-  PREPRODUCTION="" WAF_ALLOW_IP_SETS="" WAF_HOST_SUFFIX="" CSPACE_ERRORS_ALARM=""
+  PREPRODUCTION="" WAF_ALLOW_IP_SETS="" WAF_HOST_SUFFIX="" CSPACE_ERRORS_ALARM="" STAFF_PORTALS=""
   # shellcheck disable=SC1090
   . "$CONF"
   # shellcheck disable=SC1090
@@ -199,6 +206,7 @@ load_env() {
   fi
   [ -n "$ENV_LABEL" ] || ENV_LABEL="AWS · $ENV"
   read_etl_readers
+  read_staff_portals
   case "${WEB_COUNT:=1}" in [1-9]|[1-9][0-9]) ;; *) die "WEB_COUNT must be a number of web tasks, such as 2 ($CONF, $LOCAL)." ;; esac
   command -v python3 >/dev/null || die "python3 isn't installed (it comes with the Xcode command line tools on a Mac)."
   export AWS_PAGER="" AWS_REGION
@@ -341,6 +349,39 @@ read_etl_readers() {
   done
 }
 
+# STAFF_KEYS is "museum/portal museum/portal": the portals that may have a staff key (MON-129).
+read_staff_portals() {
+  local entry museum portal portals seen=" "
+  STAFF_KEYS=""
+  for entry in $STAFF_PORTALS; do
+    museum="${entry%%=*}" portals="${entry#*=}"
+    [ "$museum" != "$entry" ] && [ -n "$portals" ] || die "STAFF_PORTALS: '$entry' isn't museum=portal or museum=portal,portal."
+    server_of "$museum" >/dev/null ||
+      die "STAFF_PORTALS names $museum, which '$ENV' doesn't serve. Its museums: $(museum_names | tr '\n' ' ')"
+    for portal in $(printf '%s' "$portals" | tr ',' ' '); do
+      [[ "$portal" =~ ^[a-z][a-z0-9-]{0,31}$ ]] ||
+        die "STAFF_PORTALS: '$portal' isn't a portal's name (lowercase letters, digits and hyphens, at most 32)."
+      case "$seen" in *" $museum/$portal "*) die "STAFF_PORTALS lists $museum's $portal twice." ;; esac
+      seen="$seen$museum/$portal "
+      STAFF_KEYS="${STAFF_KEYS:+$STAFF_KEYS }$museum/$portal"
+    done
+  done
+}
+
+portals_of() {  # portals_of MUSEUM: its portals that may have a staff key, one per line
+  local entry
+  for entry in $STAFF_KEYS; do [ "${entry%%/*}" != "$1" ] || echo "${entry#*/}"; done
+}
+
+staff_portals_var() {  # STAFF_KEYS as a Terraform map: {"pahma"=["webapps"]}
+  local museum out=""
+  for museum in $(museum_names); do
+    [ -z "$(portals_of "$museum")" ] ||
+      out="${out:+$out,}\"$museum\"=$(cidr_list "$(portals_of "$museum" | paste -sd, -)")"
+  done
+  printf '{%s}' "$out"
+}
+
 tenants_var() {  # MUSEUMS as a Terraform map: {"pahma"="https://..."}
   local entry out=""
   for entry in $MUSEUMS; do out="${out:+$out,}\"${entry%%=*}\"=\"${entry#*=}\""; done
@@ -395,7 +436,7 @@ remove_local() {  # remove_local KEY: remove one setting from the environment's 
 # (before the document) is read as before; settings migrate moves it.
 SSM_SETTINGS="ACCOUNT_ID ALLOWED_CIDRS ETL_CIDRS ADMIN_CIDRS SIMULATED_CSPACE SIMULATED_MUSEUMS ENV_LABEL CSPACE_TENANTS
   OPEN_IMAGES WAF PROTECT_DATA WEB_COUNT ALERT_EMAIL TERRAFORM_ROOT APACHE_CIDRS VPC_ID APP_SUBNET_IDS LB_SUBNET_IDS
-  CREATE_GATEWAY_ENDPOINTS DOMAIN_NAME CERTIFICATE_ARN REHEARSAL ETL_READER_ROLE_ARNS"
+  CREATE_GATEWAY_ENDPOINTS DOMAIN_NAME CERTIFICATE_ARN REHEARSAL ETL_READER_ROLE_ARNS STAFF_PORTALS"
 # Always from the files: what says how to reach the account, and SETTINGS itself.
 FILE_SETTINGS="AWS_PROFILE AWS_REGION SERENA_ENV_NAME ADMIN_PROFILE SETTINGS ALLOW_SELF_REVIEW PREPRODUCTION
   WAF_ALLOW_IP_SETS WAF_HOST_SUFFIX CSPACE_ERRORS_ALARM"
@@ -963,6 +1004,7 @@ app_vars() {
     -var "tenants=$(tenants_var)" -var "env_label=$ENV_LABEL" -var "protect_data=$PROTECT_DATA"
     -var "simulated_cspace=$SIMULATED_CSPACE" -var "devtools_image_uri=${3:-}" -var "web_count=$WEB_COUNT"
     -var "cdn_keys=$(cdn_keys_exist)" -var "alert_email=$ALERT_EMAIL" -var "cspace_errors_alarm=$CSPACE_ERRORS_ALARM"
+    -var "staff_portals=$(staff_portals_var)"
   )
   if [ "$ROOT" = shared ]; then
     TF_VARS+=(
@@ -1152,7 +1194,7 @@ or deploy the new server as another environment: a different SERENA_ENV_NAME in 
 }
 
 # ---- secrets (secrets.tf; the formats are in backend/serena/config.py) -----------------------------------------------
-secret_id() {  # secret_id cspace|etl-tokens|portal-signing-key MUSEUM
+secret_id() {  # secret_id cspace|etl-tokens|portal-signing-key|staff-key-PORTAL MUSEUM
   echo "$NAME/$2/$1"
 }
 
@@ -1243,6 +1285,56 @@ portal_key() {  # portal_key MUSEUM [quiet]
   echo "Links signed with the previous key keep working until the next ./serena aws portal-key $1."
 }
 
+# A portal's key for staff links (design: Internal images for signed-in staff; MON-129), in portal_key's form.
+staff_key() {  # staff_key MUSEUM PORTAL [quiet]
+  local id key kid ok
+  case " $STAFF_KEYS " in *" $1/$2 "*) ;; *)
+    die "$1 has no portal '$2' in STAFF_PORTALS ($(settings_home)). Its portals there: $(portals_of "$1" | paste -sd' ' - | grep . || echo none)" ;;
+  esac
+  id="$(secret_id "staff-key-$2" "$1")"
+  need_secret "$id"
+  if [ "${3:-}" != quiet ] && [ "$(secret_versions "$id")" = 0 ]; then
+    echo "This is $2's first staff key for $1 in '$ENV'. Once $2 signs links with it, everyone it signs in as staff can"
+    echo "see every internal image of $1: those that aren't public, are restricted or were recalled."
+    read -r -p "Type the museum's name ($1) to go ahead: " ok || ok=""
+    [ "$ok" = "$1" ] || die "Stopped; nothing was changed."
+  fi
+  key="$(new_token)" kid="$1-$2-$(date -u +%Y%m%d%H%M%S)"
+  printf '{"kid":"%s","key":"%s"}' "$kid" "$key" | rotate "$id"
+  [ "${3:-}" = quiet ] && return 0
+  echo "$2's new key for $1's staff links, stored in $id. Give both to the portal now; they aren't shown again:"
+  echo
+  echo "  key ID: $kid"
+  echo "  key:    $key"
+  echo
+  echo "Serena accepts it within 5 minutes. Links signed with the previous key keep working until the next"
+  echo "./serena aws staff-key $1 $2."
+}
+
+# As devtools/staff_link.py does on the local stack: signed with the museum's first portal's current key, for a
+# synthetic person. With the simulator only, so nobody makes a link to a museum's real internal image here.
+staff_link() {  # staff_link PATH
+  local museum portal id
+  [ "$SIMULATED_CSPACE" = true ] ||
+    die "'$ENV' uses a real CollectionSpace: only a portal makes staff links there."
+  [[ "${1:-}" =~ ^/([a-z]+)/staffimages/blobs/[A-Za-z0-9/-]+$ ]] ||
+    die "./serena aws staff-link /<museum>/staffimages/blobs/<blob CSID>/derivatives/<derivative>/content"
+  museum="${BASH_REMATCH[1]}"
+  portal="$(portals_of "$museum" | sort | head -1)"
+  [ -n "$portal" ] || die "$museum has no portal in STAFF_PORTALS ($(settings_home))."
+  id="$(secret_id "staff-key-$portal" "$museum")"
+  aws_ secretsmanager get-secret-value --secret-id "$id" --query SecretString --output text |
+    MUSEUM="$museum" LINK_PATH="$1" BASE="$(app_url)" python3 -c '
+import base64, hashlib, hmac, json, os, sys, time
+def code(key, text):
+    return base64.urlsafe_b64encode(hmac.new(key.encode(), text.encode(), hashlib.sha256).digest()).decode().rstrip("=")
+key = json.load(sys.stdin)["current"]
+museum, path = os.environ["MUSEUM"], os.environ["LINK_PATH"]
+exp, uid = str(int(time.time()) + 60), code("local-only-synthetic", "synthetic-staff-member")
+sig = code(key["key"], "\n".join(("v2", "staff", museum, path.split("/staffimages/", 1)[1], exp, uid)))
+print("%s%s?exp=%s&uid=%s&kid=%s&sig=%s" % (os.environ["BASE"], path, exp, uid, key["kid"], sig))'
+}
+
 json_string() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }  # printf is a builtin: not in the process list
 
 cspace_secret() {  # cspace_secret MUSEUM
@@ -1265,15 +1357,19 @@ cspace_secret() {  # cspace_secret MUSEUM
 
 # With the simulator, deploy sets each museum's secrets once: the simulator's account (serena/serena, synthetic, in
 # the fakecspace package), a random ETL token (the fake ETL reads it itself) and, for a museum with signed access,
-# a random portal key. Nothing is shown.
+# a random portal key, and for each portal in STAFF_PORTALS a random staff key. Nothing is shown.
 sim_secrets() {
-  local museum
+  local museum entry
   for museum in $(museum_names); do
     [ "$(secret_versions "$(secret_id cspace "$museum")")" != 0 ] ||
       printf '{"username":"serena","password":"serena"}' | put_secret "$(secret_id cspace "$museum")"
     [ "$(secret_versions "$(secret_id etl-tokens "$museum")")" != 0 ] || etl_token "$museum" quiet
     ! signed_museum "$museum" || [ "$(secret_versions "$(secret_id portal-signing-key "$museum")")" != 0 ] ||
       portal_key "$museum" quiet
+  done
+  for entry in $STAFF_KEYS; do
+    [ "$(secret_versions "$(secret_id "staff-key-${entry#*/}" "${entry%%/*}")")" != 0 ] ||
+      staff_key "${entry%%/*}" "${entry#*/}" quiet
   done
 }
 
@@ -1612,7 +1708,7 @@ etl_reader_line() {  # etl_reader_line MUSEUM: the role its ETL server reads its
 
 status() {
   look
-  local url deployed museum services="web worker" redeploy="./serena aws deploy"
+  local url deployed museum portal services="web worker" redeploy="./serena aws deploy"
   echo "Environment: $ENV (account $ACCOUNT_ID, $AWS_REGION); Terraform state in s3://$STATE_BUCKET/serena/$SERENA_ENV_NAME/"
   [ "$SETTINGS" != ssm ] || echo "Settings: SSM, $(settings_where) (./serena aws settings show)"
   if has_pipeline; then
@@ -1667,6 +1763,9 @@ status() {
     [ "$ROOT" != shared ] || etl_reader_line "$museum"
     ! signed_museum "$museum" ||
       secret_line "portal signing key" "$(secret_id portal-signing-key "$museum")" "./serena aws portal-key $museum"
+    for portal in $(portals_of "$museum"); do
+      secret_line "staff key, $portal" "$(secret_id "staff-key-$portal" "$museum")" "no internal images for its staff; ./serena aws staff-key $museum $portal"
+    done
   done
   [ -z "$deployed" ] || [ "$(printf '%s\n' $deployed | sort)" = "$(printf '%s\n' $MUSEUMS | sort)" ] ||
     echo "The settings list other museums or servers: ./serena aws plan shows the change."
@@ -2494,6 +2593,9 @@ case "$CMD" in
              case "${2:-}" in ""|--show) ;; *) die "./serena aws etl-token MUSEUM [--show]" ;; esac
              etl_token "$1" "${2:-}" ;;
   portal-key) load_env; need_museum "${1:-}" portal-key; check_account; portal_key "$1" ;;
+  staff-key) load_env; need_museum "${1:-}" "staff-key"; [ $# -eq 2 ] || die "./serena aws staff-key MUSEUM PORTAL"
+             check_account; staff_key "$1" "$2" ;;
+  staff-link) look; need_deployed; staff_link "${1:-}" ;;
   cdn-key) prepare; tf_init "$ROOT"; need_deployed
            if has_pipeline; then cdn_key_pipeline; else check_museums ask; cdn_key; fi ;;
   confirm-alerts) confirm_alerts ;;
@@ -2512,7 +2614,7 @@ case "$CMD" in
       die "'$ENV' uses a real CollectionSpace: its secrets are set with cspace-secret, etl-token and portal-key."
     check_account; need_terraform; tf_init "$ROOT"; need_deployed
     sim_secrets
-    echo "Done: the simulator's account, and the ETL tokens and portal keys not set yet, are set (nothing is shown)." ;;
+    echo "Done: the simulator's account, and the ETL tokens, portal keys and staff keys not set yet, are set (nothing is shown)." ;;
   help|-h|--help) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0" ;;
   *) die "Unknown command '$CMD'. ./serena aws help lists them." ;;
 esac

@@ -1,6 +1,6 @@
 # Serena's secrets (D191), created empty: Terraform never holds a value, so none is in its state. ./serena aws sets
 # them (deploy/README.md): cspace-secret <museum> asks for the read-only account; etl-token <museum> and portal-key
-# <museum> generate and print a value once. With the simulator, ./serena aws deploy sets every museum's account to the
+# <museum> generate and print a value once, and so does staff-key <museum> <portal>. With the simulator, ./serena aws deploy sets every museum's account to the
 # simulator's synthetic one and makes the ETL tokens and portal keys itself. The CloudFront signing key's private key
 # is made and stored by ./serena aws (cdn-key; the first deploy makes one, D200).
 
@@ -28,6 +28,17 @@ resource "aws_secretsmanager_secret" "portal_key" {
   for_each                = toset(local.signed_museums)
   name                    = "${local.name}/${each.key}/portal-signing-key"
   description             = "Serena: ${each.key}'s portal signing keys {\"current\": {\"kid\", \"key\"}, \"previous\"} (design: Signed links)."
+  kms_key_id              = aws_kms_key.main.arn
+  recovery_window_in_days = var.protect_data ? 30 : 0
+}
+
+# For museums whose portals may ask for internal images for signed-in staff (STAFF_PORTALS; MON-129): one a portal, so
+# that one portal's key can be rotated or withdrawn alone. Serena serves nothing to staff until ./serena aws staff-key
+# puts a key in it.
+resource "aws_secretsmanager_secret" "staff_key" {
+  for_each                = local.staff_keys
+  name                    = "${local.name}/${each.value.museum}/staff-key-${each.value.portal}"
+  description             = "Serena: the keys ${each.value.portal} signs ${each.value.museum}'s staff links with {\"current\": {\"kid\", \"key\"}, \"previous\"} (design: Internal images for signed-in staff)."
   kms_key_id              = aws_kms_key.main.arn
   recovery_window_in_days = var.protect_data ? 30 : 0
 }

@@ -24,4 +24,7 @@ locals {
   # signed link, so which museums get a portal signing key's secret (secrets.tf).
   museum_config  = { for m in local.museums : m => yamldecode(file("${path.module}/../../../../backend/serena/museums/${m}.yaml")) }
   signed_museums = [for m in local.museums : m if length(try(local.museum_config[m].signed_access_kinds, [])) > 0]
+
+  # "pahma/webapps" => {museum, portal}: the portals that may have a staff key (secrets.tf).
+  staff_keys = merge([for m, portals in var.staff_portals : { for p in portals : "${m}/${p}" => { museum = m, portal = p } }]...)
 }

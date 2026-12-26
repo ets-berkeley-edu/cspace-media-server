@@ -409,7 +409,7 @@ on: that takes a staff key, and no museum has one.
 | 1 | The signature, the staff keys and the staff path, which serves only files listed as public and not recalled (step 1 of Finding the file) | Built |
 | 2 | Internal images with a Media record: the search, their own storage and cache index entries, five-minute URLs, the staff share of the concurrency limit; recalled files served as internal | Built |
 | 3 | The daily check, and files with no Media record | Built |
-| 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy, the app's permission to store under `internal/objects/`, and the address rules | Planned |
+| 4 | AWS: the staff keys' secrets and the command that makes and rotates them, the CloudFront path, the bucket policy, the app's permission to store under `internal/objects/`, and the address rules | Built |
 | 5 | The admin app's recall wording and staff mark in Past requests; tests that `fill-cache` and `replay` skip staff requests | Planned |
 | 6 | The viewing record | Planned |
 
@@ -471,6 +471,17 @@ secret can't be read, only links that may need it are refused (`internal_error`)
 **What a refused link gets:** the unavailable image, with version 1's reasons: `restricted` with none of the four
 parameters, `signature_invalid`, `signature_expired`, or `signing_not_set_up` at a museum with no usable staff key. The
 path's shape is checked first (`unknown_path`, `bad_csid`, `derivative_not_served`).
+
+**In AWS, two steps turn it on for a portal.** The setting `STAFF_PORTALS` names each museum's portals
+(`pahma=webapps`); a deploy then makes an empty secret for each, `serena-<env>/<museum>/staff-key-<portal>`, and the
+museum's CloudFront path and permissions. Then `./serena aws staff-key <museum> <portal>` puts in the first key, after
+asking, and Serena starts accepting that portal's links. Until then a link gets `signing_not_set_up`. The same command
+rotates the key; run twice, it retires the old one within five minutes, which is also the quickest way to turn a portal
+off. With `STAFF_PORTALS` empty there is no secret, no path and no permission.
+
+**No address rule for the staff path.** It is open to whoever can reach the public image paths: staff work from
+anywhere, and the signature is what authorizes a request. In a personal environment the allowed addresses apply to it,
+and to internal files, as to everything else.
 
 #### Finding the file
 
@@ -540,9 +551,9 @@ answer the public.
 | Where | What keeps them out |
 | --- | --- |
 | Public addresses | They read only the ETL list. An internal image gets the same unavailable image as a CSID that doesn't exist |
-| Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries of their own, `<tenant>#internal#<blob CSID>#<derivative>`, with what was last checked of the Blob in `<tenant>#internal#<blob CSID>#record`. A public request never reads them. A file that is both public and internal is stored twice, never shared. The bucket policy will let CloudFront read this prefix too (the fourth pull request) |
-| CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off (the fourth pull request) and signed URLs good for five minutes from the request |
-| Browsers | `Cache-Control: private, no-store` on both redirects and on the file, kept with the stored object |
+| Storage | Their own prefix, `internal/objects/<sha256>`, and cache index entries of their own, `<tenant>#internal#<blob CSID>#<derivative>`, with what was last checked of the Blob in `<tenant>#internal#<blob CSID>#record`. A public request never reads them. A file that is both public and internal is stored twice, never shared. CloudFront may read this prefix, and the app write it, only in the bucket of a museum named in `STAFF_PORTALS` |
+| CloudFront | Their own path, `/<tenant>/internal/objects/*`, with caching off and signed URLs good for five minutes from the request |
+| Browsers | `Cache-Control: private, no-store` on both redirects and on the file: kept with the stored object, and set by CloudFront |
 | Logs | The usual line, marked as a staff request (`staff: true`), with the portal and key ID of a valid link, and `internal: true` when the file served is internal: never the signature or the `uid` |
 | QA | `fill-cache` and `replay` read production's log, and skip lines with that mark |
 
@@ -2628,7 +2639,7 @@ their hashed names, with no CDN (D296).
     the account's number and records it, and the build refuses real data without it (UC Berkeley data only in UC
     Berkeley accounts, below). It is the SSM setting `REAL_DATA_ACCOUNT`, which only `./serena aws pipeline`
     writes: `settings push` and `set` leave it alone, and the build can't change it. Secret values never pass through the pipeline: Terraform creates each secret empty, and
-    an admin sets it with `./serena aws cspace-secret`, `etl-token`, `portal-key` or `cdn-key`, signed in with their
+    an admin sets it with `./serena aws cspace-secret`, `etl-token`, `portal-key`, `staff-key` or `cdn-key`, signed in with their
     own SSO, from any machine; CloudTrail records it (D274). So in a pipeline environment two steps that make secret
     values stay with an admin (DP12): `./serena aws sim-secrets` after the first deploy with the simulator, and the
     CloudFront signing key, which `cdn-key` makes and stops; the next pipeline run trusts it, and `cdn-key` again

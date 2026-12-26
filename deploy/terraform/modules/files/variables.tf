@@ -28,6 +28,12 @@ variable "cdn_keys" {
   type        = bool
 }
 
+variable "staff_museums" {
+  description = "The museums whose portals may have a staff key (STAFF_PORTALS, MON-129): their internal files get a path of their own, never cached."
+  type        = list(string)
+  default     = []
+}
+
 variable "viewer_request_function_arn" {
   description = "The CloudFront Function run on every request: it removes /<museum> from a file's path (D195), and in the personal root applies the address rules too (D185, D307)."
   type        = string

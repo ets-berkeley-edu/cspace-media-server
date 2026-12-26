@@ -1,6 +1,7 @@
 # One bucket per museum (design: Storage; D192): every file Serena has fetched (objects/<sha256>) and every servable
-# list it received (servable-list/...). CloudFront reads objects/ only, through origin access control (D196). Private, encrypted with Serena's key, versioned, HTTPS only, and no rule that
-# deletes anything; S3 Intelligent-Tiering for cost. Where data isn't protected (personal-dev), ./serena aws destroy
+# list it received (servable-list/...). CloudFront reads objects/, and internal/objects/ where a portal may
+# have a staff key, through origin access control (D196). Private, encrypted with Serena's key, versioned, HTTPS only,
+# and no rule that deletes anything; S3 Intelligent-Tiering for cost. Where data isn't protected (personal-dev), ./serena aws destroy
 # empties and deletes them.
 
 locals {
@@ -112,6 +113,28 @@ data "aws_iam_policy_document" "museum_bucket" {
       test     = "StringEquals"
       variable = "AWS:SourceArn"
       values   = [var.distribution_arn]
+    }
+  }
+
+  # Internal images, apart from the public ones, only where a portal may have a staff key (MON-129).
+  dynamic "statement" {
+    for_each = contains(keys(var.staff_portals), each.key) ? [1] : []
+
+    content {
+      sid       = "CloudFrontReadsInternalFiles"
+      actions   = ["s3:GetObject"]
+      resources = ["${aws_s3_bucket.museum[each.key].arn}/internal/objects/*"]
+
+      principals {
+        type        = "Service"
+        identifiers = ["cloudfront.amazonaws.com"]
+      }
+
+      condition {
+        test     = "StringEquals"
+        variable = "AWS:SourceArn"
+        values   = [var.distribution_arn]
+      }
     }
   }
 }

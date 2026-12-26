@@ -236,6 +236,7 @@ at its own pace.
 | A museum's CollectionSpace service account | Its password changed (the `cspace-refused` alarm), or it may have leaked | Ask Lyrasis and the museum to change it, then `./serena aws cspace-secret <museum>` |
 | A museum's ETL token | It may have leaked, or the ETL's token file was lost | `./serena aws etl-token <museum> --show`, then hand the new token to the ETL team with a one-time secret link; they replace the token file's contents (cspace-solr-ucb's `utilities/README.md`, Serena token file). If the museum's ETL reads its token with its role instead, leave out `--show`: nothing more is needed, the ETL's next run uses it, and the Audit log shows its calls with `which_key` current. Rotate twice to retire the old one at once |
 | A museum's portal signing key (Cinefiles) | It may have leaked | `./serena aws portal-key <museum>`; give the key and its ID to Glimmer's team. Rotate twice to retire the old one at once |
+| A portal's staff key (MON-129) | It may have leaked | `./serena aws staff-key <museum> <portal>`; give the key and its ID to the portal's team. Rotate twice to retire the old one at once. To turn the portal off, rotate twice and give nobody the new keys |
 | The CloudFront signing key | It may have leaked | `./serena aws cdn-key`. In a pipeline environment it makes the key and stops: run the deploy pipeline, so CloudFront trusts the new key, then `cdn-key` again, so the app signs with it. Rotate twice to retire the old one at once |
 
 ## Deploys
