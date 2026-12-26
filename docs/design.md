@@ -1623,9 +1623,10 @@ Those decisions still hold, for all three sources:
   MON-35.)
 - **Concurrency limit.** A cap on simultaneous calls per museum, per task (`SERENA_CSPACE_CONCURRENCY`, 4 by default),
   with no shared state. Tasks times the cap
-  stays within what Lyrasis agrees to (decided October 8, 2026). **Lyrasis agreed on December 25, 2026** to up to eight
-  calls at a time per museum in production: two web tasks at four each (D344, MON-43). Raising the cap, or running more
-  than two web tasks, needs asking Lyrasis again.
+  stays within what Lyrasis agrees to (decided October 8, 2026). **Lyrasis agreed on December 25, 2026** (D344, MON-43)
+  to up to eight calls at a time per museum in production, two web tasks at four each, and up to 16 during a deploy or
+  a rollback, when the two new tasks start before the two old ones stop. Raising the cap, running more than two web
+  tasks, or raising the web service's `deployment_maximum_percent` (200) needs asking Lyrasis again.
 - **Duplicate first fetches.** Within a task, simultaneous requests for the same missing file wait on one fetch.
   Across tasks, duplicates can happen; they cost one extra fetch, store nothing twice (same hash), and are logged.
 - **Checks.** The response must be 200, with a content type allowed for the Blob's kind, within the museum's size
