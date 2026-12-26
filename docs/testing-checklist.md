@@ -6287,13 +6287,16 @@ to check on ucb-qa or ucb-prod yet: no museum has a staff key there, so every st
 The automated tests (`backend/tests/test_staff_links.py`) cover each kind of bad link, other museums' and portals' keys,
 internal files, and what is logged.
 
+Result, December 25, 2026: all five steps passed on the local stack, run by Claude from the pull request's branch before
+it was merged.
+
 Start the stack from this pull request's branch, with a daily refresh:
 
 ```bash
 ./serena down && ./serena up && ./serena etl pahma
 ```
 
-- [ ] **1. A staff link serves a public image.** Take the image's path from the refresh's output (it starts with
+- [x] **1. A staff link serves a public image.** Take the image's path from the refresh's output (it starts with
   `/pahma/imageserver/blobs/`), change `imageserver` to `staffimages`, and put it in place of `<path>`:
 
   ```bash
@@ -6301,13 +6304,15 @@ Start the stack from this pull request's branch, with a daily refresh:
   ```
 
   Expected: `302`, a `location` under `/local-cdn/pahma/objects/`, and `cache-control: private, no-store`. In a browser,
-  the link shows the image.
-- [ ] **2. The link expires.** Run `./serena staff-link <path>`, open the link, wait a little over two minutes (its
-  minute, and the minute of clock difference allowed), and reload it. Expected: the gray unavailable image.
-- [ ] **3. A changed link.** Make a new link, and change `Medium` in it to `Small` before opening it. Expected: the
+  the link shows the image (the simulator's sample is 8 by 8 pixels, so it's a tiny gray square).
+- [x] **2. The link expires.** Run `./serena staff-link <path>`, open the link, wait a little over two minutes (its
+  minute, and the minute of clock difference allowed), and open the same link again. Expected: the gray unavailable
+  image. Don't reload the page instead: the browser is then at the stored file's own address, which works for longer
+  than the link, so a reload still shows the image.
+- [x] **3. A changed link.** Make a new link, and change `Medium` in it to `Small` before opening it. Expected: the
   unavailable image.
-- [ ] **4. No link.** Open `http://localhost:8300<path>` with nothing after it. Expected: the unavailable image.
-- [ ] **5. The log.** Expected: step 1's line is `served`, the others are `unserved` with the reasons
+- [x] **4. No link.** Open `http://localhost:8300<path>` with nothing after it. Expected: the unavailable image.
+- [x] **5. The log.** Expected: step 1's line is `served`, the others are `unserved` with the reasons
   `signature_expired`, `signature_invalid` and `restricted`; each has `"staff": true`, and none has `sig=` or `uid=`.
 
   ```bash
