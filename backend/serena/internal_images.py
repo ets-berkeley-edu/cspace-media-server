@@ -30,6 +30,7 @@ CHECK_EVERY = timedelta(days=1)
 class Found:
     entry: cache_index.Entry
     cache: str  # hit, or miss when it was just fetched
+    media_csid: str | None = None  # the Media record that names the Blob; None: it has none
 
 
 @dataclass(frozen=True)
@@ -50,7 +51,7 @@ class InternalImages:
         `details` gets what a cspace error's line carries (MON-74)."""
         stored = self._stored(museum, request)
         if stored is not None:
-            return Found(stored, "hit")
+            return stored
         fetcher, blob, derivative = self.fetcher, request.blob_csid, request.derivative
         context = {"museum": museum.key, "blob": blob, "derivative": derivative or cache_index.ORIGINAL,
                    "internal": True}
@@ -62,7 +63,7 @@ class InternalImages:
         with client.staff_slots, fetcher.locks.hold(key):
             stored = self._stored(museum, request)  # by another request, while this one waited
             if stored is not None:
-                return Found(stored, "hit")
+                return stored
             remembered = fetcher.remembered(key)
             if remembered is not None:
                 if remembered[1]:
@@ -75,7 +76,7 @@ class InternalImages:
                 fetcher.remember(key, result, found)
             return result
 
-    def _stored(self, museum: Museum, request: BlobRequest) -> cache_index.Entry | None:
+    def _stored(self, museum: Museum, request: BlobRequest) -> Found | None:
         """The stored copy, if what Serena knows of its Blob is less than a day old."""
         store = self.fetcher.store
         known = cache_index.known_blob(store, museum.key, request.blob_csid)
@@ -83,7 +84,8 @@ class InternalImages:
             return None
         if known.checked_at <= (self.fetcher.now() - CHECK_EVERY).strftime(cache_index.STAMP):
             return None
-        return cache_index.lookup(store, museum.key, request.blob_csid, request.derivative, internal=True)
+        entry = cache_index.lookup(store, museum.key, request.blob_csid, request.derivative, internal=True)
+        return Found(entry, "hit", known.media_csid) if entry is not None else None
 
     def _check_and_fetch(self, client: CSpaceClient, museum: Museum, request: BlobRequest, listed_media: str | None,
                          context: dict[str, object], details: Details) -> Found | Reason:
@@ -103,9 +105,9 @@ class InternalImages:
             return checked.reason
         entry = cache_index.lookup(fetcher.store, museum.key, blob, derivative, internal=True)
         if entry is not None:
-            return Found(entry, "hit")
+            return Found(entry, "hit", checked.media_csid)
         fetched = fetcher.fetch_internal(museum, blob, checked.media_csid, derivative, context, details)
-        return fetched if isinstance(fetched, Reason) else Found(fetched, "miss")
+        return fetched if isinstance(fetched, Reason) else Found(fetched, "miss", checked.media_csid)
 
     @staticmethod
     def _check(client: CSpaceClient, blob: str, records: list[str], context: dict[str, object],

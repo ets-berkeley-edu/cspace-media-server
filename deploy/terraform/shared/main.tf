@@ -24,7 +24,8 @@ module "core" {
   worker_cpu          = var.worker_cpu
   worker_memory       = var.worker_memory
 
-  staff_portals = var.staff_portals
+  staff_portals          = var.staff_portals
+  viewing_record_readers = var.viewing_record_readers
 
   etl_reader_role_arns = var.etl_reader_role_arns
 

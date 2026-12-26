@@ -4,6 +4,7 @@ belongs only in an uncommitted <env>.local.conf."""
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import pytest
 
 from serena import tables
 from serena.config import Settings
+from serena.signed_links import encoded
 from serena.staff_links import StaffKeys, verify
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
@@ -1245,3 +1247,98 @@ def test_cloudfront_finds_only_a_museums_files(source: str) -> None:
     for uri in (f"/bampfa/objects/{sha}", f"/pahma/objects/../internal/objects/{sha}", f"/pahma/internal/{sha}",
                 f"/pahma/internal/objects/{sha}/x", f"/pahma/objects/internal/objects/{sha}", "/pahma/servable-list/x"):
         assert file.match(uri) is None, uri
+
+
+# ---- the viewing record (MON-129) ------------------------------------------------------------------------------------
+def test_the_app_only_adds_viewing_records() -> None:
+    """Its other table statements name their tables, so the viewing record isn't in them; the worker has none of it."""
+    iam = (DEPLOY / "terraform" / "modules" / "core" / "iam.tf").read_text()
+    web = iam.split('data "aws_iam_policy_document" "web"')[1].split('data "aws_iam_policy_document" "worker"')[0]
+    assert re.findall(r'actions += (.*)\n +resources = \[local\.viewing_table', web) == ['["dynamodb:PutItem"]']
+    assert iam.count("viewing_table") == 1 and "viewing-record" not in iam
+
+
+@pytest.mark.parametrize("file", ["serena-deployer-policy.json", "serena-deployer-policy-mvp.json"])
+def test_the_deployer_may_lock_only_the_viewing_record(file: str) -> None:
+    policy = json.loads((DEPLOY / "iam" / file).read_text())
+    found = [(s["Sid"], s["Resource"]) for s in policy["Statement"]
+             if "dynamodb:PutResourcePolicy" in s.get("Action", [])]
+    assert found == [("ViewingRecordLock", ["arn:aws:dynamodb:us-west-2:*:table/serena-*-viewing-record"])]
+
+
+@pytest.mark.parametrize(("readers", "fine"), [
+    ("", True),
+    ("arn:aws:sts::111111111111:assumed-role/Example/one-person arn:aws:iam::111111111111:user/another", True),
+    ("arn:aws:iam::111111111111:role/Everyone", False),
+    ("arn:aws:iam::111111111111:root", False),
+    ("arn:aws:sts::111111111111:assumed-role/Example/*", False),
+])
+def test_only_people_may_read_the_viewing_record(readers: str, fine: bool) -> None:
+    aws_sh = (DEPLOY / "aws.sh").read_text()
+    script = "\n".join(['settings_home() { echo here; }', *(shell_function(aws_sh, name) for name in
+                                                            ("die", "check_viewing_readers")), "check_viewing_readers"])
+    done = subprocess.run(["bash", "-c", script], capture_output=True, text=True,  # noqa: S603, S607
+                          env={"PATH": os.environ["PATH"], "VIEWING_RECORD_READERS": readers})
+    assert (done.returncode == 0) is fine and ("one person" in done.stderr) is not fine
+
+
+VIEWED_BLOB, VIEWED_MEDIA = "0a1b2c3d-1111-2222-3333-444455556666", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+PEOPLE_KEY = "test-key-for-codes"  # synthetic, as the usernames
+
+
+def viewed(username: str, at: str, expires: int) -> dict[str, dict[str, str]]:
+    code = encoded(hmac.new(PEOPLE_KEY.encode(), username.encode(), hashlib.sha256))
+    return {"pk": {"S": f"pahma#{VIEWED_BLOB}"}, "sk": {"S": f"{at}#0"}, "at": {"S": at}, "portal": {"S": "webapps"},
+            "person": {"S": f"pahma#{code}"}, "size": {"S": "Medium"}, "media_csid": {"S": VIEWED_MEDIA},
+            "expires_at": {"N": str(expires)}}
+
+
+def run_viewing(tmp_path: Path, *args: str, typed: str = "") -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """deploy/viewing_record.py with a stand-in for the AWS CLI, which notes each call and whose credentials made it."""
+    later = int(time.time()) + 1000
+    items = [viewed("second", "2026-12-24T10:00:00.000Z", later), viewed("first", "2026-12-23T10:00:00.000Z", later),
+             viewed("gone", "2026-09-01T10:00:00.000Z", 1)]
+    (tmp_path / "items.json").write_text(json.dumps({"Items": items}))
+    (tmp_path / "aws").write_text(f"""#!/bin/bash
+echo "${{AWS_ACCESS_KEY_ID:-own}} $*" >> "{tmp_path}/calls"
+case " $* " in
+  *" sts assume-role "*)
+    echo '{{"Credentials": {{"AccessKeyId": "reader", "SecretAccessKey": "s", "SessionToken": "t"}}}}' ;;
+  *" dynamodb query "*) cat "{tmp_path}/items.json" ;;
+esac
+""")
+    (tmp_path / "aws").chmod(0o755)
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, str(DEPLOY / "viewing_record.py"), "pahma", *args, "--table", "serena-t-viewing-record",
+         "--region", "us-west-2", "--profile", "mine", "--role-arn", "arn:aws:iam::111111111111:role/reader"],
+        input=typed, capture_output=True, text=True, start_new_session=True,  # no terminal: the prompts read the input
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"})
+    calls = tmp_path / "calls"
+    return done, calls.read_text().splitlines() if calls.exists() else []
+
+
+def test_who_was_sent_an_image(tmp_path: Path) -> None:
+    (tmp_path / "people").write_text("first\nsomeone\n")
+    done, calls = run_viewing(tmp_path, "--blob", VIEWED_BLOB, "--people", str(tmp_path / "people"),
+                              typed=PEOPLE_KEY + "\n")
+    assert done.returncode == 0, done.stderr
+    lines = [line.split("\t") for line in done.stdout.splitlines()]
+    second = viewed("second", "", 1)["person"]["S"].removeprefix("pahma#")
+    # Oldest first, a name where one is known, and none whose time is up.
+    assert [(line[0], line[5]) for line in lines[1:]] == [
+        ("2026-12-23T10:00:00.000Z", "first"), ("2026-12-24T10:00:00.000Z", second)]
+    assert calls[0].startswith("own ") and "--profile mine" in calls[0] and "assume-role" in calls[0]
+    assert calls[1].startswith("reader ") and "--profile" not in calls[1]
+
+
+def test_what_a_person_was_sent_asks_without_telling_aws_who(tmp_path: Path) -> None:
+    done, calls = run_viewing(tmp_path, "--person", typed=f"first\n{PEOPLE_KEY}\n")
+    assert done.returncode == 0, done.stderr
+    assert "by_person" in calls[1] and viewed("first", "", 1)["person"]["S"] in calls[1]
+    assert "first" not in calls[1] and PEOPLE_KEY not in "".join(calls)
+
+
+@pytest.mark.parametrize("args", [["--blob", "a b"], ["--code", "short"], ["--person", "--people", "x"], []])
+def test_a_viewing_record_question_that_makes_no_sense(tmp_path: Path, args: list[str]) -> None:
+    done, calls = run_viewing(tmp_path, *args)
+    assert done.returncode == 2 and calls == []
