@@ -6496,8 +6496,11 @@ it was merged. The recall form also took a staff address, and a staff address wi
 What it checks: each internal image sent to staff leaves one record, and in AWS only the people named may read it.
 
 Result, December 25, 2026: steps 1 and 2 passed on the local stack, run by Claude with `curl` in place of a browser, from
-the pull request's branch before it was merged. The person's code was in none of the app's log lines. Steps 3 to 5 wait
-for personal-dev.
+the pull request's branch before it was merged. The person's code was in none of the app's log lines.
+
+Result, December 26, 2026: steps 3 to 5 passed on personal-dev, run by Claude from the same branch; the owner approved
+the deploy and the pause. The record was also found by the person's code, a public image left none, and the code was in
+none of the app's log lines. An administrator's own sign-in was refused a scan, a query of the index and a delete.
 
 **Locally:**
 
@@ -6527,10 +6530,12 @@ for personal-dev.
 **On personal-dev,** with `STAFF_PORTALS="pahma=webapps"` and your own `Arn` in `VIEWING_RECORD_READERS`
 (`deploy/README.md`, The viewing record), after a deploy and `./serena aws etl pahma`:
 
-- [ ] **3. AWS accepts it.** Expected: the plan adds the table, a key with its alias, the table's policy and the reader's
+- [x] **3. AWS accepts it.** Expected: the plan adds the table, a key with its alias, the table's policy and the reader's
   role, and destroys only old task definitions. A staff link to a recalled image (section 109) shows it.
-- [ ] **4. You may read it, as the reader only.** `./serena aws viewing-record pahma --blob <CSID>` lists the record.
+- [x] **4. You may read it, as the reader only.** `./serena aws viewing-record pahma --blob <CSID>` lists the record.
   `aws dynamodb scan --table-name serena-<env>-viewing-record --select COUNT`, with your own sign-in, is refused, with
   "explicit deny in a resource-based policy".
-- [ ] **5. Someone who isn't named may not.** Take yourself out of `VIEWING_RECORD_READERS` and deploy. Expected: step 4's
-  first command is refused.
+- [x] **5. Someone who isn't named may not.** In `VIEWING_RECORD_READERS`, change the name at the end of your `Arn` to a
+  made-up one (an empty setting deletes the role, which proves less), then `./serena aws pause`, which applies the
+  setting too. Expected: the plan changes the reader's role, and step 4's first command is refused at `AssumeRole`.
+  Then empty the setting; the next deploy removes the role.

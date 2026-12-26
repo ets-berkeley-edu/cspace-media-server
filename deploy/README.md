@@ -281,7 +281,7 @@ no policy of its own; across accounts, on stage 2.
 
 ## Internal images for signed-in staff (MON-129)
 
-Off everywhere until both steps below are done for a portal (`docs/design.md`, Internal images for signed-in staff,
+Off everywhere until steps 1 and 2 below are done for a portal (`docs/design.md`, Internal images for signed-in staff,
 which also lists what must be settled first).
 
 1. **The setting,** then a deploy: `STAFF_PORTALS="pahma=webapps"`, each museum with its portals, separated by commas
@@ -290,6 +290,11 @@ which also lists what must be settled first).
    changes the distribution, which takes a few minutes.
 2. **The key:** `./serena aws staff-key pahma webapps`. Give the key ID and key to whoever runs the portal, with a
    one-time secret link. No deploy is needed: Serena accepts the key within 5 minutes.
+3. **The portal's own key for people's codes** (`docs/design.md`, The viewing record). Whoever runs the portal makes it
+   once, long and random, with `openssl rand -base64 32`, and keeps it with the portal's other secrets. With a short or
+   guessable one, anyone who sees the codes could try usernames until one matches. It isn't the key from step 2, Serena
+   never has it, and it isn't rotated, since every code would change. Whoever may read the viewing record needs it for
+   `--person` and `--people`: share it with them as you would a password.
 
 `status` shows each portal's key under its museum. To rotate, run `staff-key` again; the old key works until the next
 rotation. **To turn a portal off, run `staff-key` twice** and give nobody the new keys: within 5 minutes none of its
