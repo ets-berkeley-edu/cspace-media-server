@@ -161,7 +161,7 @@ Everything else was 32 MB or less (BAMPFA's largest was 2 MB).
    the museums to decide.
 2. **Keep exact matching of derivative names.** Accepting other spellings would serve requests the legacy
    imageserver never served; the 44 requests for `Original` don't justify a name of their own.
-3. **Raise the PDF limit for Cinefiles to at least 250 MB,** or accept that its 234 MB PDF is refused. Image and 3D
-   limits need no change.
+3. **Raise the PDF limit for Cinefiles to at least 250 MB,** or accept that its 234 MB PDF is refused. (Done on December 28, 2026:
+   250 MB, MON-136.) Image and 3D limits need no change.
 4. **Audio and video are at most a small, whole-file load.** If Serena serves them, they fit the existing fetch and
    cache path; nothing in the logs calls for streaming.

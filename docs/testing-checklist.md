@@ -6543,3 +6543,206 @@ none of the app's log lines. An administrator's own sign-in was refused a scan, 
   made-up one (an empty setting deletes the role, which proves less), then `./serena aws pause`, which applies the
   setting too. Expected: the plan changes the reader's role, and step 4's first command is refused at `AssumeRole`.
   Then empty the setting; the next deploy removes the role.
+
+## 112. The Botanical Garden on ucb-qa: what it serves and refuses, its watermark, and its redirect (about an hour over two days; after the Garden is turned on there; MON-136, MON-139)
+
+What it checks: that Serena serves the Garden's public images on QA, each with its watermark, and refuses everything
+else; then the redirect from webapps-qa, and going back. The Garden has images only, in three sizes: no originals,
+PDFs, restricted files or placeholder image. Its ETL makes an image public unless its Media record's Post to public is
+"no", for living and dead accessions.
+
+Before you start: watermarking is deployed to `ucb-qa` (until then every image is the unavailable one,
+`watermark_not_built`), and the Garden is turned on there (`deploy/README.md`, Adding a museum, steps 1 to 5). The
+Garden's QA has copies of production's records but not their files, so the steps use synthetic records, made by the
+team's script for them (`make-museum-test-media.py`, kept with make-test-media.py, outside this repository):
+
+| Record | Post to public | Besides | In the ETL list |
+| --- | --- | --- | --- |
+| 201 | yes | 1,600 × 1,200 | yes |
+| 202 | empty | | yes |
+| 203 | no | | no |
+| 204 | yes | the Media record soft-deleted | no |
+| 205 | yes | not related to its accession | no |
+| 206 | yes | a dead accession | yes |
+| 207 | yes | tall: 1,000 × 2,400 | yes |
+| 208 | yes | small: 400 × 300 | yes |
+
+Below, `<your clone>` is a clone of this repository on `main`, `<QA>` is QA's campus name, `<webapps-qa>` is the public
+name the Garden QA's portal links its images to, and `<blob 201>` is record 201's Blob CSID, from the script's CSV.
+
+**Day one.**
+
+- [ ] **1. The AWS tests.** On the VPN, with `SERENADE_ADMIN_USER` a Garden admin:
+
+  ```bash
+  cd <your clone> && ./serena aws test --env ucb-qa --museum botgarden
+  ```
+
+  Expected: it says "museum botgarden"; nothing fails. The tests that read PAHMA's records skip, as for BAMPFA (section
+  104, step 2).
+- [ ] **2. Make the records,** with the team's script, before 21:01 Pacific. Expected: eight records, no WARNING.
+
+**Day two, after the night's ETL run.**
+
+- [ ] **3. The ETL list.** In the admin app, **Past refreshes** for the Garden shows last night's as **Updated**. In
+  **Media look up**, look up each record's Blob CSID. Expected: "In the ETL list" as the table says for all eight.
+- [ ] **4. Media look up's comparison.** For 201 to 203, the CollectionSpace side shows **Post to public** with the
+  table's value, and nothing for 202. This is the check that the field's name is right on a real record.
+- [ ] **5. The three sizes, and nothing else.** For record 201:
+
+  ```bash
+  for s in derivatives/Medium/content derivatives/Thumbnail/content derivatives/OriginalJpeg/content derivatives/Small/content derivatives/FullHD/content content; do echo "$s: $(curl -sL -o /dev/null -w '%{http_code} %{content_type}' "https://<QA>/botgarden/imageserver/blobs/<blob 201>/$s")"; done
+  ```
+
+  Expected: `200 image/jpeg` for the first three, and `image/svg+xml` (the unavailable image) for the other three.
+- [ ] **6. The watermark.** Open all three sizes of 201, 207 and 208 in a browser. Expected: every one has the
+  watermark, whole and readable, on the tall and the small image too. **Stop if any image has none.**
+- [ ] **7. Samples for the Garden.** The watermark is meant to look as it does today. Put each of 201, 207 and 208
+  beside the same image watermarked by the legacy imageserver, and send the pairs to the Garden to approve.
+- [ ] **8. Refused records.** The Medium address for 203, 204 and 205 gives `image/svg+xml`. For 202 and 206 it gives
+  `image/jpeg`.
+- [ ] **9. A recall.** In the admin app, recall record 206 with the reason "Checklist 112", then request its Medium
+  again. Expected: `image/svg+xml`. Cancel the recall. Expected: `image/jpeg`, with its watermark.
+
+**The redirect, on webapps-qa's load balancer.** The Garden's rule is its own, so it can be removed alone. It matches
+the Garden's image paths and not `/botgarden/staffimages/`.
+
+- [ ] **10. For test requests only.** With the rule's `X-Serena-Test: 1` condition:
+
+  ```bash
+  curl -sIL -H 'X-Serena-Test: 1' 'https://<webapps-qa>/botgarden/imageserver/blobs/<blob 201>/derivatives/Medium/content' | grep -iE '^HTTP|^location|^content-type'
+  ```
+
+  Expected: `302` to `<QA>`, `302` to a signed address under `/botgarden/objects/`, then `200` and `image/jpeg`. Without
+  the header there's no redirect to `<QA>`. With the header, PAHMA's and BAMPFA's images go where they went before.
+- [ ] **11. For everyone, in a real browser.** First check that the Garden QA's portal links its images to
+  `<webapps-qa>`, not to production's address. Remove the header condition. With the browser's console open, find
+  record 201's accession in the portal, in each of the results' views, and open its page. Expected: the image loads
+  from `<QA>` with its watermark, and the console shows no errors. Images copied from production show as unavailable:
+  QA lacks their files.
+- [ ] **12. Going back.** Remove the Garden's rule. Expected: step 10's command, without the header, is answered by the
+  legacy imageserver, with no redirect; PAHMA's and BAMPFA's images still go to Serena. Then put the rule back.
+
+## 113. Cinefiles on ucb-qa: page images, public and restricted PDFs, and its redirect (about an hour and a half over two days; after Cinefiles is turned on there; MON-136, HMP-538)
+
+What it checks: that Serena serves Cinefiles' page images and public PDFs on QA, and its restricted PDFs only with a link
+the portal signed; then the redirect from webapps-qa, and going back. Every page image is public. A PDF is public only
+if its document's access code is World. Section 9 checks the signed links themselves, on real ones: do it with this one.
+
+Before you start: Cinefiles is turned on in `ucb-qa` (`deploy/README.md`, Adding a museum, steps 1 to 5), its portal
+signing key is in Serena and in Glimmer QA, and Glimmer QA signs its links. The synthetic records are made by the team's
+script (`make-museum-test-media.py cinefiles`). Their documents are numbered 990000301 to 990000308:
+
+| Record | File | Its document's access code | Besides | In the ETL list |
+| --- | --- | --- | --- | --- |
+| 301 | page image | World | | public |
+| 302 | page image | PFA Staff Only | | public |
+| 303 | PDF | World | | public |
+| 304 | PDF | PFA Staff Only | | restricted |
+| 305 | PDF | Campus (UCB) | | restricted |
+| 306 | PDF | empty, and no source | | public |
+| 307 | PDF | World | the Media record soft-deleted | no |
+| 308 | PDF | World | the document isn't approved | no |
+
+The placeholders are section 112's, with `<blob 301>` and so on from the script's CSV.
+
+**Day one.**
+
+- [ ] **1. The AWS tests,** as section 112's step 1, with `--museum cinefiles` and a Cinefiles admin.
+- [ ] **2. The PDF limit.** In the admin app, **Settings** for Cinefiles. Expected: under **Size limits**, 250 MB for
+  PDFs; the other museums have 200 MB.
+- [ ] **3. Make the records,** with the team's script, before 21:01 Pacific. Expected: eight records, no WARNING.
+
+**Day two, after the night's ETL run.** The access codes come from tables that a separate job in CollectionSpace's
+database rebuilds. If a document isn't in the public core the next morning, that job hasn't run since: wait for it, and
+note how long it took.
+
+- [ ] **4. The ETL list.** **Past refreshes** shows last night's as **Updated**, and **Media look up** shows each record
+  as the table says, public and restricted included.
+- [ ] **5. What's public.** Expected: `200 image/jpeg` for 301 and 302, and `200 application/pdf` for 303 and 306:
+
+  ```bash
+  for b in <blob 301> <blob 302>; do curl -sL -o /dev/null -w '%{http_code} %{content_type}\n' "https://<QA>/cinefiles/imageserver/blobs/$b/derivatives/Medium/content"; done
+  for b in <blob 303> <blob 306>; do curl -sL -o /dev/null -w '%{http_code} %{content_type}\n' "https://<QA>/cinefiles/imageserver/blobs/$b/content"; done
+  ```
+- [ ] **6. What's refused without a signed link.** The same second line, for 304, 305, 307 and 308. Expected:
+  `image/svg+xml` for all four. **Stop if any of them is a PDF.**
+- [ ] **7. A signed link.** Signed in to Glimmer QA, open document 990000304 and its PDF, in the page and with "view
+  full size". Expected: the PDF. Copy its address into a private window, without its query string. Expected: the
+  unavailable image. Then do the rest of section 9 with 304 and 303.
+- [ ] **8. A recall.** Recall record 304 with the reason "Checklist 113", then open its PDF from the portal again.
+  Expected: the unavailable image, even with a fresh link. Cancel the recall. Expected: the PDF.
+
+**The redirect, on webapps-qa's load balancer.** Cinefiles' rule is its own. It must keep the query string, which has the
+signature, and the `linked_pdf:` or `inline_pdf:` suffix.
+
+- [ ] **9. For test requests only,** as section 112's step 10, with record 301. Expected: the same, under
+  `/cinefiles/objects/`.
+- [ ] **10. For everyone, in a real browser.** First check that Glimmer QA links its images to `<webapps-qa>`. Remove the
+  header condition. With the console open: signed out, documents 990000301 and 990000303 show their files, and
+  990000304 doesn't offer its PDF. Signed in, 990000304's PDF opens, in the page and full size. Expected: no errors.
+- [ ] **11. Nothing about the reader is logged.** In Serena's log, the entry for step 10's PDF shows `signed` and the key
+  ID, and no `uid`, `sig`, `exp` or email address. Ask Ops to confirm the load balancer's own access log, if it keeps
+  one, is treated as holding them, since it records the whole address asked for.
+- [ ] **12. The record of who opened a PDF.** In Glimmer QA, step 10's openings by the signed-in reader are recorded as
+  before Serena (HMP-537).
+- [ ] **13. Going back,** as section 112's step 12. Expected: a signed link opened through the legacy imageserver works
+  as it did before.
+
+## 114. UCJEPS on ucb-qa: specimens, the Media Portal, other sites, and its redirect (about an hour and a half over two days; after UCJEPS is turned on there; MON-136, MON-140)
+
+What it checks: that Serena serves UCJEPS's public images on QA, those on specimens and those only in its Media Portal,
+and refuses everything else; then the redirect from webapps-qa, in other institutions' pages too, and going back. UCJEPS
+has images only: no PDFs, watermarks, restricted files or placeholder image. An image is public only if its Media
+record's Post to public is "yes".
+
+Before you start: UCJEPS is turned on in `ucb-qa` (`deploy/README.md`, Adding a museum, steps 1 to 5), and the ETL there
+has CSW-1072, CSW-1083's specimen images query and CSW-1084. The synthetic records are made by the team's script
+(`make-museum-test-media.py ucjeps`):
+
+| Record | Post to public | Type | Its specimen | In the ETL list |
+| --- | --- | --- | --- | --- |
+| 401 | yes | Digital Image | public | yes |
+| 402 | no | Digital Image | public | no |
+| 403 | empty | Illustration | public | no |
+| 404 | yes | Slide (Photograph) | none | yes |
+| 405 | no | Slide (Photograph) | none | no |
+| 406 | yes | Illustration | none | no |
+| 407 | yes | Digital Image | public; the Media record soft-deleted | no |
+| 408 | yes | Illustration | not public | no |
+
+The placeholders are section 112's, with `<blob 401>` and so on from the script's CSV.
+
+**Day one.**
+
+- [ ] **1. The AWS tests,** as section 112's step 1, with `--museum ucjeps` and a UCJEPS admin.
+- [ ] **2. Make the records,** with the team's script, before 21:01 Pacific. Expected: eight records, no WARNING.
+
+**Day two, after the night's ETL run.**
+
+- [ ] **3. The first list.** **Past refreshes** shows it as **Updated**, with some 850,000 rows. Note how long the update
+  took: UCJEPS's step timeout starts at 3,600 seconds.
+- [ ] **4. Each record.** **Media look up** shows each as the table says. For 401 to 403, the CollectionSpace side shows
+  **Post to public** with the table's value, and nothing for 403.
+- [ ] **5. The sizes.** Section 112's step 5 command, with `/ucjeps/` and `<blob 401>`. Expected: `200 image/jpeg` for all
+  six, the last being the file itself.
+- [ ] **6. Refused records.** The Medium address for 402, 403 and 405 to 408 gives `image/svg+xml`. For 404 it gives
+  `image/jpeg`.
+- [ ] **7. A recall.** As section 112's step 9, with record 404 and the reason "Checklist 114".
+
+**The redirect, on webapps-qa's load balancer.** UCJEPS's rule is its own, and doesn't match `/ucjeps/staffimages/`.
+
+- [ ] **8. For test requests only,** as section 112's step 10, with record 401. Expected: the same, under
+  `/ucjeps/objects/`.
+- [ ] **9. For everyone, in a real browser.** First check which address UCJEPS QA's pages link their images to. Remove
+  the header condition. With the console open, find record 401's specimen in the public search, and 404 in the Media
+  Portal. Expected: both images load from `<QA>`, and the console shows no errors.
+- [ ] **10. Staff pages.** Compare what UCJEPS QA's signed-in pages show for 401, 402 and 404 before and after the
+  redirect, and write down what's different, for UCJEPS (it asked for this).
+- [ ] **11. In another site's page.** Other institutions' pages (CCH2, Pteridoportal, Calflora, African Plants) show
+  UCJEPS's images. On a page at another address, put an `<img>` with 401's Medium address on `<webapps-qa>`, and a link
+  to it. Expected: the image shows, and the link opens it.
+- [ ] **12. An address with a second one after a bar.** Request 401's Medium address on `<webapps-qa>` with
+  `%7Chttps://example.org/x` added to its end. Expected: `image/svg+xml`. These old addresses get the unavailable image
+  after the move (decided December 27, 2026).
+- [ ] **13. Going back,** as section 112's step 12.

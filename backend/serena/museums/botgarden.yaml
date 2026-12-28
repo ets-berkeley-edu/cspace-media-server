@@ -12,6 +12,10 @@ placeholder_blob_csid: null
 watermark_sizes: [Thumbnail, Medium, OriginalJpeg]
 # The CollectionSpace role that marks a Serena admin (design: Admin web app)
 admin_role: Serena_Admin
+# The Media record field Media look up shows from CollectionSpace, beside Serena's records (D140); Serena never decides
+# from it. The Garden's ETL leaves an image out of the public core when it's "no"; "yes" and an empty one are public.
+lookup_fields:
+  - {part: media_botgarden, field: postToPublic, label: Post to public}
 settings:
   watchdog_deadline: "08:00"          # Pacific time: today's refresh must be updated or abandoned by then
   etl_poll_interval_seconds: 15       # returned to the ETL in every refresh response
