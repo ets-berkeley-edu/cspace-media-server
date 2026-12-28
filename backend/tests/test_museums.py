@@ -36,17 +36,23 @@ def test_only_pahma_has_a_placeholder_image() -> None:
 
 
 def test_media_look_up_shows_each_museums_public_display_field() -> None:
-    shown = {key: [(f.part, f.field) for f in museum.load(key).lookup_fields] for key in ("bampfa", "pahma")}
-    assert shown == {"bampfa": [("media_bampfa", "websiteDisplayLevel")], "pahma": [("media_pahma", "approvedForWeb")]}
+    shown = {key: [(f.part, f.field) for f in museum.load(key).lookup_fields] for key in museum.available()}
+    assert shown == {"bampfa": [("media_bampfa", "websiteDisplayLevel")],
+                     "botgarden": [("media_botgarden", "postToPublic")],
+                     "cinefiles": [],  # its access code is on the Object record
+                     "pahma": [("media_pahma", "approvedForWeb")],
+                     "ucjeps": [("media_ucjeps", "postToPublic")]}
 
 
 @pytest.mark.parametrize("key", ["bampfa", "botgarden", "cinefiles", "pahma", "ucjeps"])
 def test_starting_settings(key: str) -> None:
     settings = museum.load(key).settings
     assert settings.watchdog_deadline == "08:00"
-    assert (settings.etl_poll_interval_seconds, settings.etl_step_timeout_seconds) == (15, 1800)
+    assert settings.etl_poll_interval_seconds == 15
+    assert settings.etl_step_timeout_seconds == (3600 if key == "ucjeps" else 1800)  # MON-136: its long list
     assert settings.delta_threshold_percent == 5
-    assert settings.size_limit_mb == {"image": 500, "card": 500, "3D": 1024, "pdf": 200, "audio": 500}
+    assert settings.size_limit_mb == {"image": 500, "card": 500, "3D": 1024, "audio": 500,
+                                      "pdf": 250 if key == "cinefiles" else 200}  # MON-136: one is 234 MB
 
 
 def test_load_all_takes_the_deployments_museums() -> None:

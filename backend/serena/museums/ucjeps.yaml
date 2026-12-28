@@ -10,10 +10,16 @@ original: true
 placeholder_blob_csid: null
 # The CollectionSpace role that marks a Serena admin (design: Admin web app)
 admin_role: Serena_Admin
+# The Media record field Media look up shows from CollectionSpace, beside Serena's records (D140); Serena never decides
+# from it. UCJEPS's ETL lists an image only when it's "yes".
+lookup_fields:
+  - {part: media_ucjeps, field: postToPublic, label: Post to public}
 settings:
   watchdog_deadline: "08:00"          # Pacific time: today's refresh must be updated or abandoned by then
   etl_poll_interval_seconds: 15       # returned to the ETL in every refresh response
-  etl_step_timeout_seconds: 1800
+  # Twice the other museums': a first list of some 850,000 rows takes at least 15 minutes to write (deploy/README.md,
+  # Adding a museum, step 5)
+  etl_step_timeout_seconds: 3600
   delta_threshold_percent: 5          # the servable list check fails if added + removed + changed rows exceed this percentage
   audit_retention_days: 90             # how long the audit log is kept: 90, 183, 365, 548, 730 or 1095 days
   size_limit_mb:                      # largest file fetched, by kind (starting values, to confirm for production)

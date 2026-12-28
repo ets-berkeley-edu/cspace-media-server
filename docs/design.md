@@ -258,7 +258,8 @@ A Blob of any kind whose `access` is restricted is served only as Restricted fil
 of a 3D, PDF or audio Blob gets the unavailable image (reason "no derivatives for this kind").
 Size limits are per museum, set in the admin app. The starting values are 500 MB for images and catalog cards, 1 GB for 3D
 files, 200 MB for PDFs (decided October 9, 2026) and 500 MB for audio files (December 7, 2026, D313), for every
-museum; the values for production are to be confirmed (see Open questions).
+museum but Cinefiles, whose PDFs may be 250 MB (MON-136): one of them is 234 MB. The values for production are to be
+confirmed (see Open questions).
 
 #### Audio (decided December 7, 2026, D312 to D315; MON-60)
 
@@ -792,7 +793,7 @@ shows every unserved request by reason, and "Media look up" explains any one fil
   considered and set aside:
   - CloudFront can't do it: a signed URL's policy holds an expiry, an optional start time and an optional IP range,
     and it works for any number of requests within them; CloudFront keeps no record of which URLs were used. Single
-    use would need Serena to send every file itself (no CDN, every byte through Fargate, PDFs up to 200 MB) or a
+    use would need Serena to send every file itself (no CDN, every byte through Fargate, PDFs up to 250 MB) or a
     Lambda@Edge check against DynamoDB on every request (a new part, in us-east-1, and latency on every image).
   - It would protect little. The public URLs (`/<tenant>/imageserver/…`, Blob and Media paths alike) don't change, and
     each request to one gets a fresh signed URL after Serena's checks, so a single-use signed URL stops no one who
@@ -2154,7 +2155,8 @@ their hashed names, with no CDN (D296).
     timeouts and retries; nothing is stored. It shows whether the record exists or is soft-deleted, its Blob (marked
     when it differs from Serena's), when it last changed, and the museum's lookup fields (D140: configured per museum,
     `lookup_fields`; PAHMA shows "Approved for web", `media_pahma`'s `approvedForWeb` (the XML element; the ETL's SQL reads it as column `approvedforweb`),
-    and BAMPFA "Website display level", `media_bampfa`'s `websiteDisplayLevel` (MON-122); a
+    and BAMPFA "Website display level", `media_bampfa`'s `websiteDisplayLevel` (MON-122); the Garden and UCJEPS show
+    "Post to public", `postToPublic`; Cinefiles shows none, since its access code is on the Object record (MON-136); a
     vocabulary term shows by its display name, a boolean as Yes or No). Serena never decides from them:
     the ETL's rules do, partly from the Object record, which isn't shown. A size without a cached copy of a record
     that is soft-deleted or gone is shown as refused, since its fetch would be. If CollectionSpace can't be reached,
@@ -3009,8 +3011,9 @@ The F numbers follow the team's list of follow-ups.
   exact matching stays; UCJEPS' images are embedded in other sites (the Symbiota portals, Calflora). Whether to
   trim the lists is for the museums.
 - **Size limits.** Confirm with the museums and the DevOps team the size limits for production (starting values in
-  Kinds). The logs (November 3, 2026; `docs/access-log-analysis.md`): one Cinefiles PDF (234 MB) is over the 200 MB
-  PDF limit; images reach 161 MB, under their 500 MB limit; nothing comes near the 3D limit.
+  Kinds). The logs (November 3, 2026; `docs/access-log-analysis.md`): one Cinefiles PDF is 234 MB, so
+  Cinefiles' PDF limit is 250 MB (MON-136); images reach 161 MB, under their 500 MB limit; nothing comes near the 3D
+  limit.
 - **Image validation.** Which further checks to run on a fetched file (dimensions, a refusal size for very large
   originals).
 - **Sensitive derivatives.** Check that the ETL treats every derivative of a sensitive image as sensitive, and that

@@ -86,6 +86,22 @@ def test_bampfas_public_display_for_media_look_up(element: str, shown: str) -> N
     assert bampfa.media_record(MEDIA, fields).fields == (("Website display level", shown),)
 
 
+@pytest.mark.parametrize("key", ["botgarden", "ucjeps"])
+@pytest.mark.parametrize(("element", "shown"), [("<postToPublic>no</postToPublic>", "no"), ("<postToPublic/>", ""),
+                                                ("", "")])
+def test_post_to_public_for_media_look_up(key: str, element: str, shown: str) -> None:
+    """MON-136: the Garden's and UCJEPS's configured field, from a Media record as CollectionSpace sends it."""
+    record = ('<document name="media"><ns2:media_common xmlns:ns2="http://collectionspace.org/services/media">'
+              "<identificationNumber>synthetic-1</identificationNumber></ns2:media_common>"
+              f'<ns2:media_{key} xmlns:ns2="http://collectionspace.org/services/media/local/{key}">'
+              f"<handwritten>no</handwritten>{element}</ns2:media_{key}></document>")
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=record))
+    client = CSpaceClient(key, "http://fake", lambda: FAKE_LOGIN,
+                          httpx.Client(base_url="http://fake", transport=transport))
+    fields = [(f.part, f.field, f.label) for f in museum.load(key).lookup_fields]
+    assert client.media_record(MEDIA, fields).fields == (("Post to public", shown),)
+
+
 def test_wrong_credentials() -> None:
     fake.add(MEDIA)
     with pytest.raises(CSpaceError) as caught:
