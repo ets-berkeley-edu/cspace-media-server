@@ -35,7 +35,7 @@ ENVIRONMENT = by_id("environment")  # the admin app's header chip: "<label> · <
 
 
 def signed_in(driver: WebDriver, base_url: str, target: Target, admin: tuple[str, str]) -> None:
-    SignInPage(driver, base_url).sign_in(target.museum.upper(), *admin)
+    SignInPage(driver, base_url).sign_in(target.museum_name, *admin)
     SignInPage(driver, base_url).wait_for_url(f"/admin/{target.museum}")
 
 
@@ -259,7 +259,7 @@ def test_t100_the_header_and_past_refreshes(driver: WebDriver, base_url: str, ta
     if refresh_id:
         refreshes = RefreshesPage(driver, base_url)
         refreshes.open_list(target.museum)
-        assert refreshes.text_of(refreshes.TITLE) == f"{target.museum.upper()} Past refreshes"
+        assert refreshes.text_of(refreshes.TITLE) == f"{target.museum_name} Past refreshes"
         refreshes.wait_for(refreshes.row_of(refresh_id))
 
 
