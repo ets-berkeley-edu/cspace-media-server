@@ -5,6 +5,8 @@ SHA-256 (its key is objects/<sha256> in the museum's bucket), content type, size
 last served, to the day (decided October 13, 2026, D142): written when it's fetched, then on a request at most once a
 day, so a file requested months apart still shows when, without a write on every request.
 
+A copy Serena watermarked is keyed <tenant>#<blob CSID>#<derivative>#wm-<fingerprint> (Museum.copy_of; D346).
+
 An internal file's entry (design: Internal images for signed-in staff) is keyed <tenant>#internal#<blob
 CSID>#<derivative> and says "internal"; its object is internal/objects/<sha256>. Beside a Blob's entries is what
 CollectionSpace last said of it (KnownBlob), <tenant>#internal#<blob CSID>#record. A public request never looks one

@@ -8,8 +8,14 @@ derivatives: [Thumbnail, Medium, OriginalJpeg]
 original: false
 # No placeholder image: the ETL leaves non-public images out of the public core
 placeholder_blob_csid: null
-# Watermarked (design: Watermarks): every size. Until watermarking is built they get the unavailable image.
-watermark_sizes: [Thumbnail, Medium, OriginalJpeg]
+# The watermark (design: Watermarks), as the legacy imageserver draws it, on every size. A change here makes new copies.
+watermark:
+  image: botgarden_watermark_288x288_trans_white.png
+  transparency: 0.5
+  size: 0.25                          # of the picture's longer side
+  position: top-left
+  jpeg_quality: 90
+  sizes: [Thumbnail, Medium, OriginalJpeg]
 # The CollectionSpace role that marks a Serena admin (design: Admin web app)
 admin_role: Serena_Admin
 # The Media record field Media look up shows from CollectionSpace, beside Serena's records (D140); Serena never decides

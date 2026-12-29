@@ -250,16 +250,14 @@ def _size(museum: Museum, blob: str, size: str | None, store: Store, now: dateti
     decision = decide(museum, paths.BlobRequest(museum.key, blob, size), store,  # no signed link
                       placeholder=placeholder)
     reason = decision.reason
-    if reason is None and size in museum.watermark_sizes:
-        reason = Reason.WATERMARK_NOT_BUILT
-    entry = cache_index.lookup(store, museum.key, blob, size)
+    entry = cache_index.lookup(store, museum.key, blob, museum.copy_of(size))
     stored = ({"fetched_at": entry.fetched_at, "last_served": entry.last_served, "size": entry.size,
                "content_type": entry.content_type} if entry else None)
     failure = None
     if reason is None and stored is None:
         # A web task remembers the last fetch failed: it answers with that reason, without asking CollectionSpace,
         # until `until` (MON-64). Another task may ask sooner; if that fetch works, the size is cached.
-        failure = fetch_failures.lookup(store, museum.key, blob, size, now)
+        failure = fetch_failures.lookup(store, museum.key, blob, museum.copy_of(size), now)
         if failure is not None:
             reason = failure.reason
     if failure is not None:

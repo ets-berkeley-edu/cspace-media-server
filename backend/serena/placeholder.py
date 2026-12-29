@@ -45,7 +45,7 @@ def type_of(path: str) -> str | None:
     return PNG if head == b"\x89PNG\r\n\x1a\n" else None
 
 
-def _redrawn(path: str, longest: int) -> pyvips.Image:
+def upright_srgb(path: str, longest: int = FULL_SIZE) -> pyvips.Image:
     """The picture decoded, turned upright, in 8-bit sRGB, its longest side at most `longest` pixels."""
     image = pyvips.Image.thumbnail(path, longest, height=longest, size="down", output_profile="srgb", fail_on="error")
     return image.colourspace("srgb")
@@ -72,7 +72,7 @@ def keep_copy(path: str, out: str) -> Kept:
         if max(header.width, header.height) > MAX_SIDE:
             raise NotUsable(f"This image is {header.width:,} by {header.height:,} pixels: at most {MAX_SIDE:,} on a "
                             "side.")
-        image = _redrawn(path, FULL_SIZE)
+        image = upright_srgb(path)
         _save(image, out, content_type)
     except pyvips.Error as error:
         raise NotUsable("This image can't be read: the file may be damaged.") from error
@@ -81,5 +81,5 @@ def keep_copy(path: str, out: str) -> Kept:
 
 def make_size(path: str, out: str, derivative: str) -> str:
     """Writes one size of an image to `out`, and returns its content type. Raises pyvips.Error if it won't decode."""
-    _save(_redrawn(path, LONGEST_SIDE.get(derivative, FULL_SIZE)), out, JPEG)
+    _save(upright_srgb(path, LONGEST_SIDE.get(derivative, FULL_SIZE)), out, JPEG)
     return JPEG

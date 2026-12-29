@@ -8,6 +8,8 @@ one fetch. A failure that would repeat is remembered for a while, so CollectionS
 The museum's placeholder image may instead come from a Blob, or from an image an admin uploaded, whose copy is kept in
 the museum's bucket under placeholder/ (D329 to D333): see Fetcher._placeholder.
 
+For a size the museum watermarks, the watermarked copy is made on local disk and only it is stored (watermark.py).
+
 An internal file, for a staff request (internal_images.py), is fetched and checked the same way, and stored apart."""
 from __future__ import annotations
 
@@ -28,7 +30,7 @@ import httpx
 import pyvips
 from botocore.exceptions import ClientError
 
-from . import cache_index, fetch_failures, placeholder
+from . import cache_index, fetch_failures, placeholder, watermark
 from .cspace.client import Answer, CSpaceError, CSpaceUnavailable, Fetched, MediaState
 from .cspace.clients import CSpaceClients
 from .museum import Museum, PlaceholderSource
@@ -60,7 +62,8 @@ PDF_MARKER, PDF_MARKER_WITHIN = b"%PDF-", 1024  # where PDF readers look for it
 # Failures that would repeat if asked again at once. Not CollectionSpace being unavailable, or a full disk.
 REMEMBERED = frozenset({Reason.MEDIA_GONE, Reason.MEDIA_DELETED, Reason.NO_FILE, Reason.CSPACE_REFUSED,
                         Reason.CSPACE_ERROR, Reason.NO_MEDIA_RECORD, Reason.NO_DERIVATIVES_FOR_KIND,
-                        Reason.WRONG_CONTENT_TYPE, Reason.TOO_LARGE, Reason.NOT_DECODABLE})
+                        Reason.WRONG_CONTENT_TYPE, Reason.TOO_LARGE, Reason.NOT_DECODABLE,
+                        Reason.WATERMARK_FAILED})
 
 
 # For the placeholder image: CollectionSpace has no such derivative, so Serena makes it from the original (D333).
@@ -182,10 +185,11 @@ class Fetcher:
         """The cache entry for a servable Blob that missed, fetched and stored now, or the reason it can't be. For a
         cspace error, `details` (when given) gets what the request's "unserved" line carries (MON-74); one answered
         from a remembered failure gets that failure's, with `remembered`."""
-        index_key = cache_index.key(museum.key, record.blob_csid, derivative)
+        copy = museum.copy_of(derivative)
+        index_key = cache_index.key(museum.key, record.blob_csid, copy)
         with self.locks.hold(index_key) as waited:
             if waited:  # another request fetched it (or failed) while this one waited
-                entry = cache_index.lookup(self.store, museum.key, record.blob_csid, derivative)
+                entry = cache_index.lookup(self.store, museum.key, record.blob_csid, copy)
                 if entry is not None:
                     return entry
             remembered = self.remembered(index_key)
@@ -198,7 +202,7 @@ class Fetcher:
             if details is not None:
                 details.update(found)
             if isinstance(result, Reason) and self.remember(index_key, result, found):
-                fetch_failures.record(self.store, museum.key, record.blob_csid, derivative, result, self.now(),
+                fetch_failures.record(self.store, museum.key, record.blob_csid, copy, result, self.now(),
                                       self.failure_seconds)
             return result
 
@@ -210,7 +214,7 @@ class Fetcher:
         entries: dict[str | None, cache_index.Entry] = {}
         made: list[str] = []
         for size in sizes:
-            with self.locks.hold(cache_index.key(museum.key, record.blob_csid, size)):
+            with self.locks.hold(cache_index.key(museum.key, record.blob_csid, museum.copy_of(size))):
                 result = self._fetch(museum, record, size, index=False, made=made)
             if isinstance(result, Reason):
                 return size, result
@@ -220,9 +224,9 @@ class Fetcher:
     def index_all(self, museum: Museum, blob_csid: str, fetched: FetchedSizes) -> None:
         """Serves what fetch_all stored from now on, once the admin's choice is saved."""
         for size, entry in fetched.entries.items():
-            cache_index.record(self.store, museum.key, blob_csid, size, entry)
+            cache_index.record(self.store, museum.key, blob_csid, museum.copy_of(size), entry)
             with self._failures_guard:
-                self._failures.pop(cache_index.key(museum.key, blob_csid, size), None)
+                self._failures.pop(cache_index.key(museum.key, blob_csid, museum.copy_of(size)), None)
 
     def keep_upload(self, tenant: str, path: str, sha256: str, content_type: str) -> None:
         """Stores Serena's copy of an uploaded placeholder image (D332), apart from the cached copies: it's the only
@@ -259,13 +263,16 @@ class Fetcher:
                 result = self._placeholder(museum, record, record.placeholder, derivative, path, context, details, made)
             else:
                 result = self._from_collectionspace(museum, record, derivative, path, context, details)
+            marking = museum.watermark_of(derivative)
+            if marking is not None and not isinstance(result, Reason):
+                result = self._watermarked(path, marking, context)
             if isinstance(result, Reason):
                 return result
             sha256, size, content_type = result
             self._upload(museum.key, path, sha256, content_type, context)
             entry = cache_index.Entry(sha256, content_type, size, datetime.now(UTC).strftime(cache_index.STAMP))
             if index:
-                cache_index.record(self.store, museum.key, record.blob_csid, derivative, entry)
+                cache_index.record(self.store, museum.key, record.blob_csid, museum.copy_of(derivative), entry)
             # The disk's figure is taken with this file (and any other being fetched) still on it (D336).
             log.info("fetched", extra={**context, "kind": record.kind, "size": size,
                                        "seconds": round(time.monotonic() - started, 3),
@@ -342,6 +349,19 @@ class Fetcher:
             return Reason.NOT_DECODABLE
         if made is not None:
             made.append(derivative)
+        return _measured(path, content_type)
+
+    def _watermarked(self, path: str, settings: watermark.Watermark,
+                     context: dict[str, Any]) -> tuple[str, int, str] | Reason:
+        """Puts the watermarked copy in the fetched file's place at `path`, so nothing after this can store or serve the
+        file without its watermark. If it can't be made, the file isn't served at all."""
+        with self._local_file() as marked:
+            try:
+                content_type = watermark.make(path, marked, settings)
+            except pyvips.Error as error:
+                log.warning("the watermarked copy can't be made", extra={**context, "error": type(error).__name__})
+                return Reason.WATERMARK_FAILED
+            shutil.copyfile(marked, path)
         return _measured(path, content_type)
 
     def _from_collectionspace(self, museum: Museum, record: ServabilityRecord, derivative: str | None, path: str,

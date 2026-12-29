@@ -437,7 +437,7 @@ of its own, with staff-only sign-in and its own key.
 `…/staffimages/blobs/<blob CSID>/content`. Originals are allowed at every museum, because the 3D viewer needs them, and
 so is every derivative name in the Derivatives table under URLs, whatever the museum's own list. The path refuses
 everything without a valid staff signature, and `imageserver/` never accepts one. A size the museum watermarks gets
-`watermark_not_built`, as it does for the public, until it's settled whether staff should see the watermark (see Open
+`watermark_not_built` until it's settled whether staff should see the watermark (see Open
 questions and findings).
 
 **The signature, version 2.** Like a signed link to a restricted file (see Signed links): HMAC-SHA256, the parameters
@@ -631,7 +631,7 @@ sequenceDiagram
         S-->>B: 302 to the unavailable image
       else exists
         S->>C: GET media/<media CSID>/blob/derivatives/<size>/content
-        S->>K: PUT objects/<sha256> (and the watermarked copy)
+        S->>K: PUT objects/<sha256> (only the watermarked copy, for a size the museum watermarks)
         S->>D: write cache index
         S-->>B: 302 to signed URL
       end
@@ -648,13 +648,13 @@ sequenceDiagram
    CSID, strongly consistent, so a recall takes effect on the next request; an active recall means not servable. If
    not servable: the unavailable image, with the reason (see Requests Serena doesn't serve).
 3. **Cache index.** Look up `<tenant>#<blob CSID>#<derivative>`, or for a watermarking museum the watermarked entry for
-   the museum's current watermark settings. On a hit, go to step 6. If only the watermarked copy is missing and the
-   unwatermarked copy is stored, make the watermarked copy from it (see Watermarks), without steps 4 and 5.
+   the museum's current watermark settings (see Watermarks). On a hit, go to step 6.
 4. **Light check (miss only).** GET the Media record named in the servability record. If it's gone or soft-deleted:
    the unavailable image, and nothing is fetched. Serena doesn't read the record's `blobCsid`.
 5. **Fetch and store (miss only).** GET the file through the Media service, write it to the task's local disk while
    hashing it, check it for its kind (see Image fetch), upload it to S3 under its hash if not already there, and write
-   the cache index. For a watermarking museum, make the watermarked copy, store it the same way and index it too.
+   the cache index. For a size the museum watermarks, make the watermarked copy on the local disk first, and store and
+   index only that (see Watermarks).
 6. **Redirect.** Answer 302 with a CloudFront signed URL for the object.
 
 The museum's placeholder image is served the same way, but from the source an admin chooses for it: a Media record, a
@@ -710,7 +710,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `original_not_served` | An image's or catalog card's original file, where the museum doesn't serve originals |
 | `recalled` | The Media record has an active recall in Serena |
 | `placeholder_not_set` | The museum's placeholder image while no picture is chosen for it: Serena's generic picture, not the unavailable image |
-| `watermark_not_built` | Temporary: a size the museum watermarks, until watermarking is built (pull request 16) |
+| `watermark_not_built` | A staff request for a size the museum watermarks, until it's settled whether staff should see the watermark (see Open questions and findings) |
 | `media_gone` | A miss: the Media record isn't in CollectionSpace (404 on the light check) |
 | `media_deleted` | A miss: the Media record is soft-deleted. For an internal image, at the daily check too; if it has no Media record, the Blob is soft-deleted |
 | `no_media_record` | A valid staff link for a file that isn't public: the Media record Serena knew of no longer names the Blob, and no other does (the image was replaced, or the record is gone) |
@@ -721,6 +721,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `wrong_content_type` | A miss: a content type the kind doesn't allow, or a "PDF" without `%PDF-` in its first 1024 bytes |
 | `too_large` | A miss: over the museum's size limit for the kind |
 | `not_decodable` | A miss: an image or catalog card that doesn't decode |
+| `watermark_failed` | A miss: the file was fetched, but its watermarked copy couldn't be made |
 | `fetch_busy` | A miss: not enough local disk to fetch it now |
 | `delivery_not_set_up` | Servable and stored, but Serena has no CloudFront signer to deliver it with: an AWS environment whose first signing key isn't made yet (`./serena aws deploy` makes it; decided October 19, 2026) |
 | `signing_not_set_up` | A signed link at a museum that allows signed access, but Serena has no usable signing key for it (no secret in `SERENA_SIGNING_KEY_SECRET_IDS`, or none of its keys usable), or a staff link at a museum with no usable staff key: a configuration problem in Serena, not the portal (decided October 21, 2026, D239) |
@@ -1773,8 +1774,9 @@ Those decisions still hold, for all three sources:
   records its content type. Internal images are apart, at `internal/objects/<sha256>` (see Internal images for signed-in
   staff).
 - **Cache index.** `<tenant>#<blob CSID>#<derivative>` (`original` for the original file) → hash, content type,
-  size, fetched-at, and last served, to the day (D142; see Admin web app, Media look up). Watermarked copies have
-  their own entries, with the hash they were made from; how they are keyed is open (F1). Files served by Media CSID share
+  size, fetched-at, and last served, to the day (D142; see Admin web app, Media look up). A watermarked
+  copy's entry also has the fingerprint of the watermark settings it was made with:
+  `<tenant>#<blob CSID>#<derivative>#wm-<fingerprint>` (D346, see Watermarks). Files served by Media CSID share
   their Blob's entries (the Blob listed for the Media record in the ETL list of the last ETL list update, D176),
   so a file requested both ways is fetched and stored once, and a replaced image, which gets a new Blob in the next
   ETL list, is fetched again after the next daily update. The placeholder image's copies, from any source,
@@ -1789,14 +1791,29 @@ Those decisions still hold, for all three sources:
   JPEG quality and the list of sizes to watermark. Any museum may turn watermarking on, now or later.
 - The Botanical Garden (decided October 9, 2026): watermark `botgarden_watermark_288x288_trans_white.png`,
   transparency 0.50, size 0.25, top-left, JPEG quality 90, on Thumbnail, Medium and OriginalJpeg.
-- The watermarked copy is made once, with pyvips, from the stored unwatermarked copy of the same size. If that copy is
-  already stored, CollectionSpace isn't asked again. Changing a museum's watermark settings makes new copies on demand;
-  old ones stay, unused. How copies are keyed (a version number or a hash of the settings), and whether the
-  unwatermarked copy of a watermarked size is stored at all, are open (F1).
-- Only images are watermarked. For a size it watermarks, Serena never issues a signed URL for an unwatermarked copy:
-  until watermarking is built, those sizes (each museum's `watermark_sizes`; the Botanical Garden's are all three of its
-  sizes) get the unavailable image (`watermark_not_built`), and the Botanical Garden moves to Serena only
-  once it is.
+- The watermarked copy is made once, with pyvips, on a cache miss: the file is fetched from CollectionSpace to the
+  task's local disk, watermarked there, and only the watermarked copy is stored and indexed.
+- **Keyed by a fingerprint of the settings (D346, December 28, 2026; MON-44).** The fingerprint is a hash of everything
+  that decides how the copy looks: the watermark image's bytes, transparency, size, position, JPEG quality, and a number
+  in the code, raised when Serena changes how it draws a watermark. A changed setting changes the fingerprint, so the old
+  copies are no longer found and new ones are made on demand. Going back to earlier settings finds the earlier copies
+  again. A version number was the alternative; forgetting to raise it would leave old copies served.
+- **The unwatermarked copy is never stored (D346).** With no clean copy of a watermarked size in Serena, a bug or a wrong
+  setting has none to serve. The cost is one more fetch from CollectionSpace per image and size after a settings change;
+  if CollectionSpace is down then, an image not yet made again gets the unavailable image. Until D346 the design made
+  the watermarked copy from a stored unwatermarked one.
+- **If a museum starts watermarking a size it already served,** the unwatermarked copies stored before stay (Serena
+  deletes nothing), but requests for that size look up only watermarked entries, so they aren't served.
+- If a watermarked copy can't be made, the request gets the unavailable image, never the unwatermarked file.
+- A recall covers watermarked copies too: it's checked before the cache index, by Media CSID (see Recalls).
+- Only images are watermarked. For a size it watermarks, Serena never issues a signed URL for an unwatermarked copy.
+- **How it looks (MON-52).** As the legacy imageserver draws it: the watermark's own transparency less the setting, scaled
+  by the picture's longer side. Three differences: a picture stored sideways is turned upright first, so the watermark is
+  always in the corner the visitor sees; every copy is a JPEG in sRGB, at the museum's quality; and the size isn't cut to
+  a whole percentage, so on a thumbnail the watermark is a few pixels larger. A picture
+  of 80 megapixels takes about a second and 0.2 GB of memory, or 0.5 GB if it's turned.
+- The settings are in the museum's configuration file, with the watermark image beside it (`backend/serena/museums/`).
+  A wrong one stops the app from starting. The admin app doesn't change them.
 
 ## Admin web app
 
@@ -2755,7 +2772,7 @@ their hashed names, with no CDN (D296).
 - **Least privilege.** The app's task role can read the servability table; read and write the recall and settings
   tables (the admin app's recalls and settings are served by the app), the cache index (its `last_served` too, D142),
   the fetch failures (MON-64), refreshes, alerts,
-  audit log and admin sessions; read and put objects (reading is needed to make watermarked copies) and the
+  audit log and admin sessions; read and put objects (reading is needed for the admin app's previews) and the
   uploaded ETL lists (put by the ETL API; read by Manual refresh's dry run, which compares with the last updated
   refresh's list; fixed November 5, 2026, when the first dry run in AWS was refused); use the KMS key; read its own secrets (the CollectionSpace accounts included, for the light
   check, fetches, the recall form's lookups and thumbnails, and Media look up's read of the Media record, and the
@@ -2859,7 +2876,8 @@ their hashed names, with no CDN (D296).
    2026, D255): PAHMA's QA records are the only ones Serena will have been tested against before production, and
    going back is one Apache change. The order of the other museums is decided later.
 4. Move the other museums one at a time. Cinefiles moves once Glimmer signs its PDF links in production (see
-   Restricted files) and its staff have confirmed the rest of F8; the Botanical Garden once watermarking is built.
+   Restricted files) and its staff have confirmed the rest of F8; the Botanical Garden once its
+   watermarked copies are deployed and it has approved samples of them (MON-52).
    The steps for each museum, in QA and then production, are in `deploy/README.md`, Adding a museum.
 5. Move the staff address, one museum at a time, once internal images are built (D342).
 6. Decommission the legacy imageserver and remove it from cspace-webapps-common.
@@ -2900,9 +2918,6 @@ The design went through several versions in Google Drive before this file:
 
 The F numbers follow the team's list of follow-ups.
 
-- **F1. Watermarked copies.** How watermarked copies are keyed in the cache index (a version number or a hash of the
-  settings), and whether the unwatermarked copy of a watermarked size should be stored at all. To settle before
-  watermarking is built.
 - **F2. Recovery runbook.** Drafted in `docs/runbook.md` (November 1, 2026; brought up to date with the deploy
   pipeline, settings in SSM and the ETL's token read on November 3, 2026; the ETL's token file and who is told on
   November 23, 2026): what an admin does for each alert, each alarm, a failed refresh, a missing or refused ETL token,

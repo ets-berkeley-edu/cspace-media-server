@@ -36,7 +36,7 @@ class Reason(StrEnum):
     ORIGINAL_NOT_SERVED = "original_not_served"  # an image's original where the museum doesn't serve it
     # The museum's placeholder image while no Media record is named for it: the generic picture (D168)
     PLACEHOLDER_NOT_SET = "placeholder_not_set"
-    # Temporary: a size the museum watermarks, until watermarking is built (pull request 16 in the plan).
+    # A staff request for a size the museum watermarks, until it's settled whether staff should see the watermark
     WATERMARK_NOT_BUILT = "watermark_not_built"
     # A miss (design: Image fetch): the light check, then the fetch and its checks
     MEDIA_GONE = "media_gone"  # the Media record isn't in CollectionSpace (404)
@@ -53,6 +53,7 @@ class Reason(StrEnum):
     WRONG_CONTENT_TYPE = "wrong_content_type"  # not a type the kind allows, or a "PDF" without %PDF-
     TOO_LARGE = "too_large"  # over the museum's size limit for the kind
     NOT_DECODABLE = "not_decodable"  # an image or card that doesn't decode
+    WATERMARK_FAILED = "watermark_failed"  # fetched, but its watermarked copy couldn't be made
     FETCH_BUSY = "fetch_busy"  # not enough local disk to fetch it now
     # Servable and stored, but there is no way to deliver it: no CloudFront signer (an AWS environment before image
     # delivery is set up, pull request 18)
