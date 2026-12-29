@@ -203,7 +203,7 @@ def create_router() -> APIRouter:
             raise HTTPException(422, f"Not one of {museum.name}'s sizes.")
         limit = t.museum_settings.get(museum).size_limit_mb.get(kind or "image", 0) * 1024 * 1024  # type: ignore[call-overload]
         for row in rows if source == "any" else []:
-            entry = cache_index.lookup(t.store, museum.key, row.blob_csid, derivative)
+            entry = cache_index.lookup(t.store, museum.key, row.blob_csid, museum.copy_of(derivative))
             if entry is not None and entry.content_type in PREVIEW_TYPES:
                 obj = t.s3.get_object(Bucket=t.buckets[museum.key], Key=entry.key)
                 return StreamingResponse(obj["Body"].iter_chunks(), media_type=entry.content_type,
@@ -234,7 +234,7 @@ def create_router() -> APIRouter:
             raise HTTPException(422, f"Not one of {museum.name}'s sizes.")
         if kind == "pdf":
             derivative = None  # a PDF has only its original file
-        entry = cache_index.lookup(t.store, museum.key, blob_csid, derivative)
+        entry = cache_index.lookup(t.store, museum.key, blob_csid, museum.copy_of(derivative))
         if entry is not None and entry.content_type in PREVIEW_TYPES:
             obj = t.s3.get_object(Bucket=t.buckets[museum.key], Key=entry.key)
             return StreamingResponse(obj["Body"].iter_chunks(), media_type=entry.content_type,

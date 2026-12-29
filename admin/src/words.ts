@@ -322,7 +322,7 @@ export function refusalWhy(reason: string, kind: string | null, access: string |
         + 'derivative gets the unavailable image.'
     }
     case 'watermark_not_built':
-      return `The museum watermarks ${theSize}, and Serena doesn't watermark files yet: ${gets}`
+      return `The museum watermarks ${theSize}, and Serena doesn't send staff watermarked files yet: ${gets}`
     case 'derivative_not_served':
       return `The museum doesn't serve ${theSize}: ${gets}`
     default:

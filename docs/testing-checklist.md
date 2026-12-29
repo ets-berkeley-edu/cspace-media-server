@@ -6551,8 +6551,7 @@ else; then the redirect from webapps-qa, and going back. The Garden has images o
 PDFs, restricted files or placeholder image. Its ETL makes an image public unless its Media record's Post to public is
 "no", for living and dead accessions.
 
-Before you start: watermarking is deployed to `ucb-qa` (until then every image is the unavailable one,
-`watermark_not_built`), and the Garden is turned on there (`deploy/README.md`, Adding a museum, steps 1 to 5). The
+Before you start: watermarking (MON-52) is deployed to `ucb-qa` (until then every image is the unavailable one), and the Garden is turned on there (`deploy/README.md`, Adding a museum, steps 1 to 5). The
 Garden's QA has copies of production's records but not their files, so the steps use synthetic records, made by the
 team's script for them (`make-museum-test-media.py`, kept with make-test-media.py, outside this repository):
 

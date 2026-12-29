@@ -17,7 +17,7 @@ build-backend = "setuptools.build_meta"
 include = ["serena*", "devtools*"]
 
 [tool.setuptools.package-data]
-serena = ["museums/*.yaml", "static/*.svg"]
+serena = ["museums/*.yaml", "museums/*.png", "static/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

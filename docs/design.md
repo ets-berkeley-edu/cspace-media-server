@@ -437,7 +437,7 @@ of its own, with staff-only sign-in and its own key.
 `…/staffimages/blobs/<blob CSID>/content`. Originals are allowed at every museum, because the 3D viewer needs them, and
 so is every derivative name in the Derivatives table under URLs, whatever the museum's own list. The path refuses
 everything without a valid staff signature, and `imageserver/` never accepts one. A size the museum watermarks gets
-`watermark_not_built`, as it does for the public, until it's settled whether staff should see the watermark (see Open
+`watermark_not_built` until it's settled whether staff should see the watermark (see Open
 questions and findings).
 
 **The signature, version 2.** Like a signed link to a restricted file (see Signed links): HMAC-SHA256, the parameters
@@ -710,7 +710,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `original_not_served` | An image's or catalog card's original file, where the museum doesn't serve originals |
 | `recalled` | The Media record has an active recall in Serena |
 | `placeholder_not_set` | The museum's placeholder image while no picture is chosen for it: Serena's generic picture, not the unavailable image |
-| `watermark_not_built` | Temporary: a size the museum watermarks, until watermarking is built (pull request 16) |
+| `watermark_not_built` | A staff request for a size the museum watermarks, until it's settled whether staff should see the watermark (see Open questions and findings) |
 | `media_gone` | A miss: the Media record isn't in CollectionSpace (404 on the light check) |
 | `media_deleted` | A miss: the Media record is soft-deleted. For an internal image, at the daily check too; if it has no Media record, the Blob is soft-deleted |
 | `no_media_record` | A valid staff link for a file that isn't public: the Media record Serena knew of no longer names the Blob, and no other does (the image was replaced, or the record is gone) |
@@ -721,6 +721,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `wrong_content_type` | A miss: a content type the kind doesn't allow, or a "PDF" without `%PDF-` in its first 1024 bytes |
 | `too_large` | A miss: over the museum's size limit for the kind |
 | `not_decodable` | A miss: an image or catalog card that doesn't decode |
+| `watermark_failed` | A miss: the file was fetched, but its watermarked copy couldn't be made |
 | `fetch_busy` | A miss: not enough local disk to fetch it now |
 | `delivery_not_set_up` | Servable and stored, but Serena has no CloudFront signer to deliver it with: an AWS environment whose first signing key isn't made yet (`./serena aws deploy` makes it; decided October 19, 2026) |
 | `signing_not_set_up` | A signed link at a museum that allows signed access, but Serena has no usable signing key for it (no secret in `SERENA_SIGNING_KEY_SECRET_IDS`, or none of its keys usable), or a staff link at a museum with no usable staff key: a configuration problem in Serena, not the portal (decided October 21, 2026, D239) |
@@ -1805,10 +1806,14 @@ Those decisions still hold, for all three sources:
   deletes nothing), but requests for that size look up only watermarked entries, so they aren't served.
 - If a watermarked copy can't be made, the request gets the unavailable image, never the unwatermarked file.
 - A recall covers watermarked copies too: it's checked before the cache index, by Media CSID (see Recalls).
-- Only images are watermarked. For a size it watermarks, Serena never issues a signed URL for an unwatermarked copy:
-  until watermarking is built, those sizes (each museum's `watermark_sizes`; the Botanical Garden's are all three of its
-  sizes) get the unavailable image (`watermark_not_built`), and the Botanical Garden moves to Serena only
-  once it is.
+- Only images are watermarked. For a size it watermarks, Serena never issues a signed URL for an unwatermarked copy.
+- **How it looks (MON-52).** As the legacy imageserver draws it: the watermark's own transparency less the setting, scaled
+  by the picture's longer side. Three differences: a picture stored sideways is turned upright first, so the watermark is
+  always in the corner the visitor sees; every copy is a JPEG in sRGB, at the museum's quality; and the size isn't cut to
+  a whole percentage, so on a thumbnail the watermark is a few pixels larger. A picture
+  of 80 megapixels takes about a second and 0.2 GB of memory, or 0.5 GB if it's turned.
+- The settings are in the museum's configuration file, with the watermark image beside it (`backend/serena/museums/`).
+  A wrong one stops the app from starting. The admin app doesn't change them.
 
 ## Admin web app
 
@@ -2871,7 +2876,8 @@ their hashed names, with no CDN (D296).
    2026, D255): PAHMA's QA records are the only ones Serena will have been tested against before production, and
    going back is one Apache change. The order of the other museums is decided later.
 4. Move the other museums one at a time. Cinefiles moves once Glimmer signs its PDF links in production (see
-   Restricted files) and its staff have confirmed the rest of F8; the Botanical Garden once watermarking is built.
+   Restricted files) and its staff have confirmed the rest of F8; the Botanical Garden once its
+   watermarked copies are deployed and it has approved samples of them (MON-52).
    The steps for each museum, in QA and then production, are in `deploy/README.md`, Adding a museum.
 5. Move the staff address, one museum at a time, once internal images are built (D342).
 6. Decommission the legacy imageserver and remove it from cspace-webapps-common.

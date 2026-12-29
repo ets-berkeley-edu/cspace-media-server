@@ -452,7 +452,7 @@ def create_router() -> APIRouter:
             raise HTTPException(404, "No picture is chosen for the placeholder image.")
         size = "Small" if "Small" in museum.derivatives else museum.derivatives[-1]
         blob = museum.placeholder_blob_csid
-        entry = cache_index.lookup(st.store, museum.key, blob, size) if blob else None
+        entry = cache_index.lookup(st.store, museum.key, blob, museum.copy_of(size)) if blob else None
         if entry is None:
             return placeholder_preview(st.fetcher.clients, st.fetcher.s3, st.fetcher.buckets, museum, settings, size)
         obj = st.fetcher.s3.get_object(Bucket=st.fetcher.buckets[museum.key], Key=entry.key)

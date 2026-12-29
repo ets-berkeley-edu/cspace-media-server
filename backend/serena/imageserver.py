@@ -244,10 +244,11 @@ def _deliver(request: Request, museum: Museum, parsed: paths.BlobRequest, decisi
     """A servable file: from its stored copy, or fetched now (design: The steps, steps 3 to 6)."""
     tenant = museum.key
     kind = decision.record.kind if decision.record is not None else None
-    if parsed.derivative in museum.watermark_sizes:
-        # Never an unwatermarked copy of a size the museum watermarks (design: Watermarks).
+    if staff is not None and museum.watermark_of(parsed.derivative):
+        # Not settled yet: whether staff should see the watermark (design: Open questions).
         return _unavailable(request, tenant, Reason.WATERMARK_NOT_BUILT, kind, staff=staff)
-    entry = cache_index.lookup(request.app.state.store, tenant, parsed.blob_csid, parsed.derivative)
+    copy = museum.copy_of(parsed.derivative)  # the watermarked copy, for a size the museum watermarks
+    entry = cache_index.lookup(request.app.state.store, tenant, parsed.blob_csid, copy)
     cache = "hit"
     if entry is None and decision.record is not None:
         # A miss: the light check, then fetch, check and store (design: The steps, steps 4 and 5).
@@ -264,8 +265,7 @@ def _deliver(request: Request, museum: Museum, parsed: paths.BlobRequest, decisi
     if entry is None:
         return _unavailable(request, tenant, Reason.INTERNAL_ERROR, kind, staff=staff)
     if cache == "hit":
-        cache_index.served(request.app.state.store, tenant, parsed.blob_csid, parsed.derivative, entry,
-                           datetime.now(UTC))
+        cache_index.served(request.app.state.store, tenant, parsed.blob_csid, copy, entry, datetime.now(UTC))
     return _redirect(request, tenant, entry, decision.signed_kid, kind, cache, parsed.derivative or "original",
                      staff)
 
@@ -284,7 +284,7 @@ def _deliver_internal(request: Request, museum: Museum, parsed: paths.BlobReques
     """A file that isn't public, for a valid staff request (design: Finding the file, steps 2 and 3)."""
     listed = decision.record
     kind = listed.kind if listed is not None else None
-    if parsed.derivative in museum.watermark_sizes:
+    if museum.watermark_of(parsed.derivative):
         return _unavailable(request, museum.key, Reason.WATERMARK_NOT_BUILT, kind, staff=staff)
     build = request.app.state.settings.build
     details: dict[str, object] = {"build": build} if build else {}

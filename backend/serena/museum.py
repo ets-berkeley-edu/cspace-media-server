@@ -13,6 +13,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .csid import is_csid
+from .watermark import Watermark
 
 # The derivatives CollectionSpace makes (design: CollectionSpace and ETL facts), in size order.
 DERIVATIVES = ("Thumbnail", "Small", "Medium", "FullHD", "OriginalJpeg")
@@ -160,9 +161,9 @@ class Museum(BaseModel):
     # The Blob the ETL lists in place of a non-public image (design: Placeholder image). Only museums whose ETL
     # uses one have it.
     placeholder_blob_csid: str | None = None
-    # The sizes the museum watermarks (design: Watermarks). Until watermarking is built, they get the unavailable
-    # image: Serena never serves an unwatermarked copy of a size the museum watermarks.
-    watermark_sizes: tuple[str, ...] = ()
+    # The museum's watermark and the sizes that get it (design: Watermarks); None: it doesn't watermark. Serena never
+    # stores or serves an unwatermarked copy of a size the museum watermarks.
+    watermark: Watermark | None = None
     # The kinds whose restricted files are served with a portal's signed link (design: Restricted files). Its keys
     # are a Secrets Manager secret, named in SERENA_SIGNING_KEY_SECRET_IDS.
     signed_access_kinds: tuple[Kind, ...] = ()
@@ -196,12 +197,23 @@ class Museum(BaseModel):
     def _key_is_file_name(self) -> Museum:
         if not re.fullmatch(r"[a-z]+", self.key):
             raise ValueError("a museum's key is lower-case letters")
-        unknown = [size for size in self.watermark_sizes if size not in self.derivatives]
+        unknown = [size for size in self.watermark.sizes if size not in self.derivatives] if self.watermark else []
         if unknown:
-            raise ValueError(f"watermark_sizes not among the museum's derivatives: {', '.join(unknown)}")
+            raise ValueError(f"watermarked sizes not among the museum's derivatives: {', '.join(unknown)}")
         if len(set(self.signed_access_kinds)) != len(self.signed_access_kinds):
             raise ValueError("a kind is listed twice in signed_access_kinds")
         return self
+
+    def watermark_of(self, derivative: str | None) -> Watermark | None:
+        """The watermark a size gets; None: that size isn't watermarked."""
+        return self.watermark if self.watermark is not None and derivative in self.watermark.sizes else None
+
+    def copy_of(self, derivative: str | None) -> str | None:
+        """The name a size's stored copy has in the cache index (design: Storage): the derivative, or for one the museum
+        watermarks, the derivative and the watermark's fingerprint (D346). So a copy without the watermark, or with an
+        earlier one, is never found."""
+        watermark = self.watermark_of(derivative)
+        return derivative if watermark is None else f"{derivative}#wm-{watermark.fingerprint}"
 
 
 def available() -> list[str]:

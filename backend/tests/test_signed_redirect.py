@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from serena import cache_index, museum, signing, tables
+from serena import cache_index, signing, tables
 from serena.app import create_app
 from serena.config import Settings
 from serena.secret_cache import SecretCache
@@ -109,21 +109,6 @@ def test_a_miss_goes_to_the_fetch(local: TestClient, store: Store, recorder: Mem
     add_blob(store, "pahma", BLOB, MEDIA)
     assert local.get(path()).headers["location"] == "/unavailable/pahma.svg"
     assert recorder.recent[-1].reason == Reason.CSPACE_REFUSED  # no CollectionSpace account here; see test_fetch.py
-
-
-def test_watermarked_sizes_until_watermarking_is_built(local: TestClient, store: Store,
-                                                       recorder: MemoryRecorder) -> None:
-    add_blob(store, "botgarden", BLOB, MEDIA)
-    cache(store, "botgarden", "Medium")
-    assert local.get(path("botgarden")).headers["location"] == "/unavailable/botgarden.svg"
-    assert recorder.recent[-1].reason == Reason.WATERMARK_NOT_BUILT
-
-
-def test_watermark_sizes_must_be_derivatives() -> None:
-    config = museum.load("botgarden").model_dump()
-    config["watermark_sizes"] = ["FullHD"]
-    with pytest.raises(ValidationError, match="watermark_sizes"):
-        museum.Museum.model_validate(config)
 
 
 def test_without_a_signer_nothing_is_served(store: Store, s3: Any, recorder: MemoryRecorder) -> None:

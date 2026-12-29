@@ -7,7 +7,8 @@ the list (served_list.py) in QA's bucket, and the task checks this file's hash b
 
 For each file on the list, in order:
 - one QA has cached already is skipped, so running it again carries on where it stopped;
-- one QA wouldn't serve the public (not listed, restricted, recalled, a size the museum doesn't serve) is skipped;
+- one QA wouldn't serve the public (not listed, restricted, recalled, a size the museum doesn't serve), or in a size the
+  museum watermarks (Serena makes that copy itself), is skipped;
 - the other Serena is asked for it as a visitor would, at most --per-second a second. Only a redirect to a stored file
   (/<museum>/objects/<sha256>) counts: its unavailable image is never stored;
 - the file is stored as Serena stores one it fetched (objects/<sha256>, then the cache index), and only if its bytes
@@ -115,7 +116,7 @@ class Filler:
         """What happened to one file, and the bytes stored."""
         rest = f"blobs/{blob}/content" if size == cache_index.ORIGINAL else f"blobs/{blob}/derivatives/{size}/content"
         request = paths.parse(self.museum, rest)
-        if not isinstance(request, paths.BlobRequest) or request.derivative in self.museum.watermark_sizes:
+        if not isinstance(request, paths.BlobRequest) or self.museum.watermark_of(request.derivative):
             return "not served by QA", 0
         decision = servability.decide(self.museum, request, self.store)
         if decision.record is None or not decision.servable or decision.record.placeholder is not None:

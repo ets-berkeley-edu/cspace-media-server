@@ -49,7 +49,7 @@ describe('Media look up\'s verdict says why, not "not served" twice', () => {
       [LISTED, {check: 'Kind', outcome: 'image', ok: true}, {check: 'Access', outcome: 'public', ok: true}, NO_RECALL],
       [{size: 'FullHD', reason: 'watermark_not_built'}]))
     expect(lines[0]).toBe('Not served: watermark not built')
-    expect(lines[1]).toBe('The museum watermarks the FullHD size, and Serena doesn\'t watermark files yet: a request '
+    expect(lines[1]).toBe('The museum watermarks the FullHD size, and Serena doesn\'t send staff watermarked files yet: a request '
       + 'gets the unavailable image.')
   })
 
