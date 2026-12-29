@@ -46,6 +46,15 @@ class Target:
     def admin_url(self) -> str:
         return f"{self.url}/admin/"
 
+    @property
+    def museum_name(self) -> str:
+        """The museum's name in the admin app ("Cinefiles", "Botanical Garden"), from its configuration file."""
+        config = (REPO / "backend" / "serena" / "museums" / f"{self.museum}.yaml").read_text()
+        found = re.search(r"^name: *(.+?) *$", config, re.MULTILINE)
+        if not found:
+            raise SystemExit(f"{self.museum}.yaml has no name.")
+        return found[1]
+
 
 def from_environment() -> Target:
     """The target ./serena aws test describes, or SystemExit with what's wrong: never a guess."""
