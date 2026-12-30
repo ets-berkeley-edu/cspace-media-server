@@ -6687,6 +6687,12 @@ signature, and the `linked_pdf:` or `inline_pdf:` suffix.
   before Serena (HMP-537).
 - [ ] **13. Going back,** as section 112's step 12. Expected: a signed link opened through the legacy imageserver works
   as it did before.
+- [ ] **14. PDF links without their colon** (once this change is on QA; nothing to set up). Expected: `200
+  application/pdf` twice for 303, then `200 image/svg+xml` twice for 304:
+
+  ```bash
+  for b in <blob 303> <blob 304>; do for t in linked_pdf inline_pdf; do curl -sL -o /dev/null -w '%{http_code} %{content_type}\n' "https://<QA>/cinefiles/imageserver/blobs/$b/content/$t"; done; done
+  ```
 
 ## 114. UCJEPS on ucb-qa: specimens, the Media Portal, other sites, and its redirect (about an hour and a half over two days; after UCJEPS is turned on there; MON-136, MON-140)
 
