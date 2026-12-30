@@ -254,7 +254,8 @@ def unavailable(response: Any, tenant: str = "cinefiles") -> bool:
     return bool(response.status_code == 302 and response.headers["location"] == f"/unavailable/{tenant}.svg")
 
 
-@pytest.mark.parametrize("tail", ["content/linked_pdf:", "content/inline_pdf:", "content"])
+@pytest.mark.parametrize("tail", ["content/linked_pdf:", "content/inline_pdf:",
+                                  "content/linked_pdf", "content/inline_pdf", "content"])
 def test_a_signed_link_serves_a_restricted_pdf(app_client: TestClient, store: Store, tail: str) -> None:
     cached(store)
     response = app_client.get(url(tail, query=fresh()))
@@ -266,9 +267,10 @@ def test_a_signed_link_serves_a_restricted_pdf(app_client: TestClient, store: St
     assert served.status_code == 200 and served.content == PDF
 
 
-def test_no_signature(app_client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+@pytest.mark.parametrize("tail", ["content/linked_pdf:", "content/linked_pdf", "content/inline_pdf"])
+def test_no_signature(app_client: TestClient, store: Store, recorder: MemoryRecorder, tail: str) -> None:
     cached(store)
-    assert unavailable(app_client.get(url()))
+    assert unavailable(app_client.get(url(tail)))
     assert recorder.counts[("cinefiles", Reason.RESTRICTED)] == 1
 
 
@@ -280,10 +282,11 @@ def test_a_bad_and_an_expired_link(app_client: TestClient, store: Store, recorde
     assert recorder.counts[("cinefiles", Reason.SIGNATURE_EXPIRED)] == 1
 
 
-def test_a_public_pdf_is_served_with_or_without_a_signature(app_client: TestClient, store: Store) -> None:
+@pytest.mark.parametrize("tail", ["content/linked_pdf:", "content/linked_pdf"])
+def test_a_public_pdf_is_served_with_or_without_a_signature(app_client: TestClient, store: Store, tail: str) -> None:
     cached(store, access="public")
     for query in (None, fresh(), {"exp": ["x"], "uid": ["x"], "kid": ["x"], "sig": ["x"]}):
-        response = app_client.get(url(query=query))
+        response = app_client.get(url(tail, query=query))
         assert response.headers["location"].startswith("/local-cdn/")
         assert response.headers["cache-control"].startswith("private, max-age=")
 

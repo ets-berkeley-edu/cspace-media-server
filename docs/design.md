@@ -206,6 +206,8 @@ Serena answers the paths its clients build today, under each museum's prefix:
   `…/content/inline_pdf:<suffix>`, which Glimmer builds for PDFs. The suffix is up to 512 characters with no slash
   (decided October 9, 2026); Serena accepts and ignores it, and never logs it, because it carries the signed-in
   visitor's email address. For a signed-in reader, Glimmer adds a signature as query parameters (see Restricted files).
+  Both are also accepted with no colon and no suffix, by the same rules (December 29, 2026): some clients drop a colon
+  at the end of an address.
 - For clients that use Media CSIDs (pull request 15, decided October 14, 2026, D174 to D178):
   `…/<tenant>/imageserver/media/<media CSID>/blob/derivatives/<derivative>/content` and
   `…/media/<media CSID>/blob/content`. Such a request is answered as a request for the Media record's Blob in the

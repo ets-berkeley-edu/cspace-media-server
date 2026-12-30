@@ -38,6 +38,8 @@ def _last(recorder: MemoryRecorder) -> tuple[str | None, Reason, str]:
         f"/cinefiles/imageserver/blobs/{CSID}/content/linked_pdf:{EMAIL}",
         f"/cinefiles/imageserver/blobs/{CSID}/content/inline_pdf:{EMAIL}",
         f"/cinefiles/imageserver/blobs/{CSID}/content/linked_pdf:",
+        f"/cinefiles/imageserver/blobs/{CSID}/content/linked_pdf",  # some clients drop the final colon
+        f"/cinefiles/imageserver/blobs/{CSID}/content/inline_pdf",
     ],
 )
 def test_well_formed_requests_not_listed(client: TestClient, recorder: MemoryRecorder, path: str) -> None:
@@ -62,6 +64,9 @@ def test_well_formed_requests_not_listed(client: TestClient, recorder: MemoryRec
         (f"/pahma/imageserver/blobs/{CSID}/content/linked_pdf:{EMAIL}", Reason.UNKNOWN_PATH),  # Cinefiles only
         (f"/cinefiles/imageserver/blobs/{CSID}/content/linked_pdf:{'x' * 513}", Reason.UNKNOWN_PATH),
         (f"/cinefiles/imageserver/blobs/{CSID}/content/other_pdf:x", Reason.UNKNOWN_PATH),
+        (f"/pahma/imageserver/blobs/{CSID}/content/linked_pdf", Reason.UNKNOWN_PATH),  # Cinefiles only
+        (f"/cinefiles/imageserver/blobs/{CSID}/content/linked_pdfx", Reason.UNKNOWN_PATH),
+        (f"/cinefiles/imageserver/blobs/{CSID}/content/linked_pdf/", Reason.UNKNOWN_PATH),
         (f"/pahma/imageserver/blobs/{CSID}/derivatives/Medium", Reason.UNKNOWN_PATH),
         (f"/pahma/imageserver/blobs/{CSID}/content/", Reason.UNKNOWN_PATH),
         (f"/pahma/imageserver/media/{CSID}/blob/content", Reason.NOT_LISTED),  # by Media CSID (D174): not listed

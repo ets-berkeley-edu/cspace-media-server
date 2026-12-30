@@ -6,6 +6,7 @@ Serena accepts only these shapes under …/<tenant>/imageserver/:
     blobs/<blob CSID>/content
     blobs/<blob CSID>/content/linked_pdf:<suffix>     Cinefiles only
     blobs/<blob CSID>/content/inline_pdf:<suffix>     Cinefiles only
+    (either one without its colon too: some clients drop a colon at the end of an address)
     media/<media CSID>/blob/derivatives/<derivative>/content     (pull request 15: answered as its listed Blob's)
     media/<media CSID>/blob/content
 
@@ -34,7 +35,7 @@ _DERIVATIVE = re.compile(r"blobs/(?P<csid>[^/]+)/derivatives/(?P<name>[^/]+)/con
 _ORIGINAL = re.compile(r"blobs/(?P<csid>[^/]+)/content")
 _MEDIA_DERIVATIVE = re.compile(r"media/(?P<csid>[^/]+)/blob/derivatives/(?P<name>[^/]+)/content")
 _MEDIA_ORIGINAL = re.compile(r"media/(?P<csid>[^/]+)/blob/content")
-_PDF = re.compile(rf"blobs/(?P<csid>[^/]+)/content/(?:linked_pdf|inline_pdf):[^/]{{0,{SUFFIX_MAX}}}")
+_PDF = re.compile(rf"blobs/(?P<csid>[^/]+)/content/(?:linked_pdf|inline_pdf)(?::[^/]{{0,{SUFFIX_MAX}}})?")
 # Anything that looks like the PDF link suffix, anywhere in a path, raw or percent-encoded.
 _SUFFIX_ANYWHERE = re.compile(r"(?i)\b(linked_pdf|inline_pdf)(:|%3A)[^/?#]*")
 # Characters nobody can see in a path: line breaks, tabs and the other ASCII controls.
