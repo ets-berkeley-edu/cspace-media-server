@@ -438,9 +438,12 @@ of its own, with staff-only sign-in and its own key.
 **The path.** `…/<tenant>/staffimages/blobs/<blob CSID>/derivatives/<derivative>/content` and
 `…/staffimages/blobs/<blob CSID>/content`. Originals are allowed at every museum, because the 3D viewer needs them, and
 so is every derivative name in the Derivatives table under URLs, whatever the museum's own list. The path refuses
-everything without a valid staff signature, and `imageserver/` never accepts one. A size the museum watermarks gets
-`watermark_not_built` until it's settled whether staff should see the watermark (see Open
-questions and findings).
+everything without a valid staff signature, and `imageserver/` never accepts one.
+
+**Staff see a museum's watermark too (D347, December 28, 2026).** The Botanical Garden asked for this. For a size the
+museum watermarks, staff get the public's watermarked copy of a public file. An internal file is watermarked before it's
+stored, so Serena keeps no unwatermarked copy of that size under `internal/objects/` either (see Watermarks). Sizes the
+museum doesn't watermark, the original among them, have no watermark for staff.
 
 **The signature, version 2.** Like a signed link to a restricted file (see Signed links): HMAC-SHA256, the parameters
 `exp`, `uid`, `kid` and `sig`, a current and a previous key. The differences:
@@ -712,7 +715,7 @@ its own reason, so the admin app can say why a file isn't served:
 | `original_not_served` | An image's or catalog card's original file, where the museum doesn't serve originals |
 | `recalled` | The Media record has an active recall in Serena |
 | `placeholder_not_set` | The museum's placeholder image while no picture is chosen for it: Serena's generic picture, not the unavailable image |
-| `watermark_not_built` | A staff request for a size the museum watermarks, until it's settled whether staff should see the watermark (see Open questions and findings) |
+| `watermark_not_built` | Not given any more (D346, D347), but in earlier log lines: a size the museum watermarks, before Serena made those copies |
 | `media_gone` | A miss: the Media record isn't in CollectionSpace (404 on the light check) |
 | `media_deleted` | A miss: the Media record is soft-deleted. For an internal image, at the daily check too; if it has no Media record, the Blob is soft-deleted |
 | `no_media_record` | A valid staff link for a file that isn't public: the Media record Serena knew of no longer names the Blob, and no other does (the image was replaced, or the record is gone) |
@@ -1808,7 +1811,8 @@ Those decisions still hold, for all three sources:
   deletes nothing), but requests for that size look up only watermarked entries, so they aren't served.
 - If a watermarked copy can't be made, the request gets the unavailable image, never the unwatermarked file.
 - A recall covers watermarked copies too: it's checked before the cache index, by Media CSID (see Recalls).
-- Only images are watermarked. For a size it watermarks, Serena never issues a signed URL for an unwatermarked copy.
+- Only images are watermarked. For a size it watermarks, Serena never issues a signed URL for an unwatermarked copy, to
+  the public or to staff (D347).
 - **How it looks (MON-52).** As the legacy imageserver draws it: the watermark's own transparency less the setting, scaled
   by the picture's longer side. Three differences: a picture stored sideways is turned upright first, so the watermark is
   always in the corner the visitor sees; every copy is a JPEG in sRGB, at the museum's quality; and the size isn't cut to
@@ -3038,9 +3042,7 @@ The F numbers follow the team's list of follow-ups.
 - **Internal images for staff** (D342 to D345). Before it's turned on at any museum: who is in `VIEWING_RECORD_READERS`;
   telling the museum's staff about the viewing record; and adding `ViewingRecordLock` to the pipeline's build role (the
   account's administrator) and the deployer's (Operations), without which a deploy that names a portal fails
-  (`deploy/iam/README.md`). Whether
-  staff at the Botanical Garden should see the watermark: before the Garden gets a staff key. How fast the search by
-  Blob CSID is in production.
+  (`deploy/iam/README.md`). How fast the search by Blob CSID is in production.
 - **Unavailable images.** One per museum, or different ones for "recalled" and "not found"?
 - **Tighter signed URLs.** Single-use URLs were assessed and not adopted (October 20, 2026; see Signed URLs).
   Whether to shorten a signed URL's life (15 to 30 minutes today) and whether to tie it to the requester's IP

@@ -11,6 +11,7 @@ from typing import Any
 
 import boto3
 import pytest
+import pyvips
 from botocore.exceptions import ClientError
 from conftest import TENANTS, add_blob, recall
 from fakecspace.app import USERS, stores
@@ -18,7 +19,7 @@ from fakecspace.app import app as fake_app
 from fastapi.testclient import TestClient
 from moto import mock_aws
 
-from serena import cache_index, fetch, signed_links, tables
+from serena import cache_index, fetch, museum, signed_links, tables, watermark
 from serena.app import create_app
 from serena.config import Settings
 from serena.cspace.client import ADMIN_CONCURRENCY, STAFF_CONCURRENCY, CSpaceClient
@@ -43,6 +44,9 @@ WEBAPPS, GLIMMER = "serena/test/pahma/staff-webapps", "serena/test/pahma/staff-g
 NOW = 1_791_590_000
 PATH = f"blobs/{BLOB}/derivatives/Medium/content"
 Query = dict[str, list[str]]
+_GARDENS = museum.load("botgarden").watermark
+assert _GARDENS is not None
+WATERMARK = _GARDENS
 
 
 # --- the signature, without the app
@@ -249,6 +253,21 @@ def add(store: Store, tenant: str = "pahma", kind: str = "image", access: str = 
     add_blob(store, tenant, BLOB, MEDIA, kind=kind, access=access)
 
 
+def plain_picture() -> bytes:
+    """Plain and dark, so that a white watermark shows."""
+    plain = pyvips.Image.black(400, 300, bands=3).linear(1, 60).cast("uchar").copy(interpretation="srgb")
+    return bytes(plain.pngsave_buffer())
+
+
+def is_watermarked(content: bytes) -> bool:
+    """Whether a corner of a plain picture was changed: its top left is no longer like its bottom right."""
+    image = pyvips.Image.new_from_buffer(content, "")
+    quarter = max(image.width, image.height) // 4
+    marked = image.crop(0, 0, min(quarter, image.width), min(quarter, image.height))
+    plain = image.crop(image.width - 8, image.height - 8, 8, 8)
+    return bool(marked.max() - plain.max() > 30)
+
+
 def refused(client: TestClient, recorder: MemoryRecorder, address: str, tenant: str = "pahma") -> Reason:
     response = client.get(address)
     assert response.status_code == 302 and response.headers["location"] == f"/unavailable/{tenant}.svg"
@@ -345,10 +364,15 @@ def test_the_public_door_never_accepts_a_staff_link(client: TestClient, store: S
     assert refused(client, recorder, url(path(None), "cinefiles", v1), "cinefiles") == Reason.SIGNATURE_INVALID
 
 
-def test_a_size_the_garden_watermarks_waits_for_watermarks(client: TestClient, store: Store,
-                                                           recorder: MemoryRecorder) -> None:
+def test_staff_get_the_publics_watermarked_copy(client: TestClient, store: Store, s3: Any) -> None:
+    """The Garden's staff see its watermark too (D347): one copy, for both doors."""
     add(store, "botgarden")
-    assert refused(client, recorder, url(path(), "botgarden"), "botgarden") == Reason.WATERMARK_NOT_BUILT
+    stores["botgarden"].add(MEDIA).files["Medium"] = (plain_picture(), "image/png")
+    staff = served(client, url(path(), "botgarden"), "/local-cdn/botgarden/objects/")
+    public = client.get(url(path(), "botgarden", {}, "imageserver")).headers["location"]
+    assert public.split("?")[0] == staff.split("?")[0]
+    assert is_watermarked(client.get(staff).content)
+    assert len(s3.list_objects_v2(Bucket="b-botgarden")["Contents"]) == 1
 
 
 def test_a_staff_key_that_cant_be_read_fails_closed(client: TestClient, store: Store, secretsmanager: Any,
@@ -592,13 +616,69 @@ def test_an_internal_file_has_its_kinds_size_limit(client: TestClient, store: St
     assert refused(client, recorder, url(path(None))) == Reason.TOO_LARGE
 
 
-def test_video_and_watermarked_sizes_stay_refused(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
+def test_video_stays_refused(client: TestClient, store: Store, recorder: MemoryRecorder) -> None:
     internal()
     add_blob(store, "pahma", BLOB, MEDIA, kind="video", access="restricted")
     assert refused(client, recorder, url(path())) == Reason.KIND_NOT_SERVED
-    internal(tenant="botgarden")
-    assert refused(client, recorder, url(path(), "botgarden"), "botgarden") == Reason.WATERMARK_NOT_BUILT
-    assert stores["botgarden"].calls == []
+
+
+def garden_image() -> Any:
+    """An internal image at the Garden, dark enough for its white watermark to show, at each size it watermarks."""
+    media = internal(tenant="botgarden")
+    for size in WATERMARK.sizes:
+        media.files[size] = (plain_picture(), "image/png")
+    return media
+
+
+@pytest.mark.parametrize("size", WATERMARK.sizes)
+def test_an_internal_image_is_watermarked_before_its_stored(client: TestClient, store: Store, s3: Any,
+                                                            recorder: MemoryRecorder, size: str) -> None:
+    garden_image()
+    door = "/local-cdn/botgarden/internal/objects/"
+    first = served(client, url(path(size), "botgarden"), door)
+    file = client.get(first)
+    assert file.headers["content-type"] == "image/jpeg" and is_watermarked(file.content)
+    objects = s3.list_objects_v2(Bucket="b-botgarden")["Contents"]
+    assert len(objects) == 1 and objects[0]["Key"].startswith("internal/objects/")
+    assert s3.get_object(Bucket="b-botgarden", Key=objects[0]["Key"])["Body"].read() == file.content
+    assert cache_index.lookup(store, "botgarden", BLOB, size, internal=True) is None  # only under the watermark's name
+    asked = len(stores["botgarden"].calls)
+    assert served(client, url(path(size), "botgarden"), door).split("?")[0] == first.split("?")[0]  # a hit
+    assert len(stores["botgarden"].calls) == asked
+    assert refused(client, recorder, url(path(size), "botgarden", {}, "imageserver"), "botgarden") == Reason.NOT_LISTED
+
+
+def test_a_stored_internal_copy_is_checked_once_a_day_and_never_served_unwatermarked(client: TestClient, store: Store,
+                                                                                    s3: Any) -> None:
+    """A clean copy, as if stored before the museum watermarked this size, is never found; a watermarked one is, after
+    the daily check too."""
+    garden_image()
+    door = "/local-cdn/botgarden/internal/objects/"
+    clean = "a" * 64
+    s3.put_object(Bucket="b-botgarden", Key=f"internal/objects/{clean}", Body=plain_picture(), ContentType="image/png")
+    cache_index.record(store, "botgarden", BLOB, "Medium",
+                       cache_index.Entry(clean, "image/png", 1, cache_index.now_stamp(), internal=True))
+    first = served(client, url(path(), "botgarden"), door)
+    assert clean not in first
+    later(client, hours=25)
+    stores["botgarden"].calls.clear()
+    assert served(client, url(path(), "botgarden"), door).split("?")[0] == first.split("?")[0]
+    assert stores["botgarden"].calls == [RECORD]  # checked, not fetched
+
+
+def test_an_internal_image_whose_watermark_cant_be_made_isnt_served(client: TestClient, s3: Any,
+                                                                   recorder: MemoryRecorder,
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: Any) -> str:
+        raise pyvips.Error("a test")
+
+    monkeypatch.setattr(watermark, "make", fail)
+    garden_image()
+    assert refused(client, recorder, url(path(), "botgarden"), "botgarden") == Reason.WATERMARK_FAILED
+    assert s3.list_objects_v2(Bucket="b-botgarden")["KeyCount"] == 0
+    asked = len(stores["botgarden"].calls)
+    assert refused(client, recorder, url(path(), "botgarden"), "botgarden") == Reason.WATERMARK_FAILED  # remembered
+    assert len(stores["botgarden"].calls) == asked
 
 
 def test_when_collectionspace_cant_be_asked_nothing_is_served(client: TestClient, recorder: MemoryRecorder,

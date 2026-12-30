@@ -6751,3 +6751,12 @@ The placeholders are section 112's, with `<blob 401>` and so on from the script'
   `%7Chttps://example.org/x` added to its end. Expected: `image/svg+xml`. These old addresses get the unavailable image
   after the move (decided December 27, 2026).
 - [ ] **13. Going back,** as section 112's step 12.
+
+## 115. The Garden's watermark for staff (10 minutes on ucb-qa, once the Garden has a staff key there; MON-138)
+
+Staff see the Garden's watermark, as the public does (D347). Signed in to the Garden's webapps on QA as staff:
+
+- [ ] **1. A public image.** Open one on an internal page. Expected: the watermark is top left, and the image is the same as
+  on the public portal.
+- [ ] **2. An internal image,** one that the public portal doesn't have. Expected: the watermark is there too.
+- [ ] **3. Signed out,** open the internal image's address again. Expected: no image.
