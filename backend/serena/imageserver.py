@@ -244,10 +244,7 @@ def _deliver(request: Request, museum: Museum, parsed: paths.BlobRequest, decisi
     """A servable file: from its stored copy, or fetched now (design: The steps, steps 3 to 6)."""
     tenant = museum.key
     kind = decision.record.kind if decision.record is not None else None
-    if staff is not None and museum.watermark_of(parsed.derivative):
-        # Not settled yet: whether staff should see the watermark (design: Open questions).
-        return _unavailable(request, tenant, Reason.WATERMARK_NOT_BUILT, kind, staff=staff)
-    copy = museum.copy_of(parsed.derivative)  # the watermarked copy, for a size the museum watermarks
+    copy = museum.copy_of(parsed.derivative)  # the watermarked copy, for a size the museum watermarks; staff's too
     entry = cache_index.lookup(request.app.state.store, tenant, parsed.blob_csid, copy)
     cache = "hit"
     if entry is None and decision.record is not None:
@@ -284,8 +281,6 @@ def _deliver_internal(request: Request, museum: Museum, parsed: paths.BlobReques
     """A file that isn't public, for a valid staff request (design: Finding the file, steps 2 and 3)."""
     listed = decision.record
     kind = listed.kind if listed is not None else None
-    if museum.watermark_of(parsed.derivative):
-        return _unavailable(request, museum.key, Reason.WATERMARK_NOT_BUILT, kind, staff=staff)
     build = request.app.state.settings.build
     details: dict[str, object] = {"build": build} if build else {}
     images: internal_images.InternalImages = request.app.state.internal_images
@@ -293,8 +288,8 @@ def _deliver_internal(request: Request, museum: Museum, parsed: paths.BlobReques
     if isinstance(found, Reason):
         return _unavailable(request, museum.key, found, kind, details if found is Reason.CSPACE_ERROR else None, staff)
     if found.cache == "hit":
-        cache_index.served(request.app.state.store, museum.key, parsed.blob_csid, parsed.derivative, found.entry,
-                           datetime.now(UTC))
+        cache_index.served(request.app.state.store, museum.key, parsed.blob_csid, museum.copy_of(parsed.derivative),
+                           found.entry, datetime.now(UTC))
     size, media_csid = parsed.derivative or "original", found.media_csid
 
     def record(now: datetime) -> bool:

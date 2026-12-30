@@ -59,7 +59,7 @@ class InternalImages:
             client = fetcher.clients.get(museum.key)
         except CSpaceError as error:
             return refusal("the light check", error.status, context, details=details)
-        key = cache_index.key(museum.key, blob, derivative, internal=True)
+        key = cache_index.key(museum.key, blob, museum.copy_of(derivative), internal=True)
         with client.staff_slots, fetcher.locks.hold(key):
             stored = self._stored(museum, request)  # by another request, while this one waited
             if stored is not None:
@@ -84,7 +84,8 @@ class InternalImages:
             return None
         if known.checked_at <= (self.fetcher.now() - CHECK_EVERY).strftime(cache_index.STAMP):
             return None
-        entry = cache_index.lookup(store, museum.key, request.blob_csid, request.derivative, internal=True)
+        entry = cache_index.lookup(store, museum.key, request.blob_csid, museum.copy_of(request.derivative),
+                                   internal=True)
         return Found(entry, "hit", known.media_csid) if entry is not None else None
 
     def _check_and_fetch(self, client: CSpaceClient, museum: Museum, request: BlobRequest, listed_media: str | None,
@@ -103,7 +104,7 @@ class InternalImages:
                 checked.media_csid or known_media, None))
         if checked.reason is not None:
             return checked.reason
-        entry = cache_index.lookup(fetcher.store, museum.key, blob, derivative, internal=True)
+        entry = cache_index.lookup(fetcher.store, museum.key, blob, museum.copy_of(derivative), internal=True)
         if entry is not None:
             return Found(entry, "hit", checked.media_csid)
         fetched = fetcher.fetch_internal(museum, blob, checked.media_csid, derivative, context, details)

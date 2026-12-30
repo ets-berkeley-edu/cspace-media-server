@@ -282,18 +282,22 @@ class Fetcher:
     def fetch_internal(self, museum: Museum, blob_csid: str, media_csid: str | None, derivative: str | None,
                        context: dict[str, Any], details: Details) -> cache_index.Entry | Reason:
         """Fetches, checks, stores and indexes an internal file (internal_images.py, which has just checked its Media
-        record, or the Blob itself if it has none, and holds the file's lock). Its kind comes from its content type."""
+        record, or the Blob itself if it has none, and holds the file's lock). Its kind comes from its content type. A
+        size the museum watermarks is watermarked before it's stored, as a public file's is."""
         started = time.monotonic()
         with self._local_file() as path:
             client = self.clients.get(museum.key)
             opening = client.fetch(media_csid, derivative) if media_csid else client.fetch_blob(blob_csid, derivative)
             result = self._file(museum, opening, media_csid, None, derivative, path, context, details)
+            marking = museum.watermark_of(derivative)
+            if marking is not None and not isinstance(result, Reason):  # an image: other kinds have no derivatives
+                result = self._watermarked(path, marking, context)
             if isinstance(result, Reason):
                 return result
             sha256, size, content_type = result
             self._upload(museum.key, path, sha256, content_type, context, internal=True)
             entry = cache_index.Entry(sha256, content_type, size, cache_index.now_stamp(), internal=True)
-            cache_index.record(self.store, museum.key, blob_csid, derivative, entry)
+            cache_index.record(self.store, museum.key, blob_csid, museum.copy_of(derivative), entry)
             log.info("fetched", extra={**context, "kind": KIND_OF_TYPE[content_type], "size": size,
                                        "seconds": round(time.monotonic() - started, 3),
                                        "disk_used_percent": self._disk_used_percent()})

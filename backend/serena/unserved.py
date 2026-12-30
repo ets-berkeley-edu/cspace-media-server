@@ -36,7 +36,8 @@ class Reason(StrEnum):
     ORIGINAL_NOT_SERVED = "original_not_served"  # an image's original where the museum doesn't serve it
     # The museum's placeholder image while no Media record is named for it: the generic picture (D168)
     PLACEHOLDER_NOT_SET = "placeholder_not_set"
-    # A staff request for a size the museum watermarks, until it's settled whether staff should see the watermark
+    # Not given any more, but in earlier log lines: a size the museum watermarks, before Serena made those copies, and
+    # then for staff only, until the Garden said staff should see the watermark too (December 28, 2026)
     WATERMARK_NOT_BUILT = "watermark_not_built"
     # A miss (design: Image fetch): the light check, then the fetch and its checks
     MEDIA_GONE = "media_gone"  # the Media record isn't in CollectionSpace (404)
