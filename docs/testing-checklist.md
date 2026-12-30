@@ -5112,8 +5112,8 @@ cd <your clone> && git switch main && git pull origin main && aws sso login --ss
   `-internal-errors`, `-cspace-refused`, `-cspace-unavailable`), each with its state (normally OK). Below it:
   - **Healthy app tasks** shows the app's task count (2 while QA runs).
   - **App answers** and **CPU (%)** show lines for the last few hours.
-  - **Unserved requests, by reason** has four series. `cspace_error` usually has the most points in QA (PAHMA QA
-    lacks most production files), and it has no alarm there (D317).
+  - **Unserved requests, by reason** (renamed December 30, 2026: section 116) has four series. `cspace_error` usually has
+    the most points in QA (PAHMA QA lacks most production files), and it has no alarm there (D317).
 
   A graph with no data in a quiet period is fine.
 - [ ] **6. A plan reads the dashboard with your own sign-in.**
@@ -6760,3 +6760,17 @@ Staff see the Garden's watermark, as the public does (D347). Signed in to the Ga
   on the public portal.
 - [ ] **2. An internal image,** one that the public portal doesn't have. Expected: the watermark is there too.
 - [ ] **3. Signed out,** open the internal image's address again. Expected: no image.
+
+## 116. The dashboard's unserved graph (5 minutes on ucb-qa, then ucb-prod; after a deploy)
+
+The graph covers only the five reasons that point to a problem in Serena or CollectionSpace. It has a new title, and
+draws 0 when nothing happened, where it used to say "No data available".
+
+- [ ] **1. The plan.** In the deploy's plan, expected for this change: `module.core.aws_cloudwatch_dashboard.main` changed in
+  place, and no change to any alarm or metric filter.
+- [ ] **2. The graph.** Open the `Dashboard:` link that `./serena aws status` prints, and choose **1w**. Expected: the last
+  graph is **Unserved: Serena or CollectionSpace problems (15 minutes)**, with five series (`cspace_error`,
+  `cspace_refused`, `cspace_unavailable`, `fetch_busy`, `internal_error`), each a line at 0 wherever nothing happened.
+- [ ] **3. A real failure still shows,** in production only. Choose a custom range from December 21 to 24, 2026.
+  Expected: `cspace_unavailable` rises late on December 22, Pacific time (early December 23, UTC), when PAHMA's
+  CollectionSpace was down.

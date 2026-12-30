@@ -121,8 +121,8 @@ run "names_and_sizes" {
   }
 
   assert {
-    condition     = module.core.test.dashboard.name == "serena-dev" && length(module.core.test.dashboard.alarms) == 6 && contains(module.core.test.dashboard.alarms, "arn:aws:cloudwatch:us-west-2:123456789012:alarm:serena-dev-web-5xx") && length(module.core.test.dashboard.metrics["Unserved requests, by reason (15 minutes)"]) == 5
-    error_message = "The dashboard serena-<env> shows every alarm (the 5xx alarm too) and all five unserved metrics, those without an alarm included (D328, D336)."
+    condition     = module.core.test.dashboard.name == "serena-dev" && length(module.core.test.dashboard.alarms) == 6 && contains(module.core.test.dashboard.alarms, "arn:aws:cloudwatch:us-west-2:123456789012:alarm:serena-dev-web-5xx") && length([for m in module.core.test.dashboard.metrics["Unserved: Serena or CollectionSpace problems (15 minutes)"] : m if length(m) == 3]) == 5 && length([for m in module.core.test.dashboard.metrics["Unserved: Serena or CollectionSpace problems (15 minutes)"] : m if length(m) == 1 && startswith(try(m[0].expression, ""), "FILL(")]) == 5
+    error_message = "The dashboard serena-<env> shows every alarm (the 5xx alarm too) and all five unserved metrics, those without an alarm included (D328, D336), each drawn as 0 when it has no data."
   }
 
   assert {

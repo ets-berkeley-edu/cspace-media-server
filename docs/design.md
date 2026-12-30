@@ -2828,8 +2828,11 @@ their hashed names, with no CDN (D296).
   metrics (only in us-east-1) aren't alarmed for now. While an environment is paused, the alarms send nothing.
 - **Dashboard (decided December 14, 2026, D328).** Each environment has a CloudWatch dashboard, `serena-<env>`, made
   by Terraform: the alarms' states at the top, then the app's healthy tasks, its answers (requests, 4xx, 5xx), the
-  app's and the worker's CPU and memory, the app's disk, and the unserved requests by reason (all five, `cspace_error`
-  too where it has no alarm). It sends nothing. `./serena aws status` prints its link.
+  app's and the worker's CPU and memory, the app's disk, and the unserved requests whose reason points to a problem in
+  Serena or CollectionSpace (the five with a metric, `cspace_error` too where it has no alarm). It sends nothing.
+  `./serena aws status` prints its link.
+  That last graph's title says it isn't every unserved request (those are on the Past requests page), and it draws 0
+  when nothing happened, so that a quiet week isn't "No data available" (decided December 30, 2026).
   Memory, disk and `fetch_busy` were added on December 18, 2026 (D336). Memory shows the average and the highest
   figure, since a task that reaches its limit is stopped. Disk is the app tasks' own (see Local disk, then S3), not S3:
   the app logs how full it is (`disk_used_percent`) with each fetch, while the file is still on it, and with each fetch
