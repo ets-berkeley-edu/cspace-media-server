@@ -95,15 +95,22 @@ locals {
         ]
       }
     },
+    # Only the reasons that point to a problem in Serena or CollectionSpace (alerts.tf), not every unserved request: Past
+    # requests has those. The metrics get a point only when one happens, so each is drawn through FILL, as 0 the rest of
+    # the time: a good week is a flat line, not "No data available".
     {
       type = "metric", x = 0, y = 16, width = 24, height = 6
       properties = {
-        title   = "Unserved requests, by reason (15 minutes)"
-        region  = var.region
-        view    = "timeSeries"
-        period  = 900
-        stat    = "Sum"
-        metrics = [for k, m in local.unserved_metrics : [local.metric_namespace, m.metric, { label = m.reason }]]
+        title  = "Unserved: Serena or CollectionSpace problems (15 minutes)"
+        region = var.region
+        view   = "timeSeries"
+        period = 900
+        stat   = "Sum"
+        yAxis  = { left = { min = 0 } }
+        metrics = concat(
+          [for k, m in local.unserved_metrics : [{ expression = "FILL(${replace(k, "-", "_")}, 0)", label = m.reason, id = "${replace(k, "-", "_")}_filled" }]],
+          [for k, m in local.unserved_metrics : [local.metric_namespace, m.metric, { id = replace(k, "-", "_"), visible = false }]],
+        )
       }
     },
   ]
