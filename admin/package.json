@@ -41,7 +41,7 @@
   "overrides": {
     "minimatch@^10": "^11.0.25",
     "js-beautify": {
-      "glob": "^14.0.7"
+      "glob": "^15.0.5"
     }
   }
 }
